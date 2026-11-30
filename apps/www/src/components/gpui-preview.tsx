@@ -15,11 +15,17 @@ export function GpuiPreview({
   name,
   height = 360,
   pageScroll = false,
+  run: outerRun,
 }: {
   name: string;
   height?: number;
   /** Let the mouse wheel scroll the page over this preview, for pages made of many previews. */
   pageScroll?: boolean;
+  /**
+   * Re-run count from a button the host draws itself, such as the charts gallery's toolbar.
+   * When given, the preview hides its own corner button.
+   */
+  run?: number;
 }) {
   const { resolvedTheme } = useTheme();
   const box = useRef<HTMLDivElement>(null);
@@ -32,7 +38,8 @@ export function GpuiPreview({
   // shadcn's overlays do; the preview keeps drawing the demo where its box was.
   const [expanded, setExpanded] = useState(false);
   // Bumped by the re-run button: a new frame URL restarts the demo from its initial state.
-  const [run, setRun] = useState(0);
+  const [ownRun, setRun] = useState(0);
+  const run = outerRun ?? ownRun;
 
   useEffect(() => {
     const el = box.current;
@@ -101,15 +108,18 @@ export function GpuiPreview({
           }
         />
       )}
-      {visible && !fallback && !expanded && (
+      {visible && !fallback && !expanded && outerRun === undefined && (
         <button
           type="button"
           aria-label="Re-run preview"
           title="Re-run preview"
           onClick={() => setRun((n) => n + 1)}
-          className="absolute top-2 right-2 z-10 inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          className="absolute top-2 right-2 z-10 inline-flex size-7 items-center justify-center rounded-md active:scale-90 transition-[color,background-color,scale] duration-150 text-muted-foreground hover:bg-accent hover:text-foreground"
         >
-          <RotateCcw className="size-3.5" />
+          <RotateCcw
+            className="size-3.5 transition-transform duration-500 ease-out"
+            style={{ transform: `rotate(${-360 * ownRun}deg)` }}
+          />
         </button>
       )}
       {fallback && (

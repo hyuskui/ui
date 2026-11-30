@@ -10,10 +10,12 @@
 
 use std::cell::Cell;
 use std::f32::consts::TAU;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::{
-    App, Background, BorderStyle, Bounds, Corners, ElementId, FontWeight, Hsla, LineCap, LineJoin, PaintQuad,
+    Animation, AnimationExt, App, Background, BorderStyle, Bounds, Corners, ElementId, FontWeight, Hsla, LineCap, LineJoin, PaintQuad,
     PathBuilder, PathStyle, Pixels, SharedString, StrokeOptions, TextAlign, TextRun, Window, canvas, div, fill, hsla,
     linear_color_stop, linear_gradient, point, prelude::*, px, relative, svg,
 };
@@ -318,6 +320,37 @@ impl Chart {
     }
 }
 
+/// How long a chart takes to draw itself in, as Recharts does when a chart mounts.
+const GROW: Duration = Duration::from_millis(900);
+
+fn ease_out_cubic(t: f32) -> f32 {
+    1.0 - (1.0 - t).powi(3)
+}
+
+/// Draws `plot` in over [`GROW`]: each frame stores how far along it is (0 to 1, eased) in
+/// `progress`, which the plot's canvas reads as it paints. The animation is keyed by `data`, so
+/// it plays when the chart first shows and again whenever its data changes, but not on hover.
+fn grow_in(wrapper: gpui::Div, plot: impl IntoElement, progress: Rc<Cell<f32>>, data: u64) -> impl IntoElement {
+    wrapper.child(plot).with_animation(
+        ("chart-grow", data as usize),
+        Animation::new(GROW).with_easing(ease_out_cubic),
+        move |this, t| {
+            progress.set(t);
+            this
+        },
+    )
+}
+
+/// A fingerprint of a chart's values, to restart [`grow_in`] when they change.
+fn data_key<'a>(values: impl IntoIterator<Item = &'a f64>, extra: impl Hash) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    for value in values {
+        value.to_bits().hash(&mut hasher);
+    }
+    extra.hash(&mut hasher);
+    hasher.finish()
+}
+
 /// A value's place on the plot: bars run from `lo` to `hi`, lines pass through `at`.
 #[derive(Clone, Copy, Debug)]
 struct Span {
@@ -454,7 +487,10 @@ impl RenderOnce for Chart {
             }
         };
 
+        let progress = Rc::new(Cell::new(1.0f32));
+        let grow_key = data_key(values.iter().flatten().flatten(), (&visible, self.kind as u8, self.stacked, self.expanded));
         let plot = {
+            let progress = progress.clone();
             let (spans, colors, base_colors, visible, ticks, theme) =
                 (spans.clone(), colors.clone(), base_colors.clone(), visible.clone(), ticks.clone(), theme.clone());
             let categories = self.categories.clone();
@@ -476,8 +512,24 @@ impl RenderOnce for Chart {
                 |_, _, _| {},
                 move |bounds, _, window, cx| {
                     if count > 0 {
+                        // Bars and areas grow out of the zero line and lines rise to their
+                        // values. Value labels wait for the end, as in Recharts.
+                        let t = progress.get();
+                        let mut style = style;
+                        let grown;
+                        let spans = if t < 1.0 {
+                            style.labels = false;
+                            let t = f64::from(t);
+                            grown = spans
+                                .iter()
+                                .map(|row| row.iter().map(|span| span.map(|s| Span { lo: s.lo * t, hi: s.hi * t, at: s.at * t })).collect())
+                                .collect::<Vec<Vec<Option<Span>>>>();
+                            &grown
+                        } else {
+                            &spans
+                        };
                         let data = PlotData {
-                            spans: &spans,
+                            spans,
                             visible: &visible,
                             colors: &colors,
                             base_colors: &base_colors,
@@ -681,7 +733,15 @@ impl RenderOnce for Chart {
                 div()
                     .flex()
                     .children(left_axis)
-                    .child(div().relative().flex_1().h(height).child(plot).child(bands).children(tooltip)),
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .h(height)
+                            .child(grow_in(div().absolute().size_full(), plot, progress, grow_key))
+                            .child(bands)
+                            .children(tooltip),
+                    ),
             )
             .children(bottom_axis)
             .children(legend)
@@ -1147,8 +1207,13 @@ impl RenderOnce for PieChart {
 
         // The canvas reports where it was laid out, so pointer positions can become angles.
         let bounds = Rc::new(Cell::new(None::<Bounds<Pixels>>));
+        let progress = Rc::new(Cell::new(1.0f32));
+        let grow_key = data_key(
+            pie.values.iter().chain(rings.iter().flat_map(|ring| ring.values.iter())),
+            ring_count,
+        );
         let plot = {
-            let (bounds, pie) = (bounds.clone(), pie.clone());
+            let (bounds, pie, progress) = (bounds.clone(), pie.clone(), progress.clone());
             let value_text = value_text.clone();
             let (separator, labels, inside_labels) = (self.separator, self.labels, self.inside_labels);
             // Names inside slices are white: chart colors are mid-tone in both themes, so the
@@ -1161,9 +1226,12 @@ impl RenderOnce for PieChart {
                     let center = (f32::from(b.center().x), f32::from(b.center().y));
                     let (outer, pie_outer, pie_inner) = radii(b);
                     let pad = |ring: &Ring| if separator && ring.ends.len() > 1 { PIE_PAD } else { 0.0 };
+                    // Slices sweep in clockwise from 12 o'clock; labels wait for the end.
+                    let t = progress.get();
+                    let (labels, inside_labels) = (labels && t >= 1.0, inside_labels && t >= 1.0);
 
                     let mut start = 0.0;
-                    for (ix, &end) in pie.ends.iter().enumerate() {
+                    for (ix, end) in pie.ends.iter().map(|end| end * t).enumerate() {
                         let grow = if highlighted == Some(ix) { HOVER_GROW } else { 0.0 };
                         if let Some(path) = sector(center, pie_inner, pie_outer + grow, start + pad(&pie), end - pad(&pie)) {
                             window.paint_path(path, pie.colors[ix]);
@@ -1188,7 +1256,7 @@ impl RenderOnce for PieChart {
                     for (k, ring) in rings.iter().enumerate() {
                         let inner = pie_outer + band * k as f32 + 6.0;
                         let mut start = 0.0;
-                        for (ix, &end) in ring.ends.iter().enumerate() {
+                        for (ix, end) in ring.ends.iter().map(|end| end * t).enumerate() {
                             if let Some(path) = sector(center, inner, inner + band - 6.0, start + pad(ring), end - pad(ring)) {
                                 window.paint_path(path, ring.colors[ix]);
                             }
@@ -1283,7 +1351,7 @@ impl RenderOnce for PieChart {
                             });
                         }
                     })
-                    .child(plot)
+                    .child(grow_in(div().size_full(), plot, progress, grow_key))
                     .children(center),
             )
             .children(legend)
@@ -1418,7 +1486,10 @@ impl RenderOnce for RadarChart {
         // Spoke `ix` points straight up for the first category, then clockwise.
         let angle = move |ix: usize| ix as f32 / count.max(1) as f32 * TAU;
         let bounds = Rc::new(Cell::new(None::<Bounds<Pixels>>));
+        let progress = Rc::new(Cell::new(1.0f32));
+        let grow_key = data_key(values.iter().flatten(), count);
         let plot = {
+            let progress = progress.clone();
             let bounds = bounds.clone();
             let (categories, values, colors, value_text) = (self.categories.clone(), values.clone(), colors.clone(), value_text.clone());
             let (grid, grid_fill, fill_shapes, dots, labels) = (self.grid, self.grid_fill, self.fill, self.dots, self.labels);
@@ -1493,9 +1564,11 @@ impl RenderOnce for RadarChart {
                         }
                     }
 
+                    // Each shape spreads out from the center to its values.
+                    let t = progress.get();
                     for (s, series) in values.iter().enumerate() {
                         let points: Vec<(f32, f32)> =
-                            series.iter().enumerate().map(|(ix, &v)| at(radius * (1.0 - scale.ratio(v)), ix)).collect();
+                            series.iter().enumerate().map(|(ix, &v)| at(radius * (1.0 - scale.ratio(v)) * t, ix)).collect();
                         if fill_shapes {
                             if let Some(path) = polygon(&points, true) {
                                 window.paint_path(path, colors[s].opacity(0.6));
@@ -1634,7 +1707,7 @@ impl RenderOnce for RadarChart {
                                     });
                                 }
                             })
-                            .child(plot),
+                            .child(grow_in(div().size_full(), plot, progress, grow_key)),
                     )
                     .children(tooltip),
             )
@@ -1755,9 +1828,15 @@ impl RenderOnce for RadialChart {
         let muted = theme.muted;
         let on_bar = hsla(0.0, 0.0, 1.0, 0.95);
 
+        let progress = Rc::new(Cell::new(1.0f32));
+        let grow_key = data_key(bars.iter().map(|bar| &bar.1), (stacked, bars.len()));
+        let plot_progress = progress.clone();
         let plot = canvas(
             |_, _, _| {},
             move |b, _, window, cx| {
+                // Bars sweep out from their start angle; labels wait for the end.
+                let t = plot_progress.get();
+                let labels = labels && t >= 1.0;
                 let center = (f32::from(b.center().x), f32::from(b.center().y));
                 let outer = f32::from(b.size.width.min(b.size.height)) / 2.0 - 4.0;
                 let inner = outer * inner_ratio;
@@ -1770,7 +1849,7 @@ impl RenderOnce for RadialChart {
                         }
                     }
                     for (_, value, color) in &bars {
-                        let end = at + sweep * (*value / max) as f32;
+                        let end = at + sweep * (*value / max) as f32 * t;
                         if let Some(path) = sector(center, inner, outer, at, end) {
                             window.paint_path(path, *color);
                         }
@@ -1789,7 +1868,7 @@ impl RenderOnce for RadialChart {
                             window.paint_path(path, muted);
                         }
                     }
-                    let end = start + sweep * (*value / max) as f32;
+                    let end = start + sweep * (*value / max) as f32 * t;
                     if let Some(path) = sector(center, r_in, r_out, start, end) {
                         window.paint_path(path, *color);
                     }
@@ -1829,7 +1908,7 @@ impl RenderOnce for RadialChart {
             .w_full()
             .flex()
             .justify_center()
-            .child(div().relative().size(self.size).child(plot).children(center))
+            .child(div().relative().size(self.size).child(grow_in(div().size_full(), plot, progress, grow_key)).children(center))
     }
 }
 
