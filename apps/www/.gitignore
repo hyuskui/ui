@@ -44,3 +44,4 @@ next-env.d.ts
 
 # Built by apps/previews (trunk build --release)
 /public/previews/
+/public/skills/

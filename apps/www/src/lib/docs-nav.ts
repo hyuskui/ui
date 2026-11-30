@@ -13,6 +13,7 @@ export const docsNav: NavSection[] = [
       { title: "Installation", href: "/docs/installation" },
       { title: "Theming", href: "/docs/theming" },
       { title: "CLI", href: "/docs/cli" },
+      { title: "Skills", href: "/docs/skills" },
     ],
   },
   {
