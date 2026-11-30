@@ -6,7 +6,7 @@ use gpui::{
 };
 
 use crate::theme::ActiveTheme;
-use crate::ui::dropdown_menu::{menu_list, MenuEntry, MenuItem};
+use crate::ui::dropdown_menu::{menu_list_with_submenus, MenuEntry, MenuItem, Submenu, SubmenuTracker};
 
 type OpenChangeHandler = Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
 
@@ -27,6 +27,7 @@ struct ContextMenuState {
     position: Point<Pixels>,
     focus: FocusHandle,
     was_open: bool,
+    submenus: Rc<SubmenuTracker>,
 }
 
 impl ContextMenu {
@@ -62,6 +63,12 @@ impl ContextMenu {
         self
     }
 
+    /// A row that opens a nested menu to the right on hover.
+    pub fn submenu(mut self, submenu: Submenu) -> Self {
+        self.entries.push(MenuEntry::Submenu(submenu));
+        self
+    }
+
     /// Receives the *next* open value.
     pub fn on_open_change(
         mut self,
@@ -79,11 +86,15 @@ impl RenderOnce for ContextMenu {
             position: point(px(0.0), px(0.0)),
             focus: cx.focus_handle(),
             was_open: false,
+            submenus: Rc::default(),
         });
-        let (position, focus, just_opened) = state.update(cx, |state, _| {
+        let (position, focus, just_opened, submenus) = state.update(cx, |state, _| {
             let just_opened = open && !state.was_open;
             state.was_open = open;
-            (state.position, state.focus.clone(), just_opened)
+            if !open {
+                state.submenus.reset();
+            }
+            (state.position, state.focus.clone(), just_opened, state.submenus.clone())
         });
         if just_opened {
             // Deferred content joins the dispatch tree a frame late; Zed's menus wait two frames.
@@ -99,6 +110,7 @@ impl RenderOnce for ContextMenu {
         let menu = open.then(|| {
             let close = on_open_change.clone();
             let escape = on_open_change.clone();
+            let close_guard = submenus.clone();
             let panel = div()
                 .occlude()
                 .track_focus(&focus)
@@ -109,7 +121,11 @@ impl RenderOnce for ContextMenu {
                 .bg(theme.background)
                 .text_color(theme.foreground)
                 .shadow_md()
-                .on_mouse_down_out(move |_, window, cx| {
+                .on_mouse_down_out(move |event, window, cx| {
+                    // A submenu hangs outside this panel, so a click in it isn't outside the menu.
+                    if close_guard.contains(event.position) {
+                        return;
+                    }
                     if let Some(close) = &close {
                         close(&false, window, cx);
                     }
@@ -122,7 +138,7 @@ impl RenderOnce for ContextMenu {
                         cx.stop_propagation();
                     }
                 })
-                .child(menu_list(self.entries, on_open_change.clone(), cx));
+                .child(menu_list_with_submenus(self.entries, on_open_change.clone(), submenus, cx));
             deferred(
                 anchored()
                     // The default fit mode flips the menu to the other side of the cursor

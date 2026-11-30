@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use gpui::{div, prelude::*, AnyElement, App, ElementId, FontWeight, Window};
+use gpui::{div, prelude::*, px, AnyElement, App, ElementId, FontWeight, Pixels, Window};
 
 use crate::theme::ActiveTheme;
 use crate::ui::toggle::{ToggleSize, ToggleVariant};
@@ -16,6 +16,16 @@ pub enum ToggleGroupMode {
     Multiple,
 }
 
+/// The direction the items are laid out in.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum ToggleGroupOrientation {
+    /// Items in a row, left to right.
+    #[default]
+    Horizontal,
+    /// Items in a column, top to bottom, stretched to the widest item.
+    Vertical,
+}
+
 /// A row of joined toggles. The parent view owns `selected` (item indices) and updates
 /// it in `on_change`, which receives the next selection in item order.
 #[derive(IntoElement)]
@@ -26,6 +36,8 @@ pub struct ToggleGroup {
     variant: ToggleVariant,
     size: ToggleSize,
     disabled: bool,
+    orientation: ToggleGroupOrientation,
+    spacing: Pixels,
     items: Vec<AnyElement>,
     on_change: Option<ChangeHandler>,
 }
@@ -39,6 +51,8 @@ impl ToggleGroup {
             variant: ToggleVariant::default(),
             size: ToggleSize::default(),
             disabled: false,
+            orientation: ToggleGroupOrientation::default(),
+            spacing: px(0.0),
             items: Vec::new(),
             on_change: None,
         }
@@ -69,6 +83,19 @@ impl ToggleGroup {
         self
     }
 
+    /// Lays the items out in a row (the default) or a column.
+    pub fn orientation(mut self, orientation: ToggleGroupOrientation) -> Self {
+        self.orientation = orientation;
+        self
+    }
+
+    /// Space between items. Zero (the default) joins them into one segmented control;
+    /// anything larger gives each item its own rounded corners and border.
+    pub fn spacing(mut self, spacing: impl Into<Pixels>) -> Self {
+        self.spacing = spacing.into();
+        self
+    }
+
     pub fn on_change(
         mut self,
         handler: impl Fn(&Vec<usize>, &mut Window, &mut App) + 'static,
@@ -94,18 +121,24 @@ impl RenderOnce for ToggleGroup {
         let selected = Rc::new(self.selected);
         let height = self.size.height();
         let padding_x = self.size.padding_x();
+        let vertical = self.orientation == ToggleGroupOrientation::Vertical;
+        let joined = self.spacing <= px(0.0);
 
         div()
             .id(self.id)
             .flex()
-            .items_center()
+            .when(vertical, |this| this.flex_col().items_stretch())
+            .when(!vertical, |this| this.items_center())
+            .gap(self.spacing)
             .rounded(radius)
-            .when(outline, |this| this.shadow_xs())
+            // Spaced items each carry their own shadow; a group shadow would fill the gaps.
+            .when(outline && joined, |this| this.shadow_xs())
             .when(disabled, |this| this.opacity(0.5).cursor_not_allowed())
             .children(self.items.into_iter().enumerate().map(|(ix, content)| {
                 let pressed = selected.contains(&ix);
                 let handler = self.on_change.clone().filter(|_| !disabled);
                 let selected = selected.clone();
+                let (first, end) = (ix == 0, ix == last);
                 div()
                     .id(ix)
                     .flex()
@@ -113,22 +146,34 @@ impl RenderOnce for ToggleGroup {
                     .items_center()
                     .justify_center()
                     .gap_2()
-                    .h(height)
+                    // A minimum, so taller content (e.g. a label under a glyph) grows the item.
+                    .min_h(height)
                     .min_w(height)
                     .px(padding_x)
                     .text_sm()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.foreground)
-                    .when(ix == 0, |this| this.rounded_l(radius))
-                    .when(ix == last, |this| this.rounded_r(radius))
-                    // Only the first item draws a left edge, so neighbours share one 1px border.
+                    .when(!joined, |this| this.rounded(radius))
+                    .when(joined && !vertical, |this| {
+                        this.when(first, |this| this.rounded_l(radius))
+                            .when(end, |this| this.rounded_r(radius))
+                    })
+                    .when(joined && vertical, |this| {
+                        this.when(first, |this| this.rounded_t(radius))
+                            .when(end, |this| this.rounded_b(radius))
+                    })
+                    // Joined items share edges: only the first draws its leading border, so
+                    // neighbours meet on one 1px line.
                     .when(outline, |this| {
-                        this.border_y_1()
-                            .border_r_1()
-                            .when(ix == 0, |this| this.border_l_1())
-                            .border_color(theme.input)
-                            // Opaque so the group's shadow doesn't show through the items.
-                            .bg(theme.background)
+                        let this = if !joined {
+                            this.border_1().shadow_xs()
+                        } else if vertical {
+                            this.border_x_1().border_b_1().when(first, |this| this.border_t_1())
+                        } else {
+                            this.border_y_1().border_r_1().when(first, |this| this.border_l_1())
+                        };
+                        // Opaque so the shadow doesn't show through the items.
+                        this.border_color(theme.input).bg(theme.background)
                     })
                     .when(pressed, |this| this.bg(theme.accent).text_color(theme.accent_foreground))
                     .when(!disabled, |this| {
