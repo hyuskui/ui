@@ -2,11 +2,11 @@
 
 include!(concat!(env!("OUT_DIR"), "/registry.rs"));
 
-use std::borrow::Cow;
+use std::{borrow::Cow, cell::Cell, rc::Rc};
 
-use gpui::{AnyElement, AnyView, App, Bounds, Context, Render, Window, WindowBounds, WindowOptions, div, prelude::*, px, size};
+use gpui::{AnyElement, AnyView, App, Bounds, Context, Pixels, Render, Window, WindowBackgroundAppearance, WindowBounds, WindowOptions, canvas, div, prelude::*, px, size};
 
-use theme::{ActiveTheme, Theme};
+use theme::{ActiveTheme, OverlayCount, Theme};
 
 const SANS: &str = "Geist";
 
@@ -26,28 +26,67 @@ fn stateless(cx: &mut App, render: impl Fn(&mut Window, &mut App) -> AnyElement 
 struct Preview {
     demo: Option<AnyView>,
     name: String,
+    /// Set by the docs page while this preview's frame covers the whole page for an overlay:
+    /// the demo stays drawn where its box was, and the rest of the canvas is transparent.
+    stage: Option<Bounds<Pixels>>,
+    /// Whether the page was last told an overlay is up.
+    overlay_reported: Rc<Cell<bool>>,
+}
+
+impl Preview {
+    fn new(demo: Option<AnyView>, name: String, cx: &mut Context<Self>) -> Self {
+        host::listen(cx);
+        Self { demo, name, stage: None, overlay_reported: Rc::new(Cell::new(false)) }
+    }
 }
 
 impl Render for Preview {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
+        let content = match &self.demo {
+            Some(view) => view.clone().into_any_element(),
+            None => div()
+                .text_color(theme.muted_foreground)
+                .child(format!("No preview named \"{}\". Available: {}", self.name, DEMOS.join(", ")))
+                .into_any_element(),
+        };
+        let stage_box = div().flex().items_center().justify_center().p(px(24.0)).bg(theme.background);
+        let reported = self.overlay_reported.clone();
+
         div()
             .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .p(px(24.0))
-            .bg(theme.background)
+            .relative()
             .text_color(theme.foreground)
             .font_family(SANS)
             .text_size(px(14.0))
-            .child(match &self.demo {
-                Some(view) => view.clone().into_any_element(),
-                None => div()
-                    .text_color(theme.muted_foreground)
-                    .child(format!("No preview named \"{}\". Available: {}", self.name, DEMOS.join(", ")))
-                    .into_any_element(),
+            .map(|this| match self.stage {
+                Some(stage) => this.child(
+                    stage_box
+                        .absolute()
+                        .left(stage.origin.x)
+                        .top(stage.origin.y)
+                        .w(stage.size.width)
+                        .h(stage.size.height)
+                        .child(content),
+                ),
+                None => this.child(stage_box.size_full().child(content)),
             })
+            // Runs after every overlay in the frame has rendered and counted itself.
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |_, _, _, cx| {
+                        let open = cx.try_global::<OverlayCount>().is_some_and(|count| count.0 > 0);
+                        cx.set_global(OverlayCount(0));
+                        if open != reported.get() {
+                            reported.set(open);
+                            host::report_overlay(open);
+                        }
+                    },
+                )
+                .absolute()
+                .size_0(),
+            )
     }
 }
 
@@ -88,14 +127,81 @@ fn run(app: gpui::Application) {
         let bounds = Bounds::centered(None, size(px(720.), px(360.)), cx);
         cx.open_window(
             WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), ..Default::default() },
-            |_, cx| {
+            |window, cx| {
+                // Transparent so the docs page shows around the demo while an overlay covers it.
+                window.set_background_appearance(WindowBackgroundAppearance::Transparent);
                 let demo = demo(&name, cx);
-                cx.new(|_| Preview { demo, name })
+                cx.new(|cx| Preview::new(demo, name, cx))
             },
         )
         .unwrap();
         cx.activate(true);
     });
+}
+
+/// Talks to the docs page that embeds this preview in an iframe.
+#[cfg(target_family = "wasm")]
+mod host {
+    use futures::StreamExt;
+    use gpui::{Bounds, Context, point, px, size};
+    use wasm_bindgen::{JsCast, JsValue, closure::Closure};
+
+    use super::Preview;
+
+    fn number(data: &JsValue, key: &str) -> f32 {
+        js_sys::Reflect::get(data, &key.into()).ok().and_then(|v| v.as_f64()).unwrap_or(0.0) as f32
+    }
+
+    /// `{ hyuskuiHost: { expanded, x, y, w, h } }` from the page: where the demo box sits
+    /// while the frame covers the page, or `expanded: false` once it's back in place.
+    pub fn listen(cx: &mut Context<Preview>) {
+        let (tx, mut rx) = futures::channel::mpsc::unbounded();
+        let on_message = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |event: web_sys::MessageEvent| {
+            let Ok(host) = js_sys::Reflect::get(&event.data(), &"hyuskuiHost".into()) else { return };
+            if !host.is_object() {
+                return;
+            }
+            let expanded = js_sys::Reflect::get(&host, &"expanded".into()).ok().and_then(|v| v.as_bool()).unwrap_or(false);
+            let stage = expanded.then(|| Bounds {
+                origin: point(px(number(&host, "x")), px(number(&host, "y"))),
+                size: size(px(number(&host, "w")), px(number(&host, "h"))),
+            });
+            tx.unbounded_send(stage).ok();
+        });
+        if let Some(window) = web_sys::window() {
+            window
+                .add_event_listener_with_callback("message", on_message.as_ref().unchecked_ref())
+                .ok();
+        }
+        on_message.forget();
+
+        cx.spawn(async move |this, cx| {
+            while let Some(stage) = rx.next().await {
+                if this.update(cx, |preview, cx| {
+                    preview.stage = stage;
+                    cx.notify();
+                }).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Tells the page an overlay opened or closed: `{ hyuskuiPreview: "overlay", open }`.
+    pub fn report_overlay(open: bool) {
+        let Some(parent) = web_sys::window().and_then(|w| w.parent().ok().flatten()) else { return };
+        let message = js_sys::Object::new();
+        js_sys::Reflect::set(&message, &"hyuskuiPreview".into(), &"overlay".into()).ok();
+        js_sys::Reflect::set(&message, &"open".into(), &open.into()).ok();
+        parent.post_message(&message, "*").ok();
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+mod host {
+    pub fn listen(_: &mut gpui::Context<super::Preview>) {}
+    pub fn report_overlay(_: bool) {}
 }
 
 #[cfg(target_family = "wasm")]

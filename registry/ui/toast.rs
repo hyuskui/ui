@@ -199,6 +199,9 @@ impl RenderOnce for Toaster {
                 queue.toasts[skip..].to_vec()
             })
             .unwrap_or_default();
+        if !toasts.is_empty() {
+            crate::theme::mark_overlay(cx);
+        }
         let theme = cx.theme();
         let viewport = window.viewport_size();
         let margin = px(16.0);

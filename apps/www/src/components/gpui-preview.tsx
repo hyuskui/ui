@@ -18,6 +18,9 @@ export function GpuiPreview({ name }: { name: string }) {
   // Which iframe URL has drawn its first frame; a theme change loads a new URL.
   const [readySrc, setReadySrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  // While a modal, sheet, drawer or toast is up, the frame covers the whole page like
+  // shadcn's overlays do; the preview keeps drawing the demo where its box was.
+  const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     const el = box.current;
@@ -38,10 +41,30 @@ export function GpuiPreview({ name }: { name: string }) {
       const state = event.data?.hyuskuiPreview;
       if (state === "ready") setReadySrc(frame.current?.getAttribute("src") ?? null);
       if (state === "unsupported" || state === "error") setFailed(true);
+      if (state === "overlay") {
+        const open = Boolean(event.data.open);
+        const rect = box.current?.getBoundingClientRect();
+        frame.current?.contentWindow?.postMessage(
+          { hyuskuiHost: { expanded: open, x: rect?.left ?? 0, y: rect?.top ?? 0, w: rect?.width ?? 0, h: rect?.height ?? 0 } },
+          "*",
+        );
+        setExpanded(open);
+      }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, []);
+
+  // Lock page scrolling while the frame covers it, so the demo stays over its box.
+  useEffect(() => {
+    if (!expanded) return;
+    const root = document.documentElement;
+    const previous = root.style.overflow;
+    root.style.overflow = "hidden";
+    return () => {
+      root.style.overflow = previous;
+    };
+  }, [expanded]);
 
   const theme = resolvedTheme === "dark" ? "dark" : "light";
   const src = `/previews/index.html?c=${encodeURIComponent(name)}&theme=${theme}`;
@@ -57,7 +80,13 @@ export function GpuiPreview({ name }: { name: string }) {
           key={src}
           src={src}
           title={`${name} preview`}
-          className="absolute inset-0 h-full w-full border-0"
+          // A matching color-scheme keeps the browser from painting the frame opaque.
+          style={{ colorScheme: theme }}
+          className={
+            expanded
+              ? "fixed inset-0 z-[100] h-screen w-screen border-0"
+              : "absolute inset-0 h-full w-full border-0"
+          }
         />
       )}
       {fallback && (

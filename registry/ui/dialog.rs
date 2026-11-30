@@ -127,6 +127,9 @@ impl RenderOnce for Modal {
                 .child(trigger)
         });
 
+        if open && self.panel.is_some() {
+            crate::theme::mark_overlay(cx);
+        }
         let layer = self.panel.filter(|_| open).map(|panel| {
             // The layer is sized to the window rather than `size_full`: it renders wherever the
             // modal sits in the tree, which is usually inside a smaller, padded container.

@@ -96,6 +96,19 @@ impl ActiveTheme for App {
 }
 
 /// Call once at startup, before opening a window.
+/// How many full-window layers (modals, sheets, drawers, toasts) drew this frame. Apps can
+/// ignore it. A host that shows a GPUI view in a smaller frame, like the docs site's previews,
+/// reads it to grow the frame to the whole page while an overlay is up.
+#[derive(Default)]
+pub struct OverlayCount(pub usize);
+
+impl Global for OverlayCount {}
+
+/// Called by overlay components each frame they are showing.
+pub fn mark_overlay(cx: &mut App) {
+    cx.default_global::<OverlayCount>().0 += 1;
+}
+
 pub fn init(cx: &mut App) {
     cx.set_global(Theme::light());
 }

@@ -17,6 +17,8 @@
   <body>
     <div id="boot" role="status"></div>
     <script>
+      // Match the docs page's color-scheme; a mismatch makes browsers paint the frame opaque.
+      document.documentElement.style.colorScheme = new URLSearchParams(location.search).get("theme") === "dark" ? "dark" : "light";
       new MutationObserver((_, obs) => {
         if (document.querySelector("canvas")) { document.getElementById("boot").hidden = true; obs.disconnect(); parent.postMessage({ hyuskuiPreview: "ready" }, "*"); }
       }).observe(document.body, { childList: true });
