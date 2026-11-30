@@ -69,7 +69,7 @@ export default async function ComponentPage({ params }: PageProps<"/docs/compone
 
   return (
     <DocsPage href={componentHref(item.name)} title={item.title} description={item.description}>
-      <PlatformTabs active="web" />
+      <PlatformTabs />
       <ComponentPreview preview={<GpuiPreview name={item.name} />} code={<CodeBlock code={example} className="rounded-none border-0" />} />
 
       <H2>Installation</H2>

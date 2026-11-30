@@ -17,6 +17,14 @@ export const docsNav: NavSection[] = [
     ],
   },
   {
+    // Desktop and web share the GPUI components below; mobile gets its own native sets.
+    title: "Platforms",
+    items: [
+      { title: "iOS", href: "/docs/ios" },
+      { title: "Android", href: "/docs/android" },
+    ],
+  },
+  {
     title: "Components",
     items: registry
       .filter((item) => item.type === "registry:ui")
