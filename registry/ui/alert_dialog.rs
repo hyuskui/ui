@@ -1,8 +1,7 @@
-use std::{rc::Rc, time::Duration};
+use std::rc::Rc;
 
 use gpui::{
-    div, ease_out_quint, prelude::*, px, Animation, AnimationExt, AnyElement, App, ClickEvent,
-    ElementId, FontWeight, SharedString, Window,
+    div, prelude::*, px, AnyElement, App, ClickEvent, ElementId, FontWeight, SharedString, Window,
 };
 
 use crate::theme::ActiveTheme;
@@ -215,13 +214,9 @@ impl RenderOnce for AlertDialog {
             .text_color(theme.foreground)
             .shadow_lg()
             .child(header)
-            .child(footer)
-            .with_animation(
-                "alert-dialog-fade",
-                Animation::new(Duration::from_millis(150)).with_easing(ease_out_quint()),
-                |panel, t| panel.opacity(t).top(px(8.0) * (1.0 - t)),
-            );
+            .child(footer);
 
+        // The modal fades and zooms the panel in and out, like the dialog.
         Modal::new(self.id, self.open)
             .close_on_outside_click(false)
             .when_some(self.trigger, |this, trigger| this.trigger(trigger))

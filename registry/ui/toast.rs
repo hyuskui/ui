@@ -1,9 +1,14 @@
-use std::{future::Future, rc::Rc, time::Duration};
+use std::{
+    cell::OnceCell,
+    collections::{HashMap, HashSet},
+    future::Future,
+    rc::Rc,
+    time::Duration,
+};
 
 use gpui::{
-    anchored, deferred, div, ease_out_quint, point, prelude::*, px, svg, Anchor, Animation,
-    AnimationExt, AnyElement, App, ClickEvent, FontWeight, Global, Hsla, SharedString,
-    TimedTransformation, Transformation, Window,
+    anchored, deferred, div, point, prelude::*, px, svg, Anchor, AnyElement, App, ClickEvent,
+    FontWeight, Global, Hsla, Pixels, SharedString, TimedTransformation, Transformation, Window,
 };
 
 use crate::theme::ActiveTheme;
@@ -15,6 +20,96 @@ const DURATION: Duration = Duration::from_secs(4);
 const MAX_VISIBLE: usize = 3;
 /// One turn of the loading icon.
 const TURN: Duration = Duration::from_millis(1000);
+/// Sonner moves toasts (in, and along the stack) over 400ms.
+const ENTER: Duration = Duration::from_millis(400);
+/// Sonner unmounts a dismissed toast 200ms after it starts leaving.
+const EXIT: Duration = Duration::from_millis(200);
+/// Space between stacked toasts.
+const GAP: Pixels = px(8.0);
+
+/// CSS `ease`, sonner's transition timing.
+fn ease(t: f32) -> f32 {
+    let (x1, y1, x2, y2) = (0.25, 0.1, 0.25, 1.0);
+    let sample = |a: f32, b: f32, s: f32| {
+        let r = 1.0 - s;
+        3.0 * r * r * s * a + 3.0 * r * s * s * b + s * s * s
+    };
+    let t = t.clamp(0.0, 1.0);
+    let (mut lo, mut hi, mut s) = (0.0_f32, 1.0_f32, t);
+    for _ in 0..24 {
+        let x = sample(x1, x2, s);
+        if (x - t).abs() < 1e-4 {
+            break;
+        }
+        if x < t {
+            lo = s;
+        } else {
+            hi = s;
+        }
+        s = (lo + hi) / 2.0;
+    }
+    sample(y1, y2, s)
+}
+
+/// Time on GPUI's clock since the first call. GPUI doesn't export its `Instant`, so moments are
+/// kept as offsets from one reading.
+fn clock(cx: &App) -> Duration {
+    type SinceEpoch = Box<dyn Fn(&App) -> Duration>;
+    thread_local! {
+        static SINCE_EPOCH: OnceCell<SinceEpoch> = const { OnceCell::new() };
+    }
+    SINCE_EPOCH.with(|cell| {
+        let since = cell.get_or_init(|| {
+            let epoch = cx.background_executor().now();
+            Box::new(move |cx: &App| cx.background_executor().now().saturating_duration_since(epoch))
+        });
+        since(cx)
+    })
+}
+
+/// A toast's eased 0..1 presence. An interrupted run continues from where it is.
+#[derive(Clone, Copy, Default)]
+struct Presence {
+    shown: bool,
+    from: f32,
+    since: Duration,
+}
+
+impl Presence {
+    fn value(&self, now: Duration) -> f32 {
+        let target = if self.shown { 1.0 } else { 0.0 };
+        let span = (target - self.from).abs();
+        let duration = if self.shown { ENTER } else { EXIT }.as_secs_f32() * span;
+        if span == 0.0 || duration <= 0.0 {
+            return target;
+        }
+        let t = (now.saturating_sub(self.since).as_secs_f32() / duration).min(1.0);
+        self.from + (target - self.from) * ease(t)
+    }
+
+    /// Returns the value now and whether it is still moving.
+    fn update(&mut self, shown: bool, cx: &App) -> (f32, bool) {
+        let now = clock(cx);
+        if shown != self.shown {
+            self.from = self.value(now);
+            self.shown = shown;
+            self.since = now;
+        }
+        if cx.reduce_motion() {
+            self.from = if shown { 1.0 } else { 0.0 };
+        }
+        let value = self.value(now);
+        (value, value != if shown { 1.0 } else { 0.0 })
+    }
+}
+
+/// How far a toast is in or out, and its height when last laid out, which its slot in the
+/// stack grows and shrinks by so the toasts around it glide instead of jumping.
+#[derive(Default)]
+struct ToastMotion {
+    presence: Presence,
+    height: Option<Pixels>,
+}
 
 const CIRCLE_CHECK: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>"#;
 const INFO: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>"#;
@@ -109,9 +204,48 @@ impl Toast {
 struct ToastQueue {
     toasts: Vec<(usize, Toast)>,
     next_id: usize,
+    /// Dismissed toasts still animating out; they leave `toasts` once they have.
+    dismissed: HashSet<usize>,
+    motion: HashMap<usize, ToastMotion>,
 }
 
 impl Global for ToastQueue {}
+
+impl ToastQueue {
+    /// Advances every toast's motion and drops the dismissed ones that finished leaving.
+    /// Returns what to draw this frame (id, toast, presence, height) and whether anything moves.
+    #[allow(clippy::type_complexity)]
+    fn frame(&mut self, cx: &App) -> (Vec<(usize, Toast, f32, Option<Pixels>)>, bool) {
+        let live: Vec<usize> = self
+            .toasts
+            .iter()
+            .map(|(id, _)| *id)
+            .filter(|id| !self.dismissed.contains(id))
+            .collect();
+        // Older toasts past the limit fold away, and come back when newer ones go.
+        let shown = &live[live.len().saturating_sub(MAX_VISIBLE)..];
+        let mut rows = Vec::new();
+        let mut animating = false;
+        let mut finished = Vec::new();
+        for (id, toast) in &self.toasts {
+            let motion = self.motion.entry(*id).or_default();
+            let is_shown = shown.contains(id);
+            let (value, moving) = motion.presence.update(is_shown, cx);
+            animating |= moving;
+            if is_shown || moving {
+                rows.push((*id, toast.clone(), value, motion.height));
+            } else if self.dismissed.contains(id) {
+                finished.push(*id);
+            }
+        }
+        for id in finished {
+            self.toasts.retain(|(toast_id, _)| *toast_id != id);
+            self.dismissed.remove(&id);
+            self.motion.remove(&id);
+        }
+        (rows, animating)
+    }
+}
 
 /// Shows `toast` in the app's [`Toaster`] and dismisses it after four seconds.
 pub fn toast(toast: Toast, cx: &mut App) {
@@ -153,6 +287,7 @@ fn push(toast: Toast, cx: &mut App) -> usize {
 fn replace(id: usize, toast: Toast, cx: &mut App) {
     if let Some(queue) = cx.try_global::<ToastQueue>()
         && queue.toasts.iter().any(|(toast_id, _)| *toast_id == id)
+        && !queue.dismissed.contains(&id)
     {
         let queue = cx.global_mut::<ToastQueue>();
         if let Some(entry) = queue.toasts.iter_mut().find(|(toast_id, _)| *toast_id == id) {
@@ -170,12 +305,14 @@ fn dismiss_later(id: usize, cx: &mut App) {
     .detach();
 }
 
-/// Removes a toast before its timer runs out.
+/// Removes a toast before its timer runs out. It slides and fades out, and the toasts around
+/// it close the gap.
 pub fn dismiss(id: usize, cx: &mut App) {
     if let Some(queue) = cx.try_global::<ToastQueue>()
         && queue.toasts.iter().any(|(toast_id, _)| *toast_id == id)
+        && !queue.dismissed.contains(&id)
     {
-        cx.global_mut::<ToastQueue>().toasts.retain(|(toast_id, _)| *toast_id != id);
+        cx.global_mut::<ToastQueue>().dismissed.insert(id);
         cx.refresh_windows();
     }
 }
@@ -192,13 +329,15 @@ impl Toaster {
 
 impl RenderOnce for Toaster {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let toasts: Vec<(usize, Toast)> = cx
-            .try_global::<ToastQueue>()
-            .map(|queue| {
-                let skip = queue.toasts.len().saturating_sub(MAX_VISIBLE);
-                queue.toasts[skip..].to_vec()
-            })
-            .unwrap_or_default();
+        let (toasts, animating) = if cx.has_global::<ToastQueue>() {
+            cx.update_global::<ToastQueue, _>(|queue, cx| queue.frame(cx))
+        } else {
+            (Vec::new(), false)
+        };
+        if animating {
+            window.request_animation_frame();
+        }
+        // Still up while the last toast animates out.
         if !toasts.is_empty() {
             crate::theme::mark_overlay(cx);
         }
@@ -209,8 +348,7 @@ impl RenderOnce for Toaster {
         let stack = div()
             .flex()
             .flex_col()
-            .gap_2()
-            .children(toasts.into_iter().map(|(id, toast)| {
+            .children(toasts.into_iter().map(|(id, toast, shown, height)| {
                 let action = toast.action.map(|(label, handler)| {
                     Button::new(("toast-action", id), label)
                         .size(ButtonSize::Sm)
@@ -219,9 +357,10 @@ impl RenderOnce for Toaster {
                             dismiss(id, cx);
                         })
                 });
-                div()
+                let toast = div()
                     .id(("toast", id))
                     .occlude()
+                    .flex_none()
                     .w(px(356.0))
                     .flex()
                     .items_center()
@@ -247,11 +386,35 @@ impl RenderOnce for Toaster {
                             }),
                     )
                     .children(action)
-                    .with_animation(
-                        ("toast-enter", id),
-                        Animation::new(Duration::from_millis(250)).with_easing(ease_out_quint()),
-                        |toast, t| toast.opacity(t).top(px(16.0) * (1.0 - t)),
-                    )
+                    // Sonner's enter and exit: up from / down past the bottom edge by its own
+                    // height, fading.
+                    .opacity(shown.clamp(0.0, 1.0))
+                    .top(height.unwrap_or_default() * (1.0 - shown));
+                // The slot holds the toast and the gap above it, scaled by how shown it is, so
+                // the stack opens and closes smoothly. Unmeasured, it starts empty and the toast
+                // overflows it upward for that one frame.
+                div()
+                    .flex()
+                    .flex_col()
+                    .justify_end()
+                    .flex_none()
+                    .h(height.map_or(px(0.0), |height| (height + GAP) * shown.max(0.0)))
+                    .on_children_prepainted(move |bounds, window, cx| {
+                        let Some(measured) = bounds.first().map(|bounds| bounds.size.height) else {
+                            return;
+                        };
+                        if !cx.has_global::<ToastQueue>() {
+                            return;
+                        }
+                        let queue = cx.global_mut::<ToastQueue>();
+                        if let Some(motion) = queue.motion.get_mut(&id)
+                            && motion.height != Some(measured)
+                        {
+                            motion.height = Some(measured);
+                            window.refresh();
+                        }
+                    })
+                    .child(toast)
             }));
 
         deferred(

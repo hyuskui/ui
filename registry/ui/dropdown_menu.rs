@@ -3,15 +3,16 @@ use std::{
     collections::HashMap,
     rc::Rc,
     sync::Arc,
+    time::Duration,
 };
 
 use gpui::{
-    div, prelude::*, px, relative, svg, AnyElement, App, Bounds, ClickEvent, ElementId,
-    FontWeight, Hsla, Pixels, Point, SharedString, Window,
+    canvas, div, prelude::*, px, relative, svg, Animation, AnimationExt, AnyElement, App, Bounds,
+    ClickEvent, ElementId, FontWeight, Hsla, Pixels, Point, SharedString, Window,
 };
 
 use crate::theme::ActiveTheme;
-use crate::ui::popover::{Align, Popover, Side};
+use crate::ui::popover::{animation_clock, ease, Align, Popover, Side, Transition, SLIDE_IN};
 
 type SelectHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 type OpenChangeHandler = Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
@@ -171,6 +172,10 @@ pub struct SubmenuTracker {
     open: Cell<Option<usize>>,
     area: Cell<Option<Bounds<Pixels>>>,
     children: RefCell<HashMap<usize, Rc<SubmenuTracker>>>,
+    /// The submenu that just closed and when, so it can animate out.
+    closing: Cell<Option<(usize, Duration)>>,
+    /// Whether the menu this tracker belongs to was open last frame.
+    menu_open: Cell<bool>,
 }
 
 impl SubmenuTracker {
@@ -187,17 +192,30 @@ impl SubmenuTracker {
     pub fn reset(&self) {
         self.open.set(None);
         self.area.set(None);
+        self.closing.set(None);
         self.children.borrow_mut().clear();
     }
 
+    /// Closes every submenu when the menu opens again, so one left open when it closed fades
+    /// out with the menu instead of vanishing first.
+    pub fn track_menu_open(&self, open: bool) {
+        if open && !self.menu_open.get() {
+            self.reset();
+        }
+        self.menu_open.set(open);
+    }
+
     /// Returns whether anything changed, so callers only redraw when needed.
-    fn set_open(&self, open: Option<usize>) -> bool {
+    fn set_open(&self, open: Option<usize>, cx: &App) -> bool {
         if self.open.get() == open {
             return false;
         }
         if let Some(previous) = self.open.get() {
             if let Some(child) = self.children.borrow().get(&previous) {
                 child.reset();
+            }
+            if !cx.reduce_motion() {
+                self.closing.set(Some((previous, animation_clock(cx))));
             }
         }
         self.open.set(open);
@@ -246,7 +264,7 @@ pub fn menu_list_with_submenus(
         destructive: theme.destructive,
     };
     let radius = theme.radius;
-    entry_list(entries, close, submenus, colors, radius)
+    entry_list(entries, close, submenus, colors, radius, animation_clock(cx))
 }
 
 fn entry_list(
@@ -255,12 +273,13 @@ fn entry_list(
     submenus: Rc<SubmenuTracker>,
     colors: MenuColors,
     panel_radius: Pixels,
+    now: Duration,
 ) -> gpui::Div {
     let radius = px(4.0);
     // Hovering any other row closes the open submenu.
     let hover_closes = |tracker: Rc<SubmenuTracker>| {
-        move |hovered: &bool, window: &mut Window, _: &mut App| {
-            if *hovered && tracker.set_open(None) {
+        move |hovered: &bool, window: &mut Window, cx: &mut App| {
+            if *hovered && tracker.set_open(None, cx) {
                 window.refresh();
             }
         }
@@ -344,34 +363,68 @@ fn entry_list(
             }
             MenuEntry::Submenu(submenu) => {
                 let open = submenus.open.get() == Some(ix);
-                let panel = open.then(|| {
+                // How far a submenu that just closed is through its exit, if it still is.
+                let exit = Transition::POPOVER.exit;
+                let closing = submenus
+                    .closing
+                    .get()
+                    .filter(|(closed, _)| *closed == ix && !open)
+                    .map(|(_, since)| now.saturating_sub(since).as_secs_f32() / exit.as_secs_f32())
+                    .filter(|progress| *progress < 1.0);
+                let panel = (open || closing.is_some()).then(|| {
                     let area = submenus.clone();
+                    let body = div()
+                        .when(open, |this| this.occlude())
+                        .min_w(px(192.0))
+                        .rounded(panel_radius)
+                        .border_1()
+                        .border_color(colors.border)
+                        .bg(colors.background)
+                        .text_color(colors.foreground)
+                        .shadow_md()
+                        .child(entry_list(
+                            submenu.entries,
+                            close.clone(),
+                            submenus.child(ix),
+                            colors,
+                            panel_radius,
+                            now,
+                        ));
+                    let body = match closing {
+                        // fade-out-0 zoom-out-95: fades while drifting back toward its row.
+                        Some(progress) => {
+                            let t = ease(progress);
+                            body.opacity(1.0 - t)
+                                .left(-px(4.0) * t)
+                                // `entry_list` has no window, so the panel asks for its own
+                                // frames until the exit is over.
+                                .child(
+                                    canvas(|_, window, _| window.request_animation_frame(), |_, _, _, _| {})
+                                        .absolute()
+                                        .size_0(),
+                                )
+                                .into_any_element()
+                        }
+                        // fade-in-0 zoom-in-95 slide-in-from-left-2, replayed on each mount.
+                        None => body
+                            .with_animation(
+                                ("submenu-in", ix),
+                                Animation::new(Transition::POPOVER.enter).with_easing(ease),
+                                |body, t| body.opacity(t).left(-SLIDE_IN * (1.0 - t)),
+                            )
+                            .into_any_element(),
+                    };
                     div()
                         .absolute()
                         .top(-SUBMENU_GAP)
                         .left(relative(1.0))
                         .ml(SUBMENU_GAP)
-                        .on_children_prepainted(move |bounds, _, _| {
-                            area.area.set(bounds.first().copied());
+                        .when(open, |this| {
+                            this.on_children_prepainted(move |bounds, _, _| {
+                                area.area.set(bounds.first().copied());
+                            })
                         })
-                        .child(
-                            div()
-                                .occlude()
-                                .min_w(px(192.0))
-                                .rounded(panel_radius)
-                                .border_1()
-                                .border_color(colors.border)
-                                .bg(colors.background)
-                                .text_color(colors.foreground)
-                                .shadow_md()
-                                .child(entry_list(
-                                    submenu.entries,
-                                    close.clone(),
-                                    submenus.child(ix),
-                                    colors,
-                                    panel_radius,
-                                )),
-                        )
+                        .child(body)
                 });
                 let hover = submenus.clone();
                 let click = submenus.clone();
@@ -388,14 +441,14 @@ fn entry_list(
                     .cursor_pointer()
                     .when(open, |this| this.bg(colors.accent).text_color(colors.accent_fg))
                     .hover(move |style| style.bg(colors.accent).text_color(colors.accent_fg))
-                    .on_hover(move |hovered, window, _| {
-                        if *hovered && hover.set_open(Some(ix)) {
+                    .on_hover(move |hovered, window, cx| {
+                        if *hovered && hover.set_open(Some(ix), cx) {
                             window.refresh();
                         }
                     })
                     // A click opens it too, for pointers that can't hover.
-                    .on_click(move |_, window, _| {
-                        if click.set_open(Some(ix)) {
+                    .on_click(move |_, window, cx| {
+                        if click.set_open(Some(ix), cx) {
                             window.refresh();
                         }
                     })
@@ -491,9 +544,7 @@ impl RenderOnce for DropdownMenu {
             )
             .read(cx)
             .clone();
-        if !self.open {
-            submenus.reset();
-        }
+        submenus.track_menu_open(self.open);
 
         let on_open_change = self.on_open_change;
         let list = menu_list_with_submenus(self.entries, on_open_change.clone(), submenus.clone(), cx);

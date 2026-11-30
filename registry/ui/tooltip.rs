@@ -4,7 +4,7 @@ use gpui::{
 };
 
 use crate::theme::ActiveTheme;
-use crate::ui::popover::{placement, Align, Side};
+use crate::ui::popover::{animate_overlay, placement, Align, Presence, Side, Transition, SLIDE_IN};
 
 /// A short label shown next to its trigger while the pointer is over it.
 ///
@@ -25,6 +25,8 @@ pub struct Tooltip {
 struct TooltipState {
     hovered: bool,
     trigger_bounds: Option<Bounds<Pixels>>,
+    /// Keeps the label up while it fades out.
+    presence: Presence,
 }
 
 impl Tooltip {
@@ -59,13 +61,14 @@ impl Tooltip {
 impl RenderOnce for Tooltip {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| TooltipState::default());
-        let (hovered, trigger_bounds) = {
-            let state = state.read(cx);
-            (state.hovered, state.trigger_bounds)
-        };
+        let (trigger_bounds, frame) = state.update(cx, |state, cx| {
+            let frame = state.presence.update(state.hovered, Transition::POPOVER, window, cx);
+            (state.trigger_bounds, frame)
+        });
         let theme = cx.theme();
 
-        let label = trigger_bounds.filter(|_| hovered).map(|bounds| {
+        let side = self.side;
+        let label = trigger_bounds.filter(|_| frame.visible()).map(|bounds| {
             let (anchor, corner, offset) = placement(self.side, Align::Center);
             deferred(
                 anchored()
@@ -73,7 +76,7 @@ impl RenderOnce for Tooltip {
                     .anchor(anchor)
                     .offset(offset)
                     .snap_to_window_with_margin(px(8.0))
-                    .child(
+                    .child(animate_overlay(
                         div()
                             .flex()
                             .items_center()
@@ -99,7 +102,10 @@ impl RenderOnce for Tooltip {
                                         .child(keys),
                                 )
                             }),
-                    ),
+                        side,
+                        frame,
+                        SLIDE_IN,
+                    )),
             )
             .with_priority(3)
         });

@@ -1,14 +1,9 @@
-use std::{rc::Rc, time::Duration};
+use std::{rc::Rc, sync::Arc};
 
-use gpui::{
-    div, ease_out_quint, prelude::*, px, Animation, AnimationExt, AnyElement, App, ElementId,
-    FontWeight, SharedString, Window,
-};
+use gpui::{div, prelude::*, px, AnyElement, App, ElementId, FontWeight, SharedString, Window};
 
 use crate::theme::ActiveTheme;
-use crate::ui::dialog::{Modal, ModalPlacement};
-
-const SLIDE: Duration = Duration::from_millis(300);
+use crate::ui::dialog::{Modal, ModalPlacement, ModalTransition};
 /// Content stays readable on wide windows, as in shadcn's `max-w-sm` drawer body.
 const CONTENT_WIDTH: f32 = 384.0;
 
@@ -120,10 +115,22 @@ impl ParentElement for Drawer {
 
 impl RenderOnce for Drawer {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.theme();
         let viewport = window.viewport_size();
+        // Callers often reset the side as they close (`open_on: None`), so keep sliding out
+        // on the side the drawer opened on.
+        let opened_side = window.use_keyed_state(
+            ElementId::NamedChild(Arc::new(self.id.clone()), "side".into()),
+            cx,
+            |_, _| self.side,
+        );
+        let side = if self.open {
+            opened_side.update(cx, |side, _| *side = self.side);
+            self.side
+        } else {
+            *opened_side.read(cx)
+        };
+        let theme = cx.theme();
         let corner = theme.radius * 1.25;
-        let side = self.side;
         let vertical = matches!(side, DrawerSide::Left | DrawerSide::Right);
         // Side drawers follow shadcn's w-3/4 sm:max-w-sm.
         let side_width = (viewport.width * 0.75).min(px(CONTENT_WIDTH));
@@ -204,19 +211,6 @@ impl RenderOnce for Drawer {
                                 .child(footer),
                         )
                     }),
-            )
-            .with_animation(
-                ("drawer-slide", side as usize),
-                Animation::new(SLIDE).with_easing(ease_out_quint()),
-                move |panel, t| {
-                    let rest = 1.0 - t;
-                    match side {
-                        DrawerSide::Bottom => panel.top(viewport.height * rest),
-                        DrawerSide::Top => panel.top(-viewport.height * rest),
-                        DrawerSide::Left => panel.left(-side_width * rest),
-                        DrawerSide::Right => panel.left(side_width * rest),
-                    }
-                },
             );
 
         let placement = match side {
@@ -226,8 +220,10 @@ impl RenderOnce for Drawer {
             DrawerSide::Right => ModalPlacement::Right,
         };
 
+        // The modal slides the panel in from `side` on vaul's curve, and back out before unmounting.
         Modal::new(self.id, self.open)
             .placement(placement)
+            .transition(ModalTransition::DRAWER)
             .modal(self.modal)
             .close_on_outside_click(self.close_on_outside_click)
             .when_some(self.trigger, |this, trigger| this.trigger(trigger))
