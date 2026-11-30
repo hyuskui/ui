@@ -24,3 +24,13 @@ cd apps/www
 pnpm install
 pnpm dev
 ```
+
+## Releases and deploys
+
+- **CI** (`.github/workflows/ci.yml`) runs on every pull request. It checks the CLI (fmt, clippy, tests, a crates.io dry run), compiles every component and example through the WebAssembly previews, and lints, typechecks and builds the site.
+- **Releases** (`release.yml`) work like shadcn/ui's changesets flow, using [release-plz](https://release-plz.dev). Every push to `main` opens or updates a release PR with the next version and changelog. Merging that PR publishes `hyuskui` to crates.io with trusted publishing and tags a GitHub release.
+- **Deploys** (`deploy.yml`) build the GPUI previews, then deploy ui.hyuskui.com to Vercel: `main` goes to production, and each pull request gets a preview URL.
+
+## License
+
+MIT

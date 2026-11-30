@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  cli:
+    name: CLI (fmt, clippy, test, package)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: crates/hyuskui
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/hyuskui
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      # The same packaging the release uses: catches a registry file that wouldn't make it into the crate.
+      - run: ./publish.sh
+
+  registry:
+    name: Registry (compile every component and example)
+    runs-on: ubuntu-latest
+    env:
+      TRUNK_VERSION: v0.22.2
+    steps:
+      - uses: actions/checkout@v7
+      # apps/previews/rust-toolchain.toml pins the Rust version GPUI needs, plus the wasm target.
+      - name: Install Rust
+        working-directory: apps/previews
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/previews
+      - name: Install Trunk
+        run: |
+          curl -sSfL -o trunk.tar.gz "https://github.com/trunk-rs/trunk/releases/download/${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz"
+          curl -sSfL -o trunk.tar.gz.sha256 "https://github.com/trunk-rs/trunk/releases/download/${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz.sha256"
+          echo "$(cut -d' ' -f1 trunk.tar.gz.sha256)  trunk.tar.gz" | sha256sum -c -
+          tar -xzf trunk.tar.gz -C /usr/local/bin trunk
+      - name: Check formatting
+        working-directory: apps/previews
+        run: rustup component add rustfmt && cargo fmt --check
+      - name: Build the previews
+        working-directory: apps/previews
+        run: trunk build --release
+
+  www:
+    name: Site (lint, typecheck, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/www
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: apps/www/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/www/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm registry
+      - run: pnpm exec tsc --noEmit
+      - run: pnpm build

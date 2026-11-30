@@ -1,0 +1,12 @@
+# Releases work like shadcn/ui's changesets flow: every push to main updates a
+# "chore: release" PR with the next version and changelog, and merging that PR
+# publishes the crate to crates.io and tags a GitHub release.
+[workspace]
+# Publish only when the release PR is merged, never on an ordinary push.
+release_always = false
+# build.rs reads the registry from crates/hyuskui/registry, a gitignored copy
+# that bundle-registry.sh makes right before packaging.
+publish_allow_dirty = true
+# hyuskui is a binary; it has no library API to check.
+semver_check = false
+pr_labels = ["release"]

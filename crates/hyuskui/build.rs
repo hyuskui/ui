@@ -23,7 +23,11 @@ struct Item {
 fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let bundled = manifest_dir.join("registry");
-    let registry = if bundled.join("registry.json").exists() { bundled } else { manifest_dir.join("../../registry") };
+    let registry = if bundled.join("registry.json").exists() {
+        bundled
+    } else {
+        manifest_dir.join("../../registry")
+    };
     let registry = registry.canonicalize().expect("registry/ not found");
     let manifest_path = registry.join("registry.json");
     println!("cargo:rerun-if-changed={}", registry.display());

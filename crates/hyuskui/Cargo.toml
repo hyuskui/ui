@@ -11,8 +11,8 @@ homepage = "https://ui.hyuskui.com"
 documentation = "https://ui.hyuskui.com/docs/cli"
 keywords = ["gpui", "ui", "components", "cli", "zed"]
 categories = ["command-line-utilities", "gui", "development-tools"]
-# ./registry is a copy made by publish.sh; it's gitignored, so it has to be listed here.
-include = ["src/**", "build.rs", "registry/**", "README.md"]
+# ./registry is a copy made by bundle-registry.sh; it's gitignored, so it has to be listed here.
+include = ["src/**", "build.rs", "registry/**", "README.md", "LICENSE"]
 
 # Named cargo-hyuskui so cargo runs it as `cargo hyuskui`.
 [[bin]]

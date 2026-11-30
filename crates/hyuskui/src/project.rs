@@ -25,11 +25,15 @@ impl Project {
             Some(path) => path,
             None => std::env::current_dir()?,
         };
-        let start = start.canonicalize().with_context(|| format!("{} does not exist", start.display()))?;
+        let start = start
+            .canonicalize()
+            .with_context(|| format!("{} does not exist", start.display()))?;
         let mut dir: &Path = &start;
         loop {
             if dir.join("Cargo.toml").is_file() {
-                return Ok(Self { root: dir.to_path_buf() });
+                return Ok(Self {
+                    root: dir.to_path_buf(),
+                });
             }
             match dir.parent() {
                 Some(parent) => dir = parent,
@@ -53,7 +57,11 @@ impl Project {
         }
 
         let crate_root = self.crate_root()?;
-        let relative = crate_root.strip_prefix(&self.root).unwrap_or(&crate_root).display().to_string();
+        let relative = crate_root
+            .strip_prefix(&self.root)
+            .unwrap_or(&crate_root)
+            .display()
+            .to_string();
         let mut source = fs::read_to_string(&crate_root)?;
         let mut changed = false;
         for module in ["theme", "ui"] {
@@ -86,7 +94,10 @@ impl Project {
         for file in item.files {
             let path = self.root.join(file.target);
             let Ok(local) = fs::read_to_string(&path) else {
-                println!("{} is not in this project. Add it with `cargo hyuskui add {}`.", file.target, item.name);
+                println!(
+                    "{} is not in this project. Add it with `cargo hyuskui add {}`.",
+                    file.target, item.name
+                );
                 continue;
             };
             if local == file.content {
@@ -160,7 +171,10 @@ impl Project {
         // Keep a file of only comments and `pub mod` lines sorted; otherwise just append.
         let only_mods = source.lines().all(|l| {
             let l = l.trim();
-            l.is_empty() || l.starts_with("//") || l.starts_with("#![") || (l.starts_with("pub mod ") && l.ends_with(';'))
+            l.is_empty()
+                || l.starts_with("//")
+                || l.starts_with("#![")
+                || (l.starts_with("pub mod ") && l.ends_with(';'))
         });
         let updated = if only_mods {
             let header: String = source
@@ -233,7 +247,10 @@ mod tests {
     fn inserts_after_inner_attributes() {
         let source = "#![cfg_attr(target_family = \"wasm\", no_main)]\n\nuse gpui::App;\n";
         let out = insert_module(source, "theme");
-        assert_eq!(out, "#![cfg_attr(target_family = \"wasm\", no_main)]\n\nmod theme;\n\nuse gpui::App;\n");
+        assert_eq!(
+            out,
+            "#![cfg_attr(target_family = \"wasm\", no_main)]\n\nmod theme;\n\nuse gpui::App;\n"
+        );
     }
 
     #[test]
