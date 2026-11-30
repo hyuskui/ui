@@ -154,12 +154,20 @@ impl Scale {
 
     fn ticks(&self) -> Vec<f64> {
         let count = ((self.max - self.min) / self.step).round() as usize;
-        (0..=count).map(|k| self.min + self.step * k as f64).collect()
+        // Snapped to the step's decimals, so a custom `format` never sees `0.6000000000000001`.
+        let unit = 10f64.powi(self.decimals() as i32);
+        (0..=count)
+            .map(|k| ((self.min + self.step * k as f64) * unit).round() / unit + 0.0)
+            .collect()
+    }
+
+    fn decimals(&self) -> usize {
+        (-self.step.log10().floor()).clamp(0.0, 6.0) as usize
     }
 
     /// Enough decimals to tell ticks apart, and no float noise like `0.30000000000000004`.
     fn label(&self, value: f64) -> SharedString {
-        let decimals = (-self.step.log10().floor()).clamp(0.0, 6.0) as usize;
+        let decimals = self.decimals();
         // Rounding can leave `-0`, which would print with a minus sign.
         let value = if value.abs() < self.step * 1e-9 {
             0.0
@@ -498,7 +506,6 @@ impl RenderOnce for Chart {
                                     div()
                                         .pl_2()
                                         .font_family(MONO)
-                                        .font_weight(FontWeight::MEDIUM)
                                         .text_color(theme.foreground)
                                         .child(value_text(value)),
                                 ),
