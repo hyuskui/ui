@@ -26,6 +26,8 @@ use crate::theme::ActiveTheme;
 
 const BLINK_INTERVAL: Duration = Duration::from_millis(500);
 const CURSOR_WIDTH: Pixels = px(1.5);
+/// What a password shows in place of each character.
+const MASK: char = '•';
 /// shadcn's 150ms `transition-[color,box-shadow]` as a critically damped spring.
 const FOCUS_SPRING: SpringConfig = SpringConfig::new(900.0, 60.0, 1.0);
 
@@ -49,6 +51,7 @@ pub struct TextInput {
     disabled: bool,
     invalid: bool,
     bare: bool,
+    password: bool,
     is_selecting: bool,
     scroll_x: Pixels,
     layout: Option<TextLayout>,
@@ -70,6 +73,7 @@ impl TextInput {
             disabled: false,
             invalid: false,
             bare: false,
+            password: false,
             is_selecting: false,
             scroll_x: px(0.),
             layout: None,
@@ -111,6 +115,14 @@ impl TextInput {
     /// Drops the border, padding and focus ring so a wrapper (like `InputGroup`) can draw them.
     pub fn bare(mut self) -> Self {
         self.bare = true;
+        self
+    }
+
+    /// Shows each character as a dot, like `<input type="password">`, and keeps it off the
+    /// clipboard. Single line only.
+    pub fn password(mut self) -> Self {
+        self.password = true;
+        self.multi_line = false;
         self
     }
 
@@ -268,6 +280,8 @@ impl TextInput {
                 self.selection_changed(window, cx);
                 true
             }
+            // A password never reaches the clipboard, as in a browser's password field.
+            "c" | "x" if secondary && self.password => true,
             "c" | "x" if secondary => {
                 if !self.selected_range.is_empty() {
                     cx.write_to_clipboard(ClipboardItem::new_string(
@@ -384,8 +398,8 @@ impl TextInput {
 
     fn index_for_mouse_position(&self, position: Point<Pixels>) -> usize {
         match (&self.layout, self.content.is_empty()) {
-            (Some(layout), false) => layout
-                .index_for_position(position - layout.origin)
+            (Some(layout), false) => self
+                .from_display(layout.index_for_position(position - layout.origin))
                 .min(self.content.len()),
             _ => 0,
         }
@@ -393,7 +407,7 @@ impl TextInput {
 
     fn vertical_target(&self, offset: usize, down: bool) -> usize {
         let fallback = if down { self.content.len() } else { 0 };
-        let Some(layout) = self.layout.as_ref().filter(|_| !self.content.is_empty()) else {
+        let Some(layout) = self.layout.as_ref().filter(|_| !self.content.is_empty() && !self.password) else {
             return fallback;
         };
         let position = layout.position_for_index(offset);
@@ -408,6 +422,28 @@ impl TextInput {
         layout
             .index_for_position(point(position.x, y))
             .min(self.content.len())
+    }
+
+    /// Where `offset` into the content falls in the shaped text, which for a password is one
+    /// dot per character.
+    fn to_display(&self, offset: usize) -> usize {
+        if !self.password {
+            return offset;
+        }
+        self.content[..offset].chars().count() * MASK.len_utf8()
+    }
+
+    /// The content offset for an offset into the shaped text.
+    fn from_display(&self, offset: usize) -> usize {
+        if !self.password {
+            return offset;
+        }
+        let chars = offset / MASK.len_utf8();
+        self.content.char_indices().nth(chars).map_or(self.content.len(), |(ix, _)| ix)
+    }
+
+    fn display_range(&self, range: &Range<usize>) -> Range<usize> {
+        self.to_display(range.start)..self.to_display(range.end)
     }
 
     fn previous_boundary(&self, offset: usize) -> usize {
@@ -632,7 +668,7 @@ impl EntityInputHandler for TextInput {
         _cx: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
         let layout = self.layout.as_ref()?;
-        let range = self.range_from_utf16(&range_utf16);
+        let range = self.display_range(&self.range_from_utf16(&range_utf16));
         let start = layout.position_for_index(range.start);
         let end = layout.position_for_index(range.end);
         Some(Bounds::from_corners(
@@ -648,7 +684,7 @@ impl EntityInputHandler for TextInput {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Vec<Bounds<Pixels>> {
-        let range = self.range_from_utf16(&range_utf16);
+        let range = self.display_range(&self.range_from_utf16(&range_utf16));
         self.layout
             .as_ref()
             .map(|layout| layout.selection_rects(&range))
@@ -662,8 +698,8 @@ impl EntityInputHandler for TextInput {
         _cx: &mut Context<Self>,
     ) -> Option<usize> {
         let layout = self.layout.as_ref()?;
-        let offset = layout
-            .index_for_position(point - layout.origin)
+        let offset = self
+            .from_display(layout.index_for_position(point - layout.origin))
             .min(self.content.len());
         Some(self.offset_to_utf16(offset))
     }
@@ -893,13 +929,18 @@ fn display_text_and_runs(input: &TextInput, window: &Window, cx: &App) -> (Share
         return (placeholder.clone(), vec![run(placeholder.len(), theme.muted_foreground)]);
     }
 
-    let len = input.content.len();
+    let text: SharedString = if input.password {
+        MASK.to_string().repeat(input.content.chars().count()).into()
+    } else {
+        input.content.clone()
+    };
+    let len = text.len();
     let selection = if input.focus_handle.is_focused(window) {
-        input.selected_range.clone()
+        input.display_range(&input.selected_range)
     } else {
         0..0
     };
-    let marked = input.marked_range.clone().unwrap_or(0..0);
+    let marked = input.display_range(&input.marked_range.clone().unwrap_or(0..0));
     let mut cuts = vec![0, len, selection.start, selection.end, marked.start, marked.end];
     cuts.sort_unstable();
     cuts.dedup();
@@ -923,7 +964,7 @@ fn display_text_and_runs(input: &TextInput, window: &Window, cx: &App) -> (Share
             text_run
         })
         .collect();
-    (input.content.clone(), runs)
+    (text, runs)
 }
 
 impl Element for TextElement {
@@ -999,7 +1040,7 @@ impl Element for TextElement {
             .unwrap_or_default();
         let mut layout = TextLayout::new(lines, line_height, wrap_width);
 
-        let cursor = if input.content.is_empty() { 0 } else { input.cursor_offset() };
+        let cursor = if input.content.is_empty() { 0 } else { input.to_display(input.cursor_offset()) };
         let cursor_position = layout.position_for_index(cursor);
 
         // Single-line text scrolls horizontally just enough to keep the cursor in view.
@@ -1022,7 +1063,7 @@ impl Element for TextElement {
         let focused = input.focus_handle.is_focused(window);
         let selections = if focused && !input.selected_range.is_empty() && !input.content.is_empty() {
             layout
-                .selection_rects(&input.selected_range)
+                .selection_rects(&input.display_range(&input.selected_range))
                 .into_iter()
                 .map(|rect| fill(rect, theme.primary))
                 .collect()
