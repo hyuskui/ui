@@ -10,7 +10,16 @@ import { Demo, demos } from "@/components/previews/demos";
  * by GPUI in an iframe. It loads when it scrolls into view and follows the site theme.
  * Browsers without WebGPU or WebGL2 get the HTML replica when one exists.
  */
-export function GpuiPreview({ name }: { name: string }) {
+export function GpuiPreview({
+  name,
+  height = 360,
+  pageScroll = false,
+}: {
+  name: string;
+  height?: number;
+  /** Let the mouse wheel scroll the page over this preview, for pages made of many previews. */
+  pageScroll?: boolean;
+}) {
   const { resolvedTheme } = useTheme();
   const box = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -67,13 +76,13 @@ export function GpuiPreview({ name }: { name: string }) {
   }, [expanded]);
 
   const theme = resolvedTheme === "dark" ? "dark" : "light";
-  const src = `/previews/index.html?c=${encodeURIComponent(name)}&theme=${theme}`;
+  const src = `/previews/index.html?c=${encodeURIComponent(name)}&theme=${theme}${pageScroll ? "&wheel=page" : ""}`;
 
   const ready = readySrc === src;
   const fallback = failed && name in demos;
 
   return (
-    <div ref={box} className="relative h-[360px] w-full bg-background">
+    <div ref={box} className="relative w-full bg-background" style={{ height }}>
       {visible && !fallback && (
         <iframe
           ref={frame}

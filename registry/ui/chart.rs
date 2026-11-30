@@ -1,77 +1,129 @@
-//! Bar, line and area charts drawn natively. shadcn/ui wraps Recharts; GPUI has no charting
-//! library, so this file scales the axis, paints shapes on a `canvas()` and lays text out as
-//! ordinary divs around it.
+//! Bar, line, area and pie charts drawn natively. shadcn/ui wraps Recharts; GPUI has no
+//! charting library, so this file scales the axes, paints shapes on a `canvas()` and lays text
+//! out as ordinary divs around it.
+//!
+//! The file has three layers. Use a lower one to draw a chart it doesn't ship:
+//! - [`scale`]: maps values to positions and picks round tick values.
+//! - [`shape`]: turns points into GPUI paths (curves, pie sectors).
+//! - [`Chart`] and [`PieChart`]: ready-made charts with axes, tooltip and legend.
 
+use std::cell::Cell;
+use std::f32::consts::TAU;
 use std::rc::Rc;
 
 use gpui::{
-    canvas, div, fill, point, prelude::*, px, relative, App, Bounds, ElementId, FontWeight, Hsla, LineCap,
-    LineJoin, PathBuilder, PathStyle, Pixels, SharedString, StrokeOptions, Window,
+    App, Background, Bounds, Corners, ElementId, FontWeight, Hsla, LineCap, LineJoin, PathBuilder, PathStyle,
+    Pixels, SharedString, StrokeOptions, Window, canvas, div, fill, hsla, linear_color_stop, linear_gradient, point,
+    prelude::*, px, relative, svg,
 };
 
-use crate::theme::ActiveTheme;
+use crate::theme::{ActiveTheme, Theme};
+
+use self::scale::{BandScale, LinearScale};
+use self::shape::{sector, slice_at, trace};
+pub use self::shape::Curve;
 
 const MONO: &str = "Geist Mono";
-const Y_AXIS_WIDTH: Pixels = px(40.0);
+const Y_AXIS_WIDTH: Pixels = px(44.0);
 /// About how many y-axis ticks to aim for; the "nice" step decides the exact count.
 const TICKS: usize = 5;
-/// Share of each category's band left empty on either side of its bars, as Recharts' 10% gap.
-const BAND_GAP: f32 = 0.1;
+/// Share of each category's slot left empty on either side of its bars.
+const BAND_GAP: f32 = 0.12;
 const BAR_GAP: f32 = 4.0;
-const BAR_RADIUS: Pixels = px(4.0);
 const LINE_WIDTH: f32 = 2.0;
 const AREA_OPACITY: f32 = 0.4;
-const DOT_SIZE: f32 = 10.0;
+const DOT_SIZE: f32 = 12.0;
+const SMALL_DOT: f32 = 7.0;
 /// Text is 12px on a 16px line; labels are centered on their tick by half of that.
 const LABEL_HALF_HEIGHT: Pixels = px(8.0);
+/// Above this many categories, x-axis labels are thinned so they don't collide.
+const MAX_X_LABELS: usize = 12;
 
 type Formatter = Rc<dyn Fn(f64) -> SharedString + 'static>;
 
-#[derive(Clone, Copy, Default, PartialEq)]
+/// The five chart colors shadcn/ui ships, picked for the theme's light or dark background.
+pub fn chart_colors(theme: &Theme) -> [Hsla; 5] {
+    let c = |h: f32, s: f32, l: f32| hsla(h / 360.0, s / 100.0, l / 100.0, 1.0);
+    if theme.background.l < 0.5 {
+        [c(220.0, 70.0, 50.0), c(160.0, 60.0, 45.0), c(30.0, 80.0, 55.0), c(280.0, 65.0, 60.0), c(340.0, 75.0, 55.0)]
+    } else {
+        [c(12.0, 76.0, 61.0), c(173.0, 58.0, 39.0), c(197.0, 37.0, 24.0), c(43.0, 74.0, 66.0), c(27.0, 87.0, 67.0)]
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum ChartKind {
-    /// Vertical bars, grouped side by side when there are several series.
+    /// Vertical bars, side by side when there are several series.
     #[default]
     Bar,
-    /// A smooth line per series.
+    /// A line per series.
     Line,
-    /// A smooth line per series with the area down to zero filled in.
+    /// A line per series with the area below it filled in.
     Area,
 }
 
-/// One named row of values, one value per category. Missing or non-finite values are skipped.
+/// How the tooltip marks each series' color.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Indicator {
+    #[default]
+    Dot,
+    Line,
+    Dashed,
+    None,
+}
+
+/// One named row of values, one per category. NaN or a missing value leaves a gap.
 pub struct ChartSeries {
     label: SharedString,
     values: Vec<f64>,
     color: Option<Hsla>,
+    icon: Option<&'static [u8]>,
 }
 
 impl ChartSeries {
     pub fn new(label: impl Into<SharedString>, values: impl IntoIterator<Item = f64>) -> Self {
-        Self {
-            label: label.into(),
-            values: values.into_iter().collect(),
-            color: None,
-        }
+        Self { label: label.into(), values: values.into_iter().collect(), color: None, icon: None }
     }
 
-    /// Overrides the series color. Pass a theme token (`cx.theme().ring`) so dark mode follows.
+    /// An SVG icon shown in the legend in place of the color square.
+    pub fn icon(mut self, svg: &'static [u8]) -> Self {
+        self.icon = Some(svg);
+        self
+    }
+
+    /// Overrides the series color. Pass a theme token or one of [`chart_colors`] so dark mode follows.
     pub fn color(mut self, color: Hsla) -> Self {
         self.color = Some(color);
         self
     }
 }
 
-/// A chart with a y-axis, gridlines, category labels, a legend and a tooltip that lists every
-/// series' value at the hovered category.
+/// Pointer and legend state that lives as long as the chart is on screen.
+#[derive(Default)]
+struct ChartState {
+    hover: Option<usize>,
+    hidden: Vec<bool>,
+}
+
 #[derive(IntoElement)]
 pub struct Chart {
     id: ElementId,
     kind: ChartKind,
     categories: Vec<SharedString>,
     series: Vec<ChartSeries>,
+    stacked: bool,
+    expanded: bool,
+    curve: Curve,
+    dots: bool,
+    gradient: bool,
     height: Pixels,
     y_axis: bool,
+    x_axis: bool,
     legend: bool,
+    tooltip: bool,
+    tooltip_label: bool,
+    indicator: Indicator,
+    bar_radius: Pixels,
     format: Option<Formatter>,
 }
 
@@ -82,14 +134,23 @@ impl Chart {
             kind,
             categories: Vec::new(),
             series: Vec::new(),
-            height: px(200.0),
+            stacked: false,
+            expanded: false,
+            curve: Curve::Monotone,
+            dots: false,
+            gradient: false,
+            height: px(220.0),
             y_axis: true,
+            x_axis: true,
             legend: true,
+            tooltip: true,
+            tooltip_label: true,
+            indicator: Indicator::Dot,
+            bar_radius: px(4.0),
             format: None,
         }
     }
 
-    /// The x-axis labels. Their count sets how many values of each series are shown.
     pub fn categories<S: Into<SharedString>>(mut self, categories: impl IntoIterator<Item = S>) -> Self {
         self.categories = categories.into_iter().map(Into::into).collect();
         self
@@ -100,21 +161,78 @@ impl Chart {
         self
     }
 
-    /// Height of the plot area, not counting the axis labels and legend. 200px by default.
+    /// Stacks series on top of each other instead of side by side or overlapping.
+    pub fn stacked(mut self, stacked: bool) -> Self {
+        self.stacked = stacked;
+        self
+    }
+
+    /// Stacks series and scales every category to 100%, so the chart shows each series' share.
+    pub fn expanded(mut self, expanded: bool) -> Self {
+        self.expanded = expanded;
+        self
+    }
+
+    /// How lines pass through their points. Smooth by default.
+    pub fn curve(mut self, curve: Curve) -> Self {
+        self.curve = curve;
+        self
+    }
+
+    /// Draws a dot on every point of a line or area, not only the hovered one.
+    pub fn dots(mut self, dots: bool) -> Self {
+        self.dots = dots;
+        self
+    }
+
+    /// Fills areas with a gradient that fades toward the axis, instead of a flat tint.
+    pub fn gradient(mut self, gradient: bool) -> Self {
+        self.gradient = gradient;
+        self
+    }
+
+    /// Height of the plot, without axis labels and legend.
     pub fn height(mut self, height: Pixels) -> Self {
         self.height = height;
         self
     }
 
-    /// Shows the value labels on the left. On by default.
     pub fn y_axis(mut self, y_axis: bool) -> Self {
         self.y_axis = y_axis;
         self
     }
 
-    /// Shows the series names under the chart. On by default.
+    pub fn x_axis(mut self, x_axis: bool) -> Self {
+        self.x_axis = x_axis;
+        self
+    }
+
+    /// A row of series names under the chart. Clicking one hides or shows that series.
     pub fn legend(mut self, legend: bool) -> Self {
         self.legend = legend;
+        self
+    }
+
+    /// Whether hovering shows a card with every series' value.
+    pub fn tooltip(mut self, tooltip: bool) -> Self {
+        self.tooltip = tooltip;
+        self
+    }
+
+    /// Whether the tooltip starts with the category's name.
+    pub fn tooltip_label(mut self, label: bool) -> Self {
+        self.tooltip_label = label;
+        self
+    }
+
+    /// How the tooltip marks each series: a dot, a line, a dashed line or nothing.
+    pub fn indicator(mut self, indicator: Indicator) -> Self {
+        self.indicator = indicator;
+        self
+    }
+
+    pub fn bar_radius(mut self, radius: Pixels) -> Self {
+        self.bar_radius = radius;
         self
     }
 
@@ -125,145 +243,53 @@ impl Chart {
     }
 }
 
-/// A y-axis range whose ends and step are round numbers (1, 2 or 5 times a power of ten).
-#[derive(Clone, Copy)]
-struct Scale {
-    min: f64,
-    max: f64,
-    step: f64,
+/// A value's place on the plot: bars run from `lo` to `hi`, lines pass through `at`.
+#[derive(Clone, Copy, Debug)]
+struct Span {
+    lo: f64,
+    hi: f64,
+    at: f64,
 }
 
-impl Scale {
-    fn nice(lo: f64, hi: f64) -> Self {
-        // Bars and areas grow from zero, so zero is always on the axis.
-        let (lo, hi) = (lo.min(0.0), hi.max(0.0));
-        // Empty or all-zero data still gets a usable 0..1 axis instead of dividing by zero.
-        let (lo, hi) = if hi > lo { (lo, hi) } else { (0.0, 1.0) };
-        let step = nice_number(nice_number(hi - lo, false) / (TICKS - 1) as f64, true);
-        Self {
-            min: (lo / step).floor() * step,
-            max: (hi / step).ceil() * step,
-            step,
-        }
-    }
-
-    /// Distance from the top of the plot as a fraction of its height.
-    fn ratio(&self, value: f64) -> f32 {
-        ((self.max - value) / (self.max - self.min)) as f32
-    }
-
-    fn ticks(&self) -> Vec<f64> {
-        let count = ((self.max - self.min) / self.step).round() as usize;
-        // Snapped to the step's decimals, so a custom `format` never sees `0.6000000000000001`.
-        let unit = 10f64.powi(self.decimals() as i32);
-        (0..=count)
-            .map(|k| ((self.min + self.step * k as f64) * unit).round() / unit + 0.0)
-            .collect()
-    }
-
-    fn decimals(&self) -> usize {
-        (-self.step.log10().floor()).clamp(0.0, 6.0) as usize
-    }
-
-    /// Enough decimals to tell ticks apart, and no float noise like `0.30000000000000004`.
-    fn label(&self, value: f64) -> SharedString {
-        let decimals = self.decimals();
-        // Rounding can leave `-0`, which would print with a minus sign.
-        let value = if value.abs() < self.step * 1e-9 {
-            0.0
-        } else {
-            value
-        };
-        format!("{value:.decimals$}").into()
-    }
-}
-
-fn nice_number(x: f64, round: bool) -> f64 {
-    let exponent = x.log10().floor();
-    let fraction = x / 10f64.powf(exponent);
-    let nice = if round {
-        match fraction {
-            f if f < 1.5 => 1.0,
-            f if f < 3.0 => 2.0,
-            f if f < 7.0 => 5.0,
-            _ => 10.0,
-        }
-    } else {
-        match fraction {
-            f if f <= 1.0 => 1.0,
-            f if f <= 2.0 => 2.0,
-            f if f <= 5.0 => 5.0,
-            _ => 10.0,
-        }
-    };
-    nice * 10f64.powf(exponent)
-}
-
-/// Tangents for a monotone cubic curve (Fritsch-Carlson), the shape Recharts calls
-/// `monotone`: smooth, but never overshooting above a peak or below zero between points.
-fn monotone_tangents(points: &[(f32, f32)]) -> Vec<f32> {
-    let n = points.len();
-    let mut tangents = vec![0.0; n];
-    if n < 2 {
-        return tangents;
-    }
-    let slopes: Vec<f32> = points
-        .windows(2)
-        .map(|w| {
-            let dx = w[1].0 - w[0].0;
-            if dx == 0.0 {
-                0.0
-            } else {
-                (w[1].1 - w[0].1) / dx
+/// Turns series values into spans per category, stacking them when asked. Positives stack
+/// upward from zero and negatives downward, as Recharts does. `expanded` divides each
+/// category by its total so stacks reach 1.
+fn layout(values: &[Vec<Option<f64>>], visible: &[bool], stacked: bool, expanded: bool, count: usize) -> Vec<Vec<Option<Span>>> {
+    let stacked = stacked || expanded;
+    let mut spans = vec![vec![None; count]; values.len()];
+    for ix in 0..count {
+        let total: f64 = (0..values.len()).filter(|&s| visible[s]).filter_map(|s| values[s][ix]).map(f64::abs).sum();
+        let scale = if expanded && total > 0.0 { 1.0 / total } else { 1.0 };
+        let (mut up, mut down) = (0.0, 0.0);
+        for (s, series) in values.iter().enumerate() {
+            if !visible[s] {
+                continue;
             }
-        })
-        .collect();
-    tangents[0] = slopes[0];
-    tangents[n - 1] = slopes[n - 2];
-    for i in 1..n - 1 {
-        tangents[i] = if slopes[i - 1] * slopes[i] <= 0.0 {
-            0.0
-        } else {
-            (slopes[i - 1] + slopes[i]) / 2.0
-        };
-    }
-    for (i, &slope) in slopes.iter().enumerate() {
-        if slope == 0.0 {
-            tangents[i] = 0.0;
-            tangents[i + 1] = 0.0;
-            continue;
-        }
-        let (a, b) = (tangents[i] / slope, tangents[i + 1] / slope);
-        let length = a.hypot(b);
-        if length > 3.0 {
-            let t = 3.0 / length;
-            tangents[i] = t * a * slope;
-            tangents[i + 1] = t * b * slope;
+            let Some(v) = series[ix].map(|v| v * scale) else { continue };
+            spans[s][ix] = Some(match (stacked, v >= 0.0) {
+                (false, _) => Span { lo: v.min(0.0), hi: v.max(0.0), at: v },
+                (true, true) => {
+                    let span = Span { lo: up, hi: up + v, at: up + v };
+                    up += v;
+                    span
+                }
+                (true, false) => {
+                    let span = Span { lo: down + v, hi: down, at: down + v };
+                    down += v;
+                    span
+                }
+            });
         }
     }
-    tangents
+    spans
 }
 
-/// Continues `builder` from `points[0]` through the rest of `points` along a monotone curve.
-fn trace_curve(builder: &mut PathBuilder, points: &[(f32, f32)]) {
-    let tangents = monotone_tangents(points);
-    for i in 0..points.len().saturating_sub(1) {
-        let ((x0, y0), (x1, y1)) = (points[i], points[i + 1]);
-        let third = (x1 - x0) / 3.0;
-        builder.cubic_bezier_to(
-            point(px(x1), px(y1)),
-            point(px(x0 + third), px(y0 + tangents[i] * third)),
-            point(px(x1 - third), px(y1 - tangents[i + 1] * third)),
-        );
-    }
-}
-
-/// Splits a series into runs of consecutive present values, so a missing value breaks the line.
-fn runs(values: &[Option<f64>]) -> Vec<Vec<(usize, f64)>> {
+/// Splits a series into runs of consecutive present points, so a gap breaks the line.
+fn runs(spans: &[Option<Span>]) -> Vec<Vec<(usize, Span)>> {
     let mut runs = vec![Vec::new()];
-    for (i, value) in values.iter().enumerate() {
-        match value {
-            Some(v) => runs.last_mut().map_or((), |run| run.push((i, *v))),
+    for (ix, span) in spans.iter().enumerate() {
+        match span {
+            Some(span) => runs.last_mut().map_or((), |run| run.push((ix, *span))),
             None => runs.push(Vec::new()),
         }
     }
@@ -271,21 +297,37 @@ fn runs(values: &[Option<f64>]) -> Vec<Vec<(usize, f64)>> {
     runs
 }
 
+fn default_value_text(value: f64) -> SharedString {
+    if value.fract() == 0.0 && value.abs() < 1e15 { format!("{value:.0}").into() } else { format!("{value:.2}").into() }
+}
+
+/// A small mark in a series' color, as the tooltip and legend show it.
+fn swatch(indicator: Indicator, color: Hsla) -> Option<gpui::AnyElement> {
+    let mark = match indicator {
+        Indicator::None => return None,
+        Indicator::Dot => div().size(px(10.0)).rounded(px(2.0)).bg(color),
+        Indicator::Line => div().w(px(4.0)).h(px(16.0)).rounded(px(2.0)).bg(color),
+        Indicator::Dashed => div().w(px(0.0)).h(px(16.0)).border_l_1().border_dashed().border_color(color),
+    };
+    Some(mark.flex_none().into_any_element())
+}
+
 impl RenderOnce for Chart {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        // Which category the pointer is over is transient pointer state no parent needs to own,
-        // so the chart keeps it itself, as `Tooltip` does.
-        let hover = window.use_keyed_state(self.id.clone(), cx, |_, _| None::<usize>);
-        let theme = cx.theme();
+        let series_count = self.series.len();
+        let state = window.use_keyed_state(self.id.clone(), cx, |_, _| ChartState::default());
+        state.update(cx, |state, _| state.hidden.resize(series_count, false));
+        let theme = cx.theme().clone();
+        let palette = chart_colors(&theme);
         let count = self.categories.len();
-        let hovered = hover.read(cx).filter(|&ix| ix < count);
+        let (hovered, visible) = {
+            let state = state.read(cx);
+            (
+                state.hover.filter(|&ix| ix < count && self.tooltip),
+                state.hidden.iter().map(|hidden| !hidden).collect::<Vec<_>>(),
+            )
+        };
 
-        let palette = [
-            theme.primary,
-            theme.ring,
-            theme.muted_foreground,
-            theme.destructive,
-        ];
         let colors: Vec<Hsla> = self
             .series
             .iter()
@@ -295,159 +337,50 @@ impl RenderOnce for Chart {
         let values: Vec<Vec<Option<f64>>> = self
             .series
             .iter()
-            .map(|series| {
-                (0..count)
-                    .map(|ix| series.values.get(ix).copied().filter(|v| v.is_finite()))
-                    .collect()
-            })
+            .map(|series| (0..count).map(|ix| series.values.get(ix).copied().filter(|v| v.is_finite())).collect())
             .collect();
-        let (lo, hi) = values
-            .iter()
-            .flatten()
-            .flatten()
-            .fold((0.0f64, 0.0f64), |(lo, hi), &v| (lo.min(v), hi.max(v)));
-        let scale = Scale::nice(lo, hi);
+        let spans = layout(&values, &visible, self.stacked, self.expanded, count);
+        let scale = if self.expanded {
+            LinearScale { min: 0.0, max: 1.0, step: 0.25 }
+        } else {
+            let (lo, hi) = spans
+                .iter()
+                .flatten()
+                .flatten()
+                .fold((0.0f64, 0.0f64), |(lo, hi), span| (lo.min(span.lo), hi.max(span.hi)));
+            LinearScale::nice(lo, hi, TICKS)
+        };
         let ticks = scale.ticks();
-        let format = self.format.clone();
-        let label = move |value: f64| match &format {
-            Some(format) => format(value),
-            None => scale.label(value),
+
+        let expanded = self.expanded;
+        let axis_text = {
+            let format = self.format.clone();
+            move |value: f64| match (&format, expanded) {
+                (_, true) => SharedString::from(format!("{:.0}%", value * 100.0)),
+                (Some(format), false) => format(value),
+                (None, false) => scale.label(value),
+            }
         };
         let value_text = {
             let format = self.format.clone();
-            move |value: f64| match &format {
-                Some(format) => format(value),
-                None => SharedString::from(format!("{value}")),
-            }
+            move |value: f64| format.as_ref().map_or_else(|| default_value_text(value), |format| format(value))
         };
 
-        let height = self.height;
-        let kind = self.kind;
-        let (grid, highlight, background) = (theme.border, theme.muted, theme.background);
-
         let plot = {
-            let (values, colors, ticks) = (values.clone(), colors.clone(), ticks.clone());
+            let (spans, colors, visible, ticks, theme) = (spans.clone(), colors.clone(), visible.clone(), ticks.clone(), theme.clone());
+            let style = PlotStyle {
+                kind: self.kind,
+                stacked: self.stacked || self.expanded,
+                curve: self.curve,
+                dots: self.dots,
+                gradient: self.gradient,
+                bar_radius: self.bar_radius,
+            };
             canvas(
                 |_, _, _| {},
                 move |bounds, _, window, _| {
-                    if count == 0 {
-                        return;
-                    }
-                    let ox = f32::from(bounds.origin.x);
-                    let oy = f32::from(bounds.origin.y);
-                    let width = f32::from(bounds.size.width);
-                    let plot_height = f32::from(bounds.size.height);
-                    let band = width / count as f32;
-                    let y = |value: f64| oy + plot_height * scale.ratio(value);
-                    let center = |ix: usize| ox + band * (ix as f32 + 0.5);
-                    let rect = |x0: f32, y0: f32, x1: f32, y1: f32| {
-                        Bounds::from_corners(point(px(x0), px(y0)), point(px(x1), px(y1)))
-                    };
-
-                    for &tick in &ticks {
-                        // The bottom gridline would otherwise fall just outside the plot.
-                        let top = y(tick).min(oy + plot_height - 1.0);
-                        window.paint_quad(fill(rect(ox, top, ox + width, top + 1.0), grid));
-                    }
-
-                    if let Some(ix) = hovered {
-                        let x = ox + band * ix as f32;
-                        match kind {
-                            ChartKind::Bar => {
-                                window.paint_quad(fill(rect(x, oy, x + band, oy + plot_height), highlight))
-                            }
-                            ChartKind::Line | ChartKind::Area => {
-                                let x = center(ix).floor();
-                                window.paint_quad(fill(rect(x, oy, x + 1.0, oy + plot_height), grid))
-                            }
-                        }
-                    }
-
-                    match kind {
-                        ChartKind::Bar => {
-                            let groups = values.len().max(1) as f32;
-                            let group = band * (1.0 - 2.0 * BAND_GAP);
-                            let bar = ((group - BAR_GAP * (groups - 1.0)) / groups).max(1.0);
-                            for (s, series) in values.iter().enumerate() {
-                                for (ix, value) in series.iter().enumerate() {
-                                    let Some(value) = *value else { continue };
-                                    let x =
-                                        ox + band * ix as f32 + band * BAND_GAP + (bar + BAR_GAP) * s as f32;
-                                    let (top, bottom) = (y(value.max(0.0)), y(value.min(0.0)));
-                                    window.paint_quad(
-                                        fill(rect(x, top, x + bar, bottom), colors[s])
-                                            .corner_radii(BAR_RADIUS),
-                                    );
-                                }
-                            }
-                        }
-                        ChartKind::Line | ChartKind::Area => {
-                            let zero = y(0.0);
-                            let curves: Vec<Vec<Vec<(f32, f32)>>> = values
-                                .iter()
-                                .map(|series| {
-                                    runs(series)
-                                        .into_iter()
-                                        .map(|run| {
-                                            run.into_iter().map(|(ix, v)| (center(ix), y(v))).collect()
-                                        })
-                                        .collect()
-                                })
-                                .collect();
-
-                            // All fills go down before any line, so no area covers another series' line.
-                            if kind == ChartKind::Area {
-                                for (s, runs) in curves.iter().enumerate() {
-                                    for points in runs {
-                                        let (Some(first), Some(last)) = (points.first(), points.last())
-                                        else {
-                                            continue;
-                                        };
-                                        let mut builder = PathBuilder::fill();
-                                        builder.move_to(point(px(first.0), px(zero)));
-                                        builder.line_to(point(px(first.0), px(first.1)));
-                                        trace_curve(&mut builder, points);
-                                        builder.line_to(point(px(last.0), px(zero)));
-                                        builder.close();
-                                        if let Ok(path) = builder.build() {
-                                            window.paint_path(path, colors[s].opacity(AREA_OPACITY));
-                                        }
-                                    }
-                                }
-                            }
-
-                            for (s, runs) in curves.iter().enumerate() {
-                                for points in runs {
-                                    let Some(first) = points.first() else { continue };
-                                    let mut builder =
-                                        PathBuilder::fill().with_style(PathStyle::Stroke(StrokeOptions {
-                                            line_width: LINE_WIDTH,
-                                            line_cap: LineCap::Round,
-                                            line_join: LineJoin::Round,
-                                            ..Default::default()
-                                        }));
-                                    builder.move_to(point(px(first.0), px(first.1)));
-                                    trace_curve(&mut builder, points);
-                                    if let Ok(path) = builder.build() {
-                                        window.paint_path(path, colors[s]);
-                                    }
-                                }
-                            }
-
-                            if let Some(ix) = hovered {
-                                for (s, series) in values.iter().enumerate() {
-                                    let Some(value) = series[ix] else { continue };
-                                    let (cx, cy) = (center(ix), y(value));
-                                    let half = DOT_SIZE / 2.0;
-                                    window.paint_quad(
-                                        fill(rect(cx - half, cy - half, cx + half, cy + half), colors[s])
-                                            .corner_radii(px(half))
-                                            .border_widths(px(2.0))
-                                            .border_color(background),
-                                    );
-                                }
-                            }
-                        }
+                    if count > 0 {
+                        paint_plot(window, bounds, style, scale, hovered, &spans, &visible, &colors, &ticks, &theme);
                     }
                 },
             )
@@ -455,128 +388,94 @@ impl RenderOnce for Chart {
             .size_full()
         };
 
-        // Leave and enter events between neighboring bands arrive in no fixed order, so a band
-        // only clears the hover if it still owns it.
+        // One hover target per category. Leave and enter events between neighbors arrive in
+        // no fixed order, so a band only clears the hover if it still owns it.
         let bands = div().absolute().size_full().flex().children((0..count).map(|ix| {
-            let hover = hover.clone();
-            div()
-                .id(("chart-band", ix))
-                .flex_1()
-                .h_full()
-                .on_hover(move |hovered, _, cx| {
-                    hover.update(cx, |current, cx| {
-                        let next = match (*hovered, *current) {
-                            (true, _) => Some(ix),
-                            (false, Some(owner)) if owner == ix => None,
-                            (false, other) => other,
-                        };
-                        if *current != next {
-                            *current = next;
-                            cx.notify();
-                        }
-                    });
-                })
+            let state = state.clone();
+            div().id(("chart-band", ix)).flex_1().h_full().on_hover(move |hovered, _, cx| {
+                state.update(cx, |state, cx| {
+                    let next = match (*hovered, state.hover) {
+                        (true, _) => Some(ix),
+                        (false, Some(owner)) if owner == ix => None,
+                        (false, other) => other,
+                    };
+                    if state.hover != next {
+                        state.hover = next;
+                        cx.notify();
+                    }
+                });
+            })
         }));
 
         let tooltip = hovered.map(|ix| {
             let center = (ix as f32 + 0.5) / count as f32;
-            // Beside the band rather than under the pointer, so it never takes the hover, and
-            // flipped to the left in the right half so it stays inside the chart.
+            // Beside the slot rather than under the pointer, so it never steals the hover,
+            // and on the left in the right half so it stays inside the chart.
             let flip = center > 0.5;
-            let rows =
-                self.series
-                    .iter()
-                    .zip(&values)
-                    .zip(&colors)
-                    .filter_map(|((series, values), color)| {
-                        let value = values[ix]?;
-                        Some(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .child(div().size(px(10.0)).flex_none().rounded(px(2.0)).bg(*color))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .text_color(theme.muted_foreground)
-                                        .child(series.label.clone()),
-                                )
-                                .child(
-                                    div()
-                                        .pl_2()
-                                        .font_family(MONO)
-                                        .text_color(theme.foreground)
-                                        .child(value_text(value)),
-                                ),
-                        )
-                    });
+            let rows = self.series.iter().enumerate().filter(|(s, _)| visible[*s]).filter_map(|(s, series)| {
+                let value = values[s][ix]?;
+                Some(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .children(swatch(self.indicator, colors[s]))
+                        .child(div().flex_1().text_color(theme.muted_foreground).child(series.label.clone()))
+                        .child(div().pl_4().font_family(MONO).text_color(theme.foreground).child(value_text(value))),
+                )
+            });
             let card = div()
                 .absolute()
                 .top(px(8.0))
-                .map(|this| {
-                    if flip {
-                        this.right(px(12.0))
-                    } else {
-                        this.left(px(12.0))
-                    }
-                })
-                .min_w(px(128.0))
+                .map(|this| if flip { this.right(px(14.0)) } else { this.left(px(14.0)) })
+                .min_w(px(136.0))
                 .flex()
                 .flex_col()
                 .gap(px(6.0))
                 .px(px(10.0))
-                .py(px(6.0))
+                .py(px(8.0))
                 .rounded(theme.radius)
                 .border_1()
                 .border_color(theme.border)
                 .bg(theme.background)
                 .shadow_lg()
-                .child(
-                    div()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme.foreground)
-                        .child(self.categories[ix].clone()),
-                )
+                .when(self.tooltip_label, |this| {
+                    this.child(div().font_weight(FontWeight::MEDIUM).text_color(theme.foreground).child(self.categories[ix].clone()))
+                })
                 .children(rows);
-            // A zero-width anchor at the band's center; the card hangs off one side of it.
-            div()
-                .absolute()
-                .top_0()
-                .left(relative(center))
-                .w(px(0.0))
-                .child(card)
+            // A zero-width anchor at the slot's center; the card hangs off one side of it.
+            div().absolute().top_0().left(relative(center)).w(px(0.0)).child(card)
         });
 
+        let height = self.height;
         let y_labels = self.y_axis.then(|| {
-            div()
-                .relative()
-                .flex_none()
-                .w(Y_AXIS_WIDTH)
-                .h(height)
-                .children(ticks.iter().map(|&tick| {
-                    div()
-                        .absolute()
-                        .right_0()
-                        .pr_2()
-                        .whitespace_nowrap()
-                        .top(height * scale.ratio(tick) - LABEL_HALF_HEIGHT)
-                        .child(label(tick))
-                }))
+            div().relative().flex_none().w(Y_AXIS_WIDTH).h(height).children(ticks.iter().map(|&tick| {
+                div()
+                    .absolute()
+                    .right_0()
+                    .pr_2()
+                    .whitespace_nowrap()
+                    .font_family(MONO)
+                    .top(height * scale.ratio(tick) - LABEL_HALF_HEIGHT)
+                    .child(axis_text(tick))
+            }))
         });
 
-        let x_labels = div()
-            .flex()
-            .pt_2()
-            .when(self.y_axis, |this| this.pl(Y_AXIS_WIDTH))
-            .children(self.categories.iter().map(|category| {
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .justify_center()
-                    .child(category.clone())
-            }));
+        // Many categories (a day per point) get every n-th label, so labels never overlap.
+        let every = count.div_ceil(MAX_X_LABELS).max(1);
+        let x_labels = self.x_axis.then(|| {
+            div().flex().pt_2().when(self.y_axis, |this| this.pl(Y_AXIS_WIDTH)).children(
+                self.categories.iter().enumerate().map(|(ix, category)| {
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .justify_center()
+                        .whitespace_nowrap()
+                        .when(ix % every == 0, |this| this.child(category.clone()))
+                }),
+            )
+        });
 
         let legend = self.legend.then(|| {
             div()
@@ -586,13 +485,30 @@ impl RenderOnce for Chart {
                 .gap_4()
                 .pt_3()
                 .when(self.y_axis, |this| this.pl(Y_AXIS_WIDTH))
-                .children(self.series.iter().zip(&colors).map(|(series, color)| {
+                .children(self.series.iter().enumerate().map(|(s, series)| {
+                    let state = state.clone();
                     div()
+                        .id(("chart-legend", s))
                         .flex()
                         .items_center()
                         .gap(px(6.0))
+                        .cursor_pointer()
                         .text_color(theme.foreground)
-                        .child(div().size(px(8.0)).flex_none().rounded(px(2.0)).bg(*color))
+                        .when(!visible[s], |this| this.opacity(0.4))
+                        .on_click(move |_, _, cx| {
+                            state.update(cx, |state, cx| {
+                                // Never hide the last visible series; an empty chart helps no one.
+                                let shown = state.hidden.iter().filter(|hidden| !**hidden).count();
+                                if state.hidden[s] || shown > 1 {
+                                    state.hidden[s] = !state.hidden[s];
+                                    cx.notify();
+                                }
+                            });
+                        })
+                        .child(match series.icon {
+                            Some(icon) => svg().data(icon).flex_none().size(px(12.0)).text_color(theme.muted_foreground).into_any_element(),
+                            None => div().size(px(8.0)).flex_none().rounded(px(2.0)).bg(colors[s]).into_any_element(),
+                        })
                         .child(series.label.clone())
                 }))
         });
@@ -606,17 +522,662 @@ impl RenderOnce for Chart {
             .line_height(px(16.0))
             .text_color(theme.muted_foreground)
             .child(
-                div().flex().children(y_labels).child(
-                    div()
-                        .relative()
-                        .flex_1()
-                        .h(height)
-                        .child(plot)
-                        .child(bands)
-                        .children(tooltip),
-                ),
+                div()
+                    .flex()
+                    .children(y_labels)
+                    .child(div().relative().flex_1().h(height).child(plot).child(bands).children(tooltip)),
             )
-            .child(x_labels)
+            .children(x_labels)
             .children(legend)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct PlotStyle {
+    kind: ChartKind,
+    stacked: bool,
+    curve: Curve,
+    dots: bool,
+    gradient: bool,
+    bar_radius: Pixels,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_plot(
+    window: &mut Window,
+    bounds: Bounds<Pixels>,
+    style: PlotStyle,
+    scale: LinearScale,
+    hovered: Option<usize>,
+    spans: &[Vec<Option<Span>>],
+    visible: &[bool],
+    colors: &[Hsla],
+    ticks: &[f64],
+    theme: &Theme,
+) {
+    let PlotStyle { kind, stacked, curve, dots, gradient, bar_radius } = style;
+    let count = spans.first().map_or(0, Vec::len);
+    let ox = f32::from(bounds.origin.x);
+    let oy = f32::from(bounds.origin.y);
+    let width = f32::from(bounds.size.width);
+    let height = f32::from(bounds.size.height);
+    let bands = BandScale { count, length: width };
+    let y = |value: f64| oy + height * scale.ratio(value);
+    let x = |ix: usize| ox + bands.center(ix);
+    let rect = |x0: f32, y0: f32, x1: f32, y1: f32| Bounds::from_corners(point(px(x0), px(y0)), point(px(x1), px(y1)));
+
+    // Grid lines are 1px quads, not stroked paths, so they stay crisp on every backend.
+    for &tick in ticks {
+        let top = y(tick).round().min(oy + height - 1.0);
+        window.paint_quad(fill(rect(ox, top, ox + width, top + 1.0), theme.border));
+    }
+
+    if let Some(ix) = hovered {
+        if kind == ChartKind::Bar {
+            let x0 = ox + bands.start(ix);
+            window.paint_quad(fill(rect(x0, oy, x0 + bands.band(), oy + height), theme.muted));
+        } else {
+            let cx = x(ix).floor();
+            window.paint_quad(fill(rect(cx, oy, cx + 1.0, oy + height), theme.border));
+        }
+    }
+
+    let shown: Vec<usize> = (0..spans.len()).filter(|&s| visible[s]).collect();
+    match kind {
+        ChartKind::Bar => {
+            let group = bands.band() * (1.0 - 2.0 * BAND_GAP);
+            let slots = if stacked { 1.0 } else { shown.len().max(1) as f32 };
+            let bar = ((group - BAR_GAP * (slots - 1.0)) / slots).max(1.0);
+            let top_round = Corners { top_left: bar_radius, top_right: bar_radius, ..Default::default() };
+            let bottom_round = Corners { bottom_left: bar_radius, bottom_right: bar_radius, ..Default::default() };
+            for ix in 0..count {
+                // In a stack only the outermost segments get rounded ends.
+                let top = shown.iter().rev().find(|&&s| spans[s][ix].is_some_and(|span| span.hi > 0.0)).copied();
+                let bottom = shown.iter().rev().find(|&&s| spans[s][ix].is_some_and(|span| span.lo < 0.0)).copied();
+                for (slot, &s) in shown.iter().enumerate() {
+                    let Some(span) = spans[s][ix] else { continue };
+                    let slot = if stacked { 0 } else { slot };
+                    let x0 = ox + bands.start(ix) + bands.band() * BAND_GAP + (bar + BAR_GAP) * slot as f32;
+                    let corners = match (stacked, span.hi > 0.0) {
+                        (false, true) => top_round,
+                        (false, false) => bottom_round,
+                        (true, _) if top == Some(s) && span.hi > 0.0 => top_round,
+                        (true, _) if bottom == Some(s) && span.lo < 0.0 => bottom_round,
+                        _ => Corners::default(),
+                    };
+                    window.paint_quad(fill(rect(x0, y(span.hi), x0 + bar, y(span.lo)), colors[s]).corner_radii(corners));
+                }
+            }
+        }
+        ChartKind::Line | ChartKind::Area => {
+            // A stacked area's floor is the far end of its segment (the series below it); a
+            // plain area's is zero.
+            let floor = |span: Span| match stacked {
+                false => 0.0,
+                true if span.at == span.hi => span.lo,
+                true => span.hi,
+            };
+            let curves: Vec<(usize, Vec<Vec<((f32, f32), (f32, f32))>>)> = shown
+                .iter()
+                .map(|&s| {
+                    let runs = runs(&spans[s])
+                        .into_iter()
+                        .map(|run| run.into_iter().map(|(ix, span)| ((x(ix), y(span.at)), (x(ix), y(floor(span))))).collect())
+                        .collect();
+                    (s, runs)
+                })
+                .collect();
+
+            // Every fill goes down before any line, so no area covers another series' line.
+            if kind == ChartKind::Area {
+                for (s, runs) in &curves {
+                    for run in runs {
+                        let upper: Vec<(f32, f32)> = run.iter().map(|(at, _)| *at).collect();
+                        let mut lower: Vec<(f32, f32)> = run.iter().map(|(_, floor)| *floor).collect();
+                        lower.reverse();
+                        let (Some(first), Some(lower_start)) = (upper.first(), lower.first()) else { continue };
+                        let mut builder = PathBuilder::fill();
+                        builder.move_to(point(px(first.0), px(first.1)));
+                        trace(&mut builder, &upper, curve);
+                        builder.line_to(point(px(lower_start.0), px(lower_start.1)));
+                        trace(&mut builder, &lower, curve);
+                        builder.close();
+                        if let Ok(path) = builder.build() {
+                            let color = colors[*s];
+                            let background: Background = if gradient {
+                                linear_gradient(180.0, linear_color_stop(color.opacity(0.8), 0.0), linear_color_stop(color.opacity(0.1), 1.0))
+                            } else {
+                                color.opacity(AREA_OPACITY).into()
+                            };
+                            window.paint_path(path, background);
+                        }
+                    }
+                }
+            }
+
+            for (s, runs) in &curves {
+                for run in runs {
+                    let upper: Vec<(f32, f32)> = run.iter().map(|(at, _)| *at).collect();
+                    let Some(first) = upper.first() else { continue };
+                    let mut builder = PathBuilder::fill().with_style(PathStyle::Stroke(StrokeOptions {
+                        line_width: LINE_WIDTH,
+                        line_cap: LineCap::Round,
+                        line_join: LineJoin::Round,
+                        ..Default::default()
+                    }));
+                    builder.move_to(point(px(first.0), px(first.1)));
+                    trace(&mut builder, &upper, curve);
+                    if let Ok(path) = builder.build() {
+                        window.paint_path(path, colors[*s]);
+                    }
+                    if dots {
+                        for &(cx, cy) in &upper {
+                            paint_dot(window, cx, cy, SMALL_DOT, colors[*s], None);
+                        }
+                    }
+                }
+            }
+
+            if let Some(ix) = hovered {
+                for &s in &shown {
+                    let Some(span) = spans[s][ix] else { continue };
+                    paint_dot(window, x(ix), y(span.at), DOT_SIZE, colors[s], Some(theme.background));
+                }
+            }
+        }
+    }
+}
+
+/// A round dot; with `ring`, outlined in the background color so it stands off the line.
+fn paint_dot(window: &mut Window, cx: f32, cy: f32, size: f32, color: Hsla, ring: Option<Hsla>) {
+    let half = size / 2.0;
+    let quad =
+        fill(Bounds::from_corners(point(px(cx - half), px(cy - half)), point(px(cx + half), px(cy + half))), color)
+            .corner_radii(px(half));
+    window.paint_quad(match ring {
+        Some(ring) => quad.border_widths(px(2.0)).border_color(ring),
+        None => quad,
+    });
+}
+
+/// Room left around a pie so the hovered slice can grow outward.
+const HOVER_GROW: f32 = 6.0;
+/// Gap between slices, in radians at the outer edge.
+const PIE_PAD: f32 = 0.012;
+
+pub struct Slice {
+    label: SharedString,
+    value: f64,
+    color: Option<Hsla>,
+}
+
+impl Slice {
+    pub fn new(label: impl Into<SharedString>, value: f64) -> Self {
+        Self { label: label.into(), value, color: None }
+    }
+
+    pub fn color(mut self, color: Hsla) -> Self {
+        self.color = Some(color);
+        self
+    }
+}
+
+/// A pie, or a donut with the total in its middle.
+#[derive(IntoElement)]
+pub struct PieChart {
+    id: ElementId,
+    slices: Vec<Slice>,
+    size: Pixels,
+    inner_radius: f32,
+    caption: SharedString,
+    legend: bool,
+    format: Option<Formatter>,
+}
+
+impl PieChart {
+    pub fn new(id: impl Into<ElementId>) -> Self {
+        Self {
+            id: id.into(),
+            slices: Vec::new(),
+            size: px(200.0),
+            inner_radius: 0.0,
+            caption: "Total".into(),
+            legend: true,
+            format: None,
+        }
+    }
+
+    pub fn slice(mut self, slice: Slice) -> Self {
+        self.slices.push(slice);
+        self
+    }
+
+    pub fn size(mut self, size: Pixels) -> Self {
+        self.size = size;
+        self
+    }
+
+    /// Hole size as a share of the radius: 0 is a pie, 0.6 a donut. A donut shows the total
+    /// in the middle, or the hovered slice.
+    pub fn inner_radius(mut self, ratio: f32) -> Self {
+        self.inner_radius = ratio.clamp(0.0, 0.95);
+        self
+    }
+
+    /// The word under the total in a donut's center.
+    pub fn caption(mut self, caption: impl Into<SharedString>) -> Self {
+        self.caption = caption.into();
+        self
+    }
+
+    pub fn legend(mut self, legend: bool) -> Self {
+        self.legend = legend;
+        self
+    }
+
+    pub fn format(mut self, format: impl Fn(f64) -> SharedString + 'static) -> Self {
+        self.format = Some(Rc::new(format));
+        self
+    }
+}
+
+impl RenderOnce for PieChart {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let hover = window.use_keyed_state(self.id.clone(), cx, |_, _| None::<usize>);
+        let hovered = hover.read(cx).filter(|&ix| ix < self.slices.len());
+        let theme = cx.theme().clone();
+        let palette = chart_colors(&theme);
+
+        let colors: Vec<Hsla> = self
+            .slices
+            .iter()
+            .enumerate()
+            .map(|(ix, slice)| slice.color.unwrap_or(palette[ix % palette.len()]))
+            .collect();
+        // Negative or non-finite values count as zero, keeping slice indexes aligned.
+        let values: Vec<f64> =
+            self.slices.iter().map(|slice| if slice.value.is_finite() { slice.value.max(0.0) } else { 0.0 }).collect();
+        let total: f64 = values.iter().sum();
+        // End angle of each slice, clockwise from 12 o'clock.
+        let ends: Vec<f32> = values
+            .iter()
+            .scan(0.0, |acc, v| {
+                *acc += if total > 0.0 { (v / total) as f32 * TAU } else { 0.0 };
+                Some(*acc)
+            })
+            .collect();
+        let value_text = {
+            let format = self.format.clone();
+            move |value: f64| format.as_ref().map_or_else(|| default_value_text(value), |format| format(value))
+        };
+
+        // The canvas reports where it was laid out, so pointer positions can become angles.
+        let bounds = Rc::new(Cell::new(None::<Bounds<Pixels>>));
+        let inner_ratio = self.inner_radius;
+        let plot = {
+            let (ends, colors, bounds) = (ends.clone(), colors.clone(), bounds.clone());
+            canvas(
+                move |b, _, _| bounds.set(Some(b)),
+                move |b, _, window, _| {
+                    let (cx, cy) = (f32::from(b.center().x), f32::from(b.center().y));
+                    let outer = f32::from(b.size.width.min(b.size.height)) / 2.0 - HOVER_GROW;
+                    let inner = outer * inner_ratio;
+                    let pad = if ends.len() > 1 { PIE_PAD } else { 0.0 };
+                    let mut start = 0.0;
+                    for (ix, &end) in ends.iter().enumerate() {
+                        let grow = if hovered == Some(ix) { HOVER_GROW } else { 0.0 };
+                        if let Some(path) = sector((cx, cy), inner, outer + grow, start + pad, end - pad) {
+                            window.paint_path(path, colors[ix]);
+                        }
+                        start = end;
+                    }
+                },
+            )
+            .size_full()
+        };
+
+        let center = (self.inner_radius > 0.0).then(|| {
+            let (value, caption) = match hovered {
+                Some(ix) => (values[ix], self.slices[ix].label.clone()),
+                None => (total, self.caption.clone()),
+            };
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .child(
+                    div()
+                        .text_size(px(24.0))
+                        .line_height(px(30.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.foreground)
+                        .child(value_text(value)),
+                )
+                .child(div().text_xs().text_color(theme.muted_foreground).child(caption))
+        });
+
+        let pointer = {
+            let (hover, ends) = (hover.clone(), ends.clone());
+            move |position: gpui::Point<Pixels>, cx: &mut App| {
+                let Some(b) = bounds.get() else { return };
+                let dx = f32::from(position.x - b.center().x);
+                let dy = f32::from(position.y - b.center().y);
+                let outer = f32::from(b.size.width.min(b.size.height)) / 2.0 - HOVER_GROW;
+                let r = dx.hypot(dy);
+                let next = if r > outer + HOVER_GROW || r < outer * inner_ratio {
+                    None
+                } else {
+                    slice_at(dx.atan2(-dy).rem_euclid(TAU), &ends)
+                };
+                hover.update(cx, |hover, cx| {
+                    if *hover != next {
+                        *hover = next;
+                        cx.notify();
+                    }
+                });
+            }
+        };
+        let clear = hover.clone();
+
+        let legend = self.legend.then(|| {
+            div().flex().flex_wrap().justify_center().gap_x_4().gap_y_1().pt_3().children(
+                self.slices.iter().enumerate().map(|(ix, slice)| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0))
+                        .text_color(theme.foreground)
+                        .when(hovered.is_some_and(|h| h != ix), |this| this.opacity(0.5))
+                        .child(div().size(px(8.0)).flex_none().rounded(px(2.0)).bg(colors[ix]))
+                        .child(slice.label.clone())
+                }),
+            )
+        });
+
+        div()
+            .id(self.id)
+            .flex()
+            .flex_col()
+            .items_center()
+            .text_xs()
+            .line_height(px(16.0))
+            .text_color(theme.muted_foreground)
+            .child(
+                div()
+                    .id("pie-plot")
+                    .relative()
+                    .size(self.size)
+                    .on_mouse_move(move |event, _, cx| pointer(event.position, cx))
+                    .on_hover(move |hovered, _, cx| {
+                        if !*hovered {
+                            clear.update(cx, |hover, cx| {
+                                *hover = None;
+                                cx.notify();
+                            });
+                        }
+                    })
+                    .child(plot)
+                    .children(center),
+            )
+            .children(legend)
+    }
+}
+
+/// Scales map data values to positions. They know nothing about elements, so they work for
+/// any chart you draw yourself.
+pub mod scale {
+    use gpui::SharedString;
+
+    /// A value axis whose ends and step are round numbers (1, 2 or 5 times a power of ten).
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct LinearScale {
+        pub min: f64,
+        pub max: f64,
+        pub step: f64,
+    }
+
+    impl LinearScale {
+        /// Covers `lo..=hi` and zero with about `ticks` round ticks.
+        pub fn nice(lo: f64, hi: f64, ticks: usize) -> Self {
+            // Bars and areas grow from zero, so zero is always on the axis.
+            let (lo, hi) = (lo.min(0.0), hi.max(0.0));
+            // Empty or all-zero data still gets a usable 0..1 axis instead of dividing by zero.
+            let (lo, hi) = if hi > lo { (lo, hi) } else { (0.0, 1.0) };
+            let step = nice_number(nice_number(hi - lo, false) / ticks.saturating_sub(1).max(1) as f64, true);
+            Self { min: (lo / step).floor() * step, max: (hi / step).ceil() * step, step }
+        }
+
+        /// Distance from the top as a fraction of the axis: 0 at `max`, 1 at `min`.
+        pub fn ratio(&self, value: f64) -> f32 {
+            ((self.max - value) / (self.max - self.min)) as f32
+        }
+
+        pub fn ticks(&self) -> Vec<f64> {
+            let count = ((self.max - self.min) / self.step).round() as usize;
+            // Snapped to the step's decimals, so a formatter never sees `0.6000000000000001`.
+            let unit = 10f64.powi(self.decimals() as i32);
+            (0..=count).map(|k| ((self.min + self.step * k as f64) * unit).round() / unit + 0.0).collect()
+        }
+
+        fn decimals(&self) -> usize {
+            (-self.step.log10().floor()).clamp(0.0, 6.0) as usize
+        }
+
+        /// A tick label with just enough decimals to tell ticks apart.
+        pub fn label(&self, value: f64) -> SharedString {
+            let decimals = self.decimals();
+            // Rounding can leave `-0`, which would print with a minus sign.
+            let value = if value.abs() < self.step * 1e-9 { 0.0 } else { value };
+            format!("{value:.decimals$}").into()
+        }
+    }
+
+    fn nice_number(x: f64, round: bool) -> f64 {
+        let exponent = x.log10().floor();
+        let fraction = x / 10f64.powf(exponent);
+        let nice = match (round, fraction) {
+            (true, f) if f < 1.5 => 1.0,
+            (true, f) if f < 3.0 => 2.0,
+            (true, f) if f < 7.0 => 5.0,
+            (false, f) if f <= 1.0 => 1.0,
+            (false, f) if f <= 2.0 => 2.0,
+            (false, f) if f <= 5.0 => 5.0,
+            _ => 10.0,
+        };
+        nice * 10f64.powf(exponent)
+    }
+
+    /// Equal-width slots for categories along an axis.
+    #[derive(Clone, Copy, Debug)]
+    pub struct BandScale {
+        pub count: usize,
+        pub length: f32,
+    }
+
+    impl BandScale {
+        pub fn band(&self) -> f32 {
+            self.length / self.count.max(1) as f32
+        }
+
+        pub fn start(&self, ix: usize) -> f32 {
+            self.band() * ix as f32
+        }
+
+        pub fn center(&self, ix: usize) -> f32 {
+            self.band() * (ix as f32 + 0.5)
+        }
+    }
+}
+
+/// Shape generators: pixel points in, GPUI path segments out.
+pub mod shape {
+    use std::f32::consts::{PI, TAU};
+
+    use gpui::{Path, PathBuilder, Pixels, Point, point, px};
+
+    /// How a line passes through its points.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub enum Curve {
+        /// Smooth, but never overshooting above a peak or below zero between points
+        /// (Fritsch-Carlson, Recharts' `monotone`).
+        #[default]
+        Monotone,
+        /// Straight segments.
+        Linear,
+        /// Flat until halfway, then a vertical jump.
+        Step,
+    }
+
+    /// Continues `builder` from `points[0]` through the rest of `points`.
+    pub fn trace(builder: &mut PathBuilder, points: &[(f32, f32)], curve: Curve) {
+        match curve {
+            Curve::Linear => {
+                for &(x, y) in points.iter().skip(1) {
+                    builder.line_to(pt(x, y));
+                }
+            }
+            Curve::Step => {
+                for pair in points.windows(2) {
+                    let ((x0, y0), (x1, y1)) = (pair[0], pair[1]);
+                    let mid = (x0 + x1) / 2.0;
+                    builder.line_to(pt(mid, y0));
+                    builder.line_to(pt(mid, y1));
+                    builder.line_to(pt(x1, y1));
+                }
+            }
+            Curve::Monotone => {
+                let tangents = monotone_tangents(points);
+                for i in 0..points.len().saturating_sub(1) {
+                    let ((x0, y0), (x1, y1)) = (points[i], points[i + 1]);
+                    let third = (x1 - x0) / 3.0;
+                    builder.cubic_bezier_to(
+                        pt(x1, y1),
+                        pt(x0 + third, y0 + tangents[i] * third),
+                        pt(x1 - third, y1 - tangents[i + 1] * third),
+                    );
+                }
+            }
+        }
+    }
+
+    fn monotone_tangents(points: &[(f32, f32)]) -> Vec<f32> {
+        let n = points.len();
+        let mut tangents = vec![0.0; n];
+        if n < 2 {
+            return tangents;
+        }
+        let slopes: Vec<f32> = points
+            .windows(2)
+            .map(|w| {
+                let dx = w[1].0 - w[0].0;
+                if dx == 0.0 { 0.0 } else { (w[1].1 - w[0].1) / dx }
+            })
+            .collect();
+        tangents[0] = slopes[0];
+        tangents[n - 1] = slopes[n - 2];
+        for i in 1..n - 1 {
+            tangents[i] = if slopes[i - 1] * slopes[i] <= 0.0 { 0.0 } else { (slopes[i - 1] + slopes[i]) / 2.0 };
+        }
+        for (i, &slope) in slopes.iter().enumerate() {
+            if slope == 0.0 {
+                tangents[i] = 0.0;
+                tangents[i + 1] = 0.0;
+                continue;
+            }
+            let (a, b) = (tangents[i] / slope, tangents[i + 1] / slope);
+            let length = a.hypot(b);
+            if length > 3.0 {
+                let t = 3.0 / length;
+                tangents[i] = t * a * slope;
+                tangents[i + 1] = t * b * slope;
+            }
+        }
+        tangents
+    }
+
+    /// A pie or donut slice. Angles are radians clockwise from 12 o'clock; `inner` 0 makes a wedge.
+    pub fn sector(center: (f32, f32), inner: f32, outer: f32, start: f32, end: f32) -> Option<Path> {
+        let sweep = end - start;
+        if sweep <= 0.0 || outer <= 0.0 {
+            return None;
+        }
+        // An arc can't end where it starts, so a full ring is drawn as two halves.
+        if sweep >= TAU - 1e-4 {
+            let mut builder = PathBuilder::fill();
+            ring(&mut builder, center, outer, true);
+            if inner > 0.0 {
+                ring(&mut builder, center, inner, false);
+            }
+            return builder.build().ok();
+        }
+
+        let at = |r: f32, a: f32| pt(center.0 + r * a.sin(), center.1 - r * a.cos());
+        let large = sweep > PI;
+        let mut builder = PathBuilder::fill();
+        builder.move_to(at(outer, start));
+        builder.arc_to(pt(outer, outer), px(0.0), large, true, at(outer, end));
+        if inner > 0.0 {
+            builder.line_to(at(inner, end));
+            builder.arc_to(pt(inner, inner), px(0.0), large, false, at(inner, start));
+        } else {
+            builder.line_to(pt(center.0, center.1));
+        }
+        builder.close();
+        builder.build().ok()
+    }
+
+    fn ring(builder: &mut PathBuilder, (cx, cy): (f32, f32), r: f32, clockwise: bool) {
+        builder.move_to(pt(cx, cy - r));
+        builder.arc_to(pt(r, r), px(0.0), false, clockwise, pt(cx, cy + r));
+        builder.arc_to(pt(r, r), px(0.0), false, clockwise, pt(cx, cy - r));
+        builder.close();
+    }
+
+    /// Which slice an angle falls in, given the slices' end angles in order.
+    pub fn slice_at(angle: f32, ends: &[f32]) -> Option<usize> {
+        ends.iter().position(|&end| angle <= end)
+    }
+
+    fn pt(x: f32, y: f32) -> Point<Pixels> {
+        point(px(x), px(y))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scale::LinearScale;
+    use super::*;
+
+    #[test]
+    fn nice_scale_rounds_outward_and_includes_zero() {
+        let scale = LinearScale::nice(73.0, 305.0, 5);
+        assert_eq!(scale.ticks(), vec![0.0, 100.0, 200.0, 300.0, 400.0]);
+    }
+
+    #[test]
+    fn stacking_separates_positive_and_negative() {
+        let values = vec![vec![Some(3.0)], vec![Some(-2.0)], vec![Some(4.0)]];
+        let spans = layout(&values, &[true, true, true], true, false, 1);
+        let get = |s: usize| spans[s][0].unwrap();
+        assert_eq!((get(0).lo, get(0).hi), (0.0, 3.0));
+        assert_eq!((get(1).lo, get(1).hi), (-2.0, 0.0));
+        assert_eq!((get(2).lo, get(2).hi), (3.0, 7.0));
+    }
+
+    #[test]
+    fn expanded_stacks_reach_one() {
+        let values = vec![vec![Some(1.0)], vec![Some(3.0)]];
+        let spans = layout(&values, &[true, true], false, true, 1);
+        assert!((spans[1][0].unwrap().hi - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn unstacked_negative_spans_reach_below_zero() {
+        let spans = layout(&[vec![Some(-18.0)]], &[true], false, false, 1);
+        let span = spans[0][0].unwrap();
+        assert_eq!((span.lo, span.hi, span.at), (-18.0, 0.0, -18.0));
     }
 }
