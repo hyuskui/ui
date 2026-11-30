@@ -1,6 +1,9 @@
-use std::rc::Rc;
+use std::{rc::Rc, sync::Arc};
 
-use gpui::{div, prelude::*, px, svg, App, ElementId, Pixels, SharedString, Window};
+use gpui::{
+    div, point, prelude::*, px, svg, App, BoxShadow, ElementId, FocusHandle, KeyDownEvent, Pixels,
+    SharedString, Window,
+};
 
 use crate::theme::ActiveTheme;
 use crate::ui::calendar::{Calendar, CivilDate, Weekday, CALENDAR_WIDTH};
@@ -12,6 +15,7 @@ type OpenHandler = Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
 
 /// A button showing the chosen date that opens a calendar in a popover. The parent view owns
 /// `open`, the selected date and the month the calendar shows; picking a day closes it.
+/// The trigger is a tab stop; Enter, Space or the down arrow open the calendar.
 #[derive(IntoElement)]
 pub struct DatePicker {
     id: ElementId,
@@ -22,6 +26,8 @@ pub struct DatePicker {
     week_starts_on: Weekday,
     placeholder: SharedString,
     width: Pixels,
+    invalid: bool,
+    focus_handle: Option<FocusHandle>,
     on_select: Option<DateHandler>,
     on_open_change: Option<OpenHandler>,
     on_month_change: Option<DateHandler>,
@@ -44,6 +50,8 @@ impl DatePicker {
             week_starts_on: Weekday::default(),
             placeholder: "Pick a date".into(),
             width: px(240.0),
+            invalid: false,
+            focus_handle: None,
             on_select: None,
             on_open_change: None,
             on_month_change: None,
@@ -62,6 +70,19 @@ impl DatePicker {
 
     pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
         self.placeholder = placeholder.into();
+        self
+    }
+
+    /// Draws a destructive border and ring, like `aria-invalid` on shadcn/ui's trigger.
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.invalid = invalid;
+        self
+    }
+
+    /// Focus the trigger through this handle, such as `form.focus_handle(..)` or one from
+    /// `cx.focus_handle()`, to move focus to it from code. Without one it keeps its own.
+    pub fn focus_handle(mut self, handle: FocusHandle) -> Self {
+        self.focus_handle = Some(handle);
         self
     }
 
@@ -97,8 +118,26 @@ impl DatePicker {
 }
 
 impl RenderOnce for DatePicker {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        // A RenderOnce picker is rebuilt every frame, but focus has to stay on the same handle,
+        // so it keeps its own under its id unless the caller passes one.
+        let focus = self
+            .focus_handle
+            .unwrap_or_else(|| {
+                let key = ElementId::NamedChild(Arc::new(self.id.clone()), "focus".into());
+                window.use_keyed_state(key, cx, |_, cx| cx.focus_handle()).read(cx).clone()
+            })
+            .tab_stop(true);
+        // Like CSS `:focus-visible`: the ring shows for keyboard use, not after a click.
+        let focus_visible = focus.is_focused(window) && window.last_input_was_keyboard();
         let theme = cx.theme();
+        let ring = if self.invalid {
+            Some(theme.destructive.opacity(0.2))
+        } else {
+            focus_visible.then(|| theme.ring.opacity(0.5))
+        };
+        let open = self.open;
+        let open_handler = self.on_open_change.clone();
 
         let (label, label_color) = match self.selected {
             Some(date) => (
@@ -110,6 +149,18 @@ impl RenderOnce for DatePicker {
 
         // Styled like an outline button; `Button` takes only a text label, not an icon.
         let trigger = div()
+            .id("date-picker-trigger")
+            .track_focus(&focus)
+            .on_key_down(move |event: &KeyDownEvent, window, cx| {
+                // Opening moves focus into the calendar, so the key's release can't also click
+                // the trigger and close it again.
+                if !open && matches!(event.keystroke.key.as_str(), "down" | "enter" | "space") {
+                    if let Some(handler) = &open_handler {
+                        handler(&true, window, cx);
+                    }
+                    cx.stop_propagation();
+                }
+            })
             .flex()
             .items_center()
             .gap_2()
@@ -118,9 +169,23 @@ impl RenderOnce for DatePicker {
             .px(px(12.0))
             .rounded(theme.radius)
             .border_1()
-            .border_color(theme.input)
+            .border_color(match (self.invalid, focus_visible) {
+                (true, _) => theme.destructive,
+                (false, true) => theme.ring,
+                (false, false) => theme.input,
+            })
             .bg(theme.background)
-            .shadow_xs()
+            // The opaque background keeps the ring outside the border.
+            .map(|this| match ring {
+                Some(color) => this.shadow(vec![BoxShadow {
+                    color,
+                    offset: point(px(0.), px(0.)),
+                    blur_radius: px(0.),
+                    spread_radius: px(3.),
+                    inset: false,
+                }]),
+                None => this.shadow_xs(),
+            })
             .text_sm()
             .text_color(label_color)
             .cursor_pointer()
@@ -130,6 +195,7 @@ impl RenderOnce for DatePicker {
 
         let on_select = self.on_select;
         let close = self.on_open_change.clone();
+        let refocus = focus.clone();
         let mut calendar = Calendar::new("calendar", self.month)
             .today(self.today)
             .week_starts_on(self.week_starts_on)
@@ -141,6 +207,8 @@ impl RenderOnce for DatePicker {
                 if let Some(close) = &close {
                     close(&false, window, cx);
                 }
+                // Back to the trigger, so the keyboard can reopen the calendar.
+                window.focus(&refocus, cx);
             });
         if let Some(handler) = self.on_month_change {
             calendar = calendar.on_month_change(move |month, window, cx| handler(month, window, cx));

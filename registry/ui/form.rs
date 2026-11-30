@@ -737,6 +737,13 @@ impl Error {
     }
 }
 
+/// What one submit calls when it ends: the form's own handlers, or a button's from
+/// `handle_submit_with`.
+struct Handlers<T> {
+    on_success: Option<SuccessHandler<T>>,
+    on_invalid: Option<InvalidHandler>,
+}
+
 /// A text input the form owns and keeps in sync with one field.
 struct Binding<T> {
     key: SharedString,
@@ -1273,6 +1280,15 @@ impl<T: Clone + PartialEq + 'static> Form<T> {
     /// Validates everything, waiting for async checks; if it all passes, runs the action and
     /// then `on_success`. If not, runs `on_invalid` and focuses the first invalid field.
     pub fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let handlers = Handlers {
+            on_success: self.on_success.clone(),
+            on_invalid: self.on_invalid.clone(),
+        };
+        self.submit_with(handlers, window, cx);
+    }
+
+    /// `submit` with handlers for this submit only, for `handle_submit_with`.
+    fn submit_with(&mut self, handlers: Handlers<T>, window: &mut Window, cx: &mut Context<Self>) {
         // A second click while the action runs would send it twice.
         if self.is_pending() || self.disabled {
             return;
@@ -1284,7 +1300,7 @@ impl<T: Clone + PartialEq + 'static> Form<T> {
         cx.notify();
         let validation = self.wait_for(Names::All);
         if let Some(passed) = validation.now() {
-            self.validated(passed, window, cx);
+            self.validated(passed, handlers, window, cx);
             return;
         }
         self.state = SubmitState::Pending;
@@ -1292,16 +1308,16 @@ impl<T: Clone + PartialEq + 'static> Form<T> {
             let passed = validation.await;
             this.update_in(cx, |form, window, cx| {
                 form.task = None;
-                form.validated(passed, window, cx)
+                form.validated(passed, handlers, window, cx)
             })
             .ok();
         }));
     }
 
-    fn validated(&mut self, passed: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn validated(&mut self, passed: bool, handlers: Handlers<T>, window: &mut Window, cx: &mut Context<Self>) {
         if !passed {
             self.state = SubmitState::Failed;
-            self.invalid_submit(window, cx);
+            self.invalid_submit(&handlers, window, cx);
             cx.notify();
             return;
         }
@@ -1309,7 +1325,7 @@ impl<T: Clone + PartialEq + 'static> Form<T> {
         let Some(action) = self.action.clone() else {
             self.state = SubmitState::Succeeded;
             cx.notify();
-            if let Some(on_success) = self.on_success.clone() {
+            if let Some(on_success) = handlers.on_success {
                 on_success(&values, window, cx);
             }
             return;
@@ -1319,26 +1335,34 @@ impl<T: Clone + PartialEq + 'static> Form<T> {
         let pending = action(values.clone(), cx.to_async());
         self.task = Some(cx.spawn_in(window, async move |this, cx| {
             let result = pending.await;
-            this.update_in(cx, |form, window, cx| form.finish(&values, result, window, cx)).ok();
+            this.update_in(cx, |form, window, cx| form.finish(&values, result, &handlers, window, cx))
+                .ok();
         }));
     }
 
-    fn invalid_submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn invalid_submit(&mut self, handlers: &Handlers<T>, window: &mut Window, cx: &mut Context<Self>) {
         if self.should_focus_error {
             self.focus_first_error(window, cx);
         }
-        if let Some(on_invalid) = self.on_invalid.clone() {
+        if let Some(on_invalid) = handlers.on_invalid.clone() {
             let issues: Vec<Issue> = self.errors().collect();
             on_invalid(&issues, window, cx);
         }
     }
 
-    fn finish(&mut self, values: &T, result: Result<(), ServerErrors>, window: &mut Window, cx: &mut Context<Self>) {
+    fn finish(
+        &mut self,
+        values: &T,
+        result: Result<(), ServerErrors>,
+        handlers: &Handlers<T>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.task = None;
         match result {
             Ok(()) => {
                 self.state = SubmitState::Succeeded;
-                if let Some(on_success) = self.on_success.clone() {
+                if let Some(on_success) = handlers.on_success.clone() {
                     on_success(values, window, cx);
                 }
             }
@@ -2198,12 +2222,11 @@ impl<T: Clone + PartialEq + 'static> FormExt<T> for Entity<Form<T>> {
         let form = self.downgrade();
         let (on_valid, on_invalid): (SuccessHandler<T>, InvalidHandler) = (Rc::new(on_valid), Rc::new(on_invalid));
         move |_, window, cx| {
-            let (on_valid, on_invalid) = (on_valid.clone(), on_invalid.clone());
-            form.update(cx, |form, cx| {
-                form.on_success = Some(on_valid);
-                form.on_invalid = Some(on_invalid);
-                form.submit(window, cx)
-            })
+            let handlers = Handlers {
+                on_success: Some(on_valid.clone()),
+                on_invalid: Some(on_invalid.clone()),
+            };
+            form.update(cx, |form, cx| form.submit_with(handlers, window, cx))
             .ok();
         }
     }

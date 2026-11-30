@@ -417,3 +417,31 @@ fn submit_focuses_the_first_invalid_control_of_any_kind(cx: &mut TestAppContext)
     assert_eq!(cx.update(|_, cx| form.read(cx).submit_count()), 1);
     assert!(cx.update(|_, cx| name.read(cx).is_disabled()));
 }
+
+#[gpui::test]
+fn handle_submit_with_does_not_replace_the_forms_handlers(cx: &mut TestAppContext) {
+    use std::{cell::Cell, rc::Rc};
+    let cx = cx.add_empty_window();
+    let (own, button) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+    let form = {
+        let own = own.clone();
+        cx.update(|_, cx| {
+            cx.new(|_| {
+                Form::new(Values {
+                    name: "alice".into(),
+                    rows: rows(&["a@b.co"]),
+                    ..Values::default()
+                })
+                .schema(schema())
+                .on_success(move |_, _, _| own.set(own.get() + 1))
+            })
+        })
+    };
+    let click = {
+        let button = button.clone();
+        form.handle_submit_with(move |_, _, _| button.set(button.get() + 1), |_, _, _| {})
+    };
+    cx.update(|window, cx| click(&gpui::ClickEvent::default(), window, cx));
+    cx.update(|window, cx| form.update(cx, |form, cx| form.submit(window, cx)));
+    assert_eq!((own.get(), button.get()), (1, 1));
+}

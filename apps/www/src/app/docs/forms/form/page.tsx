@@ -350,7 +350,7 @@ export default function FormPage() {
       <H2>Keyboard and Focus</H2>
       <P>
         Every control is a tab stop with a focus ring for keyboard use. Space toggles a checkbox or switch; Enter,
-        Space or the down arrow opens a select or combobox; the arrow keys move through a radio group and select as
+        Space or the down arrow opens a select, combobox or date picker; the arrow keys move through a radio group and select as
         they go. A radio group or toggle group is one tab stop, like the platform&apos;s own.
       </P>
       <H3>Tab order</H3>

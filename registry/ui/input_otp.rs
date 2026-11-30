@@ -47,7 +47,8 @@ pub struct InputOtp {
 impl InputOtp {
     pub fn new(length: usize, cx: &mut Context<Self>) -> Self {
         Self {
-            focus_handle: cx.focus_handle(),
+            // A tab stop, so Tab and Shift-Tab reach it in a form.
+            focus_handle: cx.focus_handle().tab_stop(true),
             length: length.max(1),
             value: String::new(),
             group_size: None,
@@ -71,6 +72,7 @@ impl InputOtp {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self.focus_handle = self.focus_handle.tab_stop(!disabled);
         self
     }
 
