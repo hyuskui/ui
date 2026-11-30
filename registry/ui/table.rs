@@ -1,6 +1,15 @@
-use gpui::{div, prelude::*, px, AnyElement, App, Div, FontWeight, Pixels, SharedString, Window};
+use std::sync::Arc;
+
+use gpui::{
+    div, prelude::*, px, AnimationExt, AnyElement, App, Div, ElementId, FontWeight, Pixels,
+    SharedString, SpringAnimation, SpringConfig, Window,
+};
 
 use crate::theme::ActiveTheme;
+
+/// Stands in for shadcn's `transition-colors` (150ms) on the row hover: critically damped
+/// (damping = 2 * sqrt(stiffness)), so the tint eases in and out without flicker.
+const HOVER_SPRING: SpringConfig = SpringConfig::new(900.0, 60.0, 1.0);
 
 /// A column's header and how its cells are laid out. GPUI has no table layout, so every
 /// cell in a column takes the same width and alignment from here.
@@ -35,6 +44,7 @@ impl TableColumn {
 /// A static data table: a header row, body rows, an optional footer row and caption.
 #[derive(IntoElement)]
 pub struct Table {
+    id: Option<ElementId>,
     columns: Vec<TableColumn>,
     header: Option<Vec<AnyElement>>,
     /// Each row's cells and whether it is drawn selected.
@@ -46,12 +56,21 @@ pub struct Table {
 impl Table {
     pub fn new() -> Self {
         Self {
+            id: None,
             columns: Vec::new(),
             header: None,
             rows: Vec::new(),
             footer: None,
             caption: None,
         }
+    }
+
+    /// Fades the row hover tint in and out, like shadcn's `transition-colors`, instead of
+    /// switching it. The id keeps each row's hover state between renders, so it must be unique
+    /// among the tables on screen. Without one the tint switches at once.
+    pub fn id(mut self, id: impl Into<ElementId>) -> Self {
+        self.id = Some(id.into());
+        self
     }
 
     pub fn column(mut self, column: TableColumn) -> Self {
@@ -92,9 +111,11 @@ impl Table {
 }
 
 impl RenderOnce for Table {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.theme();
-        let (border, row_hover) = (theme.border, theme.muted.opacity(0.5));
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let (border, row_hover, fg, muted_fg) = {
+            let theme = cx.theme();
+            (theme.border, theme.muted.opacity(0.5), theme.foreground, theme.muted_foreground)
+        };
         let columns = self.columns;
 
         let cell = |ix: usize| -> Div {
@@ -133,12 +154,43 @@ impl RenderOnce for Table {
         let last = self.rows.len().saturating_sub(1);
         let has_footer = self.footer.is_some();
         let selected_bg = theme.muted;
-        let rows = self.rows.into_iter().enumerate().map(|(ix, (cells, selected))| {
-            line(cells, px(40.0))
-                .when(ix != last || has_footer, |this| this.border_b_1().border_color(border))
-                .when(selected, |this| this.bg(selected_bg))
-                .hover(move |style| style.bg(if selected { selected_bg } else { row_hover }))
-        });
+        let id = self.id;
+        let rows: Vec<AnyElement> = self
+            .rows
+            .into_iter()
+            .enumerate()
+            .map(|(ix, (cells, selected))| {
+                let row = line(cells, px(40.0))
+                    .when(ix != last || has_footer, |this| this.border_b_1().border_color(border));
+                // Selected rows keep their fill; hovering them doesn't change it.
+                if selected {
+                    return row.bg(selected_bg).into_any_element();
+                }
+                let Some(id) = &id else {
+                    return row.hover(move |style| style.bg(row_hover)).into_any_element();
+                };
+                let child_id =
+                    |name: String| ElementId::NamedChild(Arc::new(id.clone()), name.into());
+                let hovered =
+                    window.use_keyed_state(child_id(format!("row-hovered-{ix}")), cx, |_, _| false);
+                let is_hovered = *hovered.read(cx);
+                row.id(child_id(format!("row-{ix}")))
+                    .on_hover(move |over, _, cx| {
+                        hovered.update(cx, |hovered, cx| {
+                            *hovered = *over;
+                            cx.notify();
+                        })
+                    })
+                    .with_spring(
+                        child_id(format!("row-tint-{ix}")),
+                        SpringAnimation::new(HOVER_SPRING).to(is_hovered),
+                        move |this, phase| {
+                            this.bg(row_hover.opacity(phase.interpolate_clamped(0.0, 1.0)))
+                        },
+                    )
+                    .into_any_element()
+            })
+            .collect();
 
         let footer = self.footer.map(|cells| {
             line(cells, px(40.0))
@@ -151,7 +203,7 @@ impl RenderOnce for Table {
             .flex()
             .flex_col()
             .text_sm()
-            .text_color(theme.foreground)
+            .text_color(fg)
             .child(header)
             .children(rows)
             .children(footer)
@@ -160,7 +212,7 @@ impl RenderOnce for Table {
                     div()
                         .mt_4()
                         .text_center()
-                        .text_color(theme.muted_foreground)
+                        .text_color(muted_fg)
                         .child(caption),
                 )
             })

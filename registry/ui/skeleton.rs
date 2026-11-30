@@ -1,13 +1,15 @@
 use std::time::Duration;
 
 use gpui::{
-    div, prelude::*, pulsating_between, Animation, AnimationExt, App, ElementId, Refineable,
-    StyleRefinement, Window,
+    div, prelude::*, Animation, AnimationExt, App, ElementId, Refineable, StyleRefinement, Window,
 };
 
 use crate::theme::ActiveTheme;
 
+/// Tailwind's `animate-pulse`: `pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite`.
 const PULSE: Duration = Duration::from_secs(2);
+/// The opacity at the `50%` keyframe; the loop starts and ends fully opaque.
+const PULSE_LOW: f32 = 0.5;
 
 /// A pulsing placeholder shown while content loads. Size and shape it like any div:
 /// `Skeleton::new("avatar").size(px(48.0)).rounded_full()`.
@@ -43,10 +45,45 @@ impl RenderOnce for Skeleton {
         block.with_animation(
             self.id,
             // Synced so every skeleton on screen pulses together, like CSS `animate-pulse`.
-            Animation::new(PULSE)
-                .repeat_synced()
-                .with_easing(pulsating_between(0.5, 1.0)),
+            Animation::new(PULSE).repeat_synced().with_easing(pulse),
             |block, opacity| block.opacity(opacity),
         )
     }
+}
+
+/// Opacity over one loop: 1 to 0.5 and back. CSS applies the timing function to each keyframe
+/// segment separately, so the curve runs once per half. Reduced motion holds the loop at its
+/// start, which is fully opaque, as Tailwind's pulse is between loops.
+fn pulse(delta: f32) -> f32 {
+    let (half, falling) =
+        if delta < 0.5 { (delta * 2.0, true) } else { (delta * 2.0 - 1.0, false) };
+    let eased = pulse_timing(half);
+    if falling {
+        1.0 - (1.0 - PULSE_LOW) * eased
+    } else {
+        PULSE_LOW + (1.0 - PULSE_LOW) * eased
+    }
+}
+
+/// `cubic-bezier(0.4, 0, 0.6, 1)` at progress `x`: solves the curve's x for its parameter by
+/// bisection (x is monotonic for these control points), then returns its y.
+fn pulse_timing(x: f32) -> f32 {
+    const X1: f32 = 0.4;
+    const X2: f32 = 0.6;
+    let bezier = |t: f32, p1: f32, p2: f32| {
+        let u = 1.0 - t;
+        3.0 * u * u * t * p1 + 3.0 * u * t * t * p2 + t * t * t
+    };
+    let x = x.clamp(0.0, 1.0);
+    let (mut lo, mut hi) = (0.0_f32, 1.0_f32);
+    for _ in 0..20 {
+        let mid = (lo + hi) / 2.0;
+        if bezier(mid, X1, X2) < x {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    // y's control points are 0 and 1.
+    bezier((lo + hi) / 2.0, 0.0, 1.0)
 }
