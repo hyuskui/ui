@@ -1,9 +1,14 @@
 import Link from "next/link";
 
+import { blocks } from "@/__registry__/blocks";
+import { type CommandGroup, CommandMenu } from "@/components/command-menu";
 import { GitHubIcon } from "@/components/github-icon";
 import { Logo } from "@/components/logo";
 import { MobileNav } from "@/components/mobile-nav";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { blockTypes } from "@/lib/blocks";
+import { chartTypes } from "@/lib/charts";
+import { docsNav } from "@/lib/docs-nav";
 import { siteConfig } from "@/lib/utils";
 
 const links = [
@@ -13,6 +18,31 @@ const links = [
   { title: "Charts", href: "/charts/area" },
   { title: "Theming", href: "/docs/theming" },
 ];
+
+/** Everything the search palette can jump to, built here so only titles and links reach the client. */
+const searchGroups = ([
+  ...docsNav.map(
+    (section): CommandGroup => ({
+      heading: section.title,
+      icon: section.title === "Components" ? "component" : "page",
+      items: section.items.filter((item) => !item.soon).map(({ title, href }) => ({ title, href })),
+    }),
+  ),
+  {
+    heading: "Blocks",
+    icon: "block" as const,
+    items: blocks.map((block) => ({
+      title: block.id,
+      href: `/blocks/${block.type}#${block.id}`,
+      keywords: `${block.description} ${blockTypes.find((t) => t.slug === block.type)?.title ?? ""}`,
+    })),
+  },
+  {
+    heading: "Charts",
+    icon: "chart" as const,
+    items: chartTypes.map((type) => ({ title: type.title, href: `/charts/${type.slug}`, keywords: type.label })),
+  },
+] satisfies CommandGroup[]).filter((group) => group.items.length > 0);
 
 export function SiteHeader() {
   return (
@@ -35,6 +65,9 @@ export function SiteHeader() {
           ))}
         </nav>
         <div className="ml-auto flex items-center gap-1">
+          <div className="mr-1 w-40 sm:w-auto">
+            <CommandMenu groups={searchGroups} />
+          </div>
           <a
             href={siteConfig.github}
             target="_blank"
