@@ -2,25 +2,16 @@
 
 include!(concat!(env!("OUT_DIR"), "/registry.rs"));
 
-use std::{borrow::Cow, cell::Cell, rc::Rc, time::Duration};
+use std::{borrow::Cow, cell::Cell, rc::Rc};
 
 use gpui::{
-    Animation, AnimationExt, AnyElement, AnyView, App, Bounds, Context, Pixels, Render, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowOptions, canvas, div, prelude::*, px, size,
+    AnyElement, AnyView, App, Bounds, Context, Pixels, Render, Window, WindowBackgroundAppearance, WindowBounds,
+    WindowOptions, canvas, div, prelude::*, px, size,
 };
 
 use theme::{ActiveTheme, OverlayCount, Theme};
 
 const SANS: &str = "Geist";
-/// Every demo enters like shadcn's `animate-in fade-in slide-in-from-bottom-2`, so loading a
-/// preview, and pressing Re-run on the docs page (which reloads it), visibly plays it in.
-const ENTER: Duration = Duration::from_millis(400);
-const ENTER_RISE: f32 = 8.0;
-
-/// Ease-out cubic: fast start, gentle landing.
-fn ease_out(t: f32) -> f32 {
-    1.0 - (1.0 - t).powi(3)
-}
 
 /// Wraps a stateless demo function in a view so every preview is an `AnyView`.
 struct Stateless(Box<dyn Fn(&mut Window, &mut App) -> AnyElement>);
@@ -70,19 +61,6 @@ impl Render for Preview {
                     DEMOS.join(", ")
                 ))
                 .into_any_element(),
-        };
-        let content = if cx.reduce_motion() {
-            content
-        } else {
-            div()
-                .relative()
-                .child(content)
-                .with_animation(
-                    "preview-enter",
-                    Animation::new(ENTER).with_easing(ease_out),
-                    |this, t| this.opacity(t).top(px(ENTER_RISE * (1.0 - t))),
-                )
-                .into_any_element()
         };
         let stage_box = div()
             .flex()
