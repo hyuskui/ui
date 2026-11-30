@@ -1,0 +1,149 @@
+use gpui::{div, prelude::*, px, AnyElement, App, Div, FontWeight, Pixels, SharedString, Window};
+
+use crate::theme::ActiveTheme;
+
+/// A column's header and how its cells are laid out. GPUI has no table layout, so every
+/// cell in a column takes the same width and alignment from here.
+pub struct TableColumn {
+    header: SharedString,
+    width: Option<Pixels>,
+    align_end: bool,
+}
+
+impl TableColumn {
+    /// A column that shares the leftover width with the other flexible columns.
+    pub fn new(header: impl Into<SharedString>) -> Self {
+        Self {
+            header: header.into(),
+            width: None,
+            align_end: false,
+        }
+    }
+
+    pub fn width(mut self, width: Pixels) -> Self {
+        self.width = Some(width);
+        self
+    }
+
+    /// Right-aligns the column, for numbers and amounts.
+    pub fn align_end(mut self) -> Self {
+        self.align_end = true;
+        self
+    }
+}
+
+/// A static data table: a header row, body rows, an optional footer row and caption.
+#[derive(IntoElement)]
+pub struct Table {
+    columns: Vec<TableColumn>,
+    rows: Vec<Vec<AnyElement>>,
+    footer: Option<Vec<AnyElement>>,
+    caption: Option<SharedString>,
+}
+
+impl Table {
+    pub fn new() -> Self {
+        Self {
+            columns: Vec::new(),
+            rows: Vec::new(),
+            footer: None,
+            caption: None,
+        }
+    }
+
+    pub fn column(mut self, column: TableColumn) -> Self {
+        self.columns.push(column);
+        self
+    }
+
+    /// One cell per column. Extra cells are dropped; missing ones are left blank.
+    pub fn row<E: IntoElement>(mut self, cells: impl IntoIterator<Item = E>) -> Self {
+        self.rows.push(cells.into_iter().map(IntoElement::into_any_element).collect());
+        self
+    }
+
+    /// A summary row under the body, e.g. totals. Pass `""` for cells to leave blank.
+    pub fn footer<E: IntoElement>(mut self, cells: impl IntoIterator<Item = E>) -> Self {
+        self.footer = Some(cells.into_iter().map(IntoElement::into_any_element).collect());
+        self
+    }
+
+    /// A short description shown below the table.
+    pub fn caption(mut self, caption: impl Into<SharedString>) -> Self {
+        self.caption = Some(caption.into());
+        self
+    }
+}
+
+impl RenderOnce for Table {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = cx.theme();
+        let (border, row_hover) = (theme.border, theme.muted.opacity(0.5));
+        let columns = self.columns;
+
+        let cell = |ix: usize| -> Div {
+            let column = columns.get(ix);
+            div()
+                .flex()
+                .items_center()
+                .min_w_0()
+                .px_2()
+                .map(|this| match column.and_then(|c| c.width) {
+                    Some(width) => this.flex_none().w(width),
+                    None => this.flex_1().flex_basis(px(0.0)),
+                })
+                .when(column.is_some_and(|c| c.align_end), |this| this.justify_end())
+        };
+        let line = |cells: Vec<AnyElement>, height: Pixels| {
+            let mut cells = cells.into_iter();
+            div()
+                .flex()
+                .h(height)
+                .children((0..columns.len()).map(|ix| cell(ix).children(cells.next())))
+        };
+
+        let header = div()
+            .flex()
+            .h(px(40.0))
+            .border_b_1()
+            .border_color(border)
+            .font_weight(FontWeight::MEDIUM)
+            .children(columns.iter().enumerate().map(|(ix, column)| {
+                cell(ix).child(column.header.clone())
+            }));
+
+        // The last body row only keeps its rule when a footer follows it.
+        let last = self.rows.len().saturating_sub(1);
+        let has_footer = self.footer.is_some();
+        let rows = self.rows.into_iter().enumerate().map(|(ix, cells)| {
+            line(cells, px(40.0))
+                .when(ix != last || has_footer, |this| this.border_b_1().border_color(border))
+                .hover(move |style| style.bg(row_hover))
+        });
+
+        let footer = self.footer.map(|cells| {
+            line(cells, px(40.0))
+                .bg(row_hover)
+                .font_weight(FontWeight::MEDIUM)
+        });
+
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .text_sm()
+            .text_color(theme.foreground)
+            .child(header)
+            .children(rows)
+            .children(footer)
+            .when_some(self.caption, |this, caption| {
+                this.child(
+                    div()
+                        .mt_4()
+                        .text_center()
+                        .text_color(theme.muted_foreground)
+                        .child(caption),
+                )
+            })
+    }
+}
