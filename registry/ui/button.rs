@@ -163,6 +163,7 @@ impl RenderOnce for Button {
 
         div()
             .id(self.id)
+            .relative()
             .flex()
             .items_center()
             .justify_center()
@@ -184,13 +185,17 @@ impl RenderOnce for Button {
             .when_some(border, |this, color| this.border_1().border_color(color))
             .when(disabled, |this| this.opacity(0.5).cursor_not_allowed())
             .when(!disabled, |this| {
-                this.cursor_pointer().hover(move |style| {
-                    if link {
-                        style.underline()
-                    } else {
-                        style.bg(hover_bg)
-                    }
-                })
+                this.cursor_pointer()
+                    .hover(move |style| {
+                        if link {
+                            style.underline()
+                        } else {
+                            style.bg(hover_bg)
+                        }
+                    })
+                    // Pressed buttons sink 1px, like shadcn's `active:translate-y-px`. Offsetting
+                    // a relative element doesn't move its neighbours.
+                    .when(!link, |this| this.active(|style| style.top(px(1.0))))
             })
             .when_some(self.on_click.filter(|_| !disabled), |this, handler| {
                 this.on_click(move |event, window, cx| handler(event, window, cx))

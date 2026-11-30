@@ -195,7 +195,11 @@ impl RenderOnce for ButtonGroup {
                     })
                     .when(disabled, |this| this.opacity(0.5).cursor_not_allowed())
                     .when(!disabled, |this| {
-                        this.cursor_pointer().hover(move |style| style.bg(hover_bg))
+                        this.cursor_pointer()
+                            .hover(move |style| style.bg(hover_bg))
+                            // Sinks 1px while pressed, like a standalone Button.
+                            .relative()
+                            .active(|style| style.top(px(1.0)))
                     })
                     .when_some(button.on_click.filter(|_| !disabled), |this, handler| {
                         this.on_click(move |event, window, cx| handler(event, window, cx))
