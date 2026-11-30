@@ -1,5 +1,6 @@
 use gpui::{
-    div, point, prelude::*, px, svg, App, BoxShadow, ElementId, FontWeight, SharedString, Window,
+    div, point, prelude::*, px, svg, AnimationExt, App, BoxShadow, ElementId, FontWeight, Hsla,
+    Interpolate, SharedString, SpringAnimation, SpringConfig, Window,
 };
 
 use crate::theme::ActiveTheme;
@@ -8,6 +9,9 @@ use crate::theme::ActiveTheme;
 const CHECK: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>"#;
 
 type ToggleHandler = Box<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
+
+/// A quick (~150ms), critically damped spring for the fill, border and check mark.
+const CHECK_SPRING: SpringConfig = SpringConfig::new(900.0, 60.0, 1.0);
 
 /// A controlled checkbox: the parent view owns `checked` and updates it in `on_toggle`.
 #[derive(IntoElement)]
@@ -71,13 +75,13 @@ impl RenderOnce for Checkbox {
         let invalid = self.invalid;
         let has_description = self.description.is_some();
 
-        let border = if invalid {
-            theme.destructive
-        } else if checked {
-            theme.primary
+        let (idle_border, checked_border) = if invalid {
+            (theme.destructive, theme.destructive)
         } else {
-            theme.input
+            (theme.input, theme.primary)
         };
+        let fill = if invalid { theme.destructive } else { theme.primary };
+        let mark = theme.primary_foreground;
 
         let box_el = div()
             .size(px(16.0))
@@ -87,7 +91,6 @@ impl RenderOnce for Checkbox {
             .justify_center()
             .rounded(px(4.0))
             .border_1()
-            .border_color(border)
             // Keeps the box 16px tall next to the label's 20px line when it starts at the top.
             .when(has_description, |this| this.mt(px(2.0)))
             .when(invalid, |this| {
@@ -99,15 +102,25 @@ impl RenderOnce for Checkbox {
                     inset: false,
                 }])
             })
-            .when(checked, |this| {
-                this.bg(if invalid { theme.destructive } else { theme.primary }).child(
-                    svg()
-                        .data(CHECK)
-                        .flex_none()
-                        .size(px(14.0))
-                        .text_color(theme.primary_foreground),
-                )
-            });
+            // The fill and border fade and the check grows in, and back out when unchecked.
+            .with_spring(
+                "checked",
+                SpringAnimation::new(CHECK_SPRING).to(checked),
+                move |this, phase| {
+                    let t = phase.interpolate_clamped(0.0, 1.0);
+                    this.border_color(Hsla::interpolate(idle_border, checked_border, t))
+                        .bg(fill.opacity(t))
+                        .when(t > 0.01, |this| {
+                            this.child(
+                                svg()
+                                    .data(CHECK)
+                                    .flex_none()
+                                    .size(px(14.0) * (0.6 + 0.4 * t))
+                                    .text_color(mark.opacity(t)),
+                            )
+                        })
+                },
+            );
 
         let label = self.label.map(|label| {
             div()

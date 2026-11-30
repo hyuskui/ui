@@ -1,6 +1,9 @@
+use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use gpui::{
-    div, prelude::*, px, AnyElement, App, ClickEvent, ElementId, FontWeight, SharedString, Window,
+    div, prelude::*, px, AnimationExt, AnyElement, App, ClickEvent, ElementId, Entity,
+    FontWeight, Hsla, Interpolate, SharedString, SpringAnimation, SpringAnimationElement,
+    SpringConfig, Window,
 };
 
 use crate::theme::ActiveTheme;
@@ -112,30 +115,42 @@ impl ButtonGroup {
 }
 
 impl RenderOnce for ButtonGroup {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.theme();
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = cx.theme().clone();
         let radius = theme.radius;
         let outline = self.variant == ButtonVariant::Outline;
         let vertical = self.vertical;
+        let clear = gpui::transparent_black();
 
         // Same palette as `Button`, so a group sits naturally next to standalone buttons.
-        let (bg, fg, hover_bg) = match self.variant {
-            ButtonVariant::Default => {
-                (theme.primary, theme.primary_foreground, theme.primary.opacity(0.9))
+        let (bg, fg, hover_bg, hover_fg) = match self.variant {
+            ButtonVariant::Default => (
+                theme.primary,
+                theme.primary_foreground,
+                theme.primary.opacity(0.9),
+                theme.primary_foreground,
+            ),
+            ButtonVariant::Secondary => (
+                theme.secondary,
+                theme.secondary_foreground,
+                theme.secondary.opacity(0.8),
+                theme.secondary_foreground,
+            ),
+            ButtonVariant::Outline => {
+                (theme.background, theme.foreground, theme.accent, theme.accent_foreground)
             }
-            ButtonVariant::Secondary => {
-                (theme.secondary, theme.secondary_foreground, theme.secondary.opacity(0.8))
+            ButtonVariant::Ghost => {
+                (clear, theme.foreground, theme.accent, theme.accent_foreground)
             }
-            ButtonVariant::Outline => (theme.background, theme.foreground, theme.accent),
-            ButtonVariant::Ghost => (gpui::transparent_black(), theme.foreground, theme.accent),
             ButtonVariant::Destructive => (
                 theme.destructive,
                 theme.destructive_foreground,
                 theme.destructive.opacity(0.9),
+                theme.destructive_foreground,
             ),
             // A link has no surface to join, so it reads like a row of ghost buttons in the
             // primary color.
-            ButtonVariant::Link => (gpui::transparent_black(), theme.primary, theme.accent),
+            ButtonVariant::Link => (clear, theme.primary, theme.accent, theme.primary),
         };
         let (height, pad_x) = match self.size {
             ButtonSize::Xs => (px(24.0), px(8.0)),
@@ -155,59 +170,65 @@ impl RenderOnce for ButtonGroup {
             }
             let disabled = button.disabled;
             let (first, end) = (ix == 0, ix == last);
+            let key =
+                ElementId::NamedChild(Arc::new(self.id.clone()), format!("segment-{ix}").into());
+            let ease = ease_state(key.clone(), window, cx);
+            let hovered = ease.read(cx).hovered && !disabled;
+            let target = Paint {
+                bg: if hovered { hover_bg } else { bg },
+                fg: if hovered { hover_fg } else { fg },
+                border: if outline { theme.input } else { clear },
+            };
+            let segment = div()
+                .id(ix)
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .gap_2()
+                .h(height)
+                .map(|this| if button.icon_only { this.w(height) } else { this.px(pad_x) })
+                .text_sm()
+                .font_weight(FontWeight::MEDIUM)
+                .map(|this| {
+                    if vertical {
+                        this.when(first, |this| this.rounded_t(radius))
+                            .when(end, |this| this.rounded_b(radius))
+                    } else {
+                        this.when(first, |this| this.rounded_l(radius))
+                            .when(end, |this| this.rounded_r(radius))
+                    }
+                })
+                // Only the first segment draws the leading edge, so neighbours share one
+                // 1px border.
+                .when(outline, |this| {
+                    if vertical {
+                        this.border_x_1().border_b_1().when(first, |this| this.border_t_1())
+                    } else {
+                        this.border_y_1().border_r_1().when(first, |this| this.border_l_1())
+                    }
+                })
+                // Tracks hover even while disabled, so the flag is right once enabled.
+                .on_hover(track_hover(&ease))
+                .when(disabled, |this| this.opacity(0.5).cursor_not_allowed())
+                .when(!disabled, |this| {
+                    this.cursor_pointer()
+                        // Sinks 1px while pressed, like a standalone Button.
+                        .relative()
+                        .active(|style| style.top(px(1.0)))
+                })
+                .when_some(button.on_click.filter(|_| !disabled), |this, handler| {
+                    this.on_click(move |event, window, cx| handler(event, window, cx))
+                })
+                .children(button.leading)
+                .when(!button.label.is_empty(), |this| this.child(button.label))
+                .children(button.trailing);
+            // The hover background eases in and out, like shadcn's `transition-all`.
             children.push(
-                div()
-                    .id(ix)
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .gap_2()
-                    .h(height)
-                    .map(|this| if button.icon_only { this.w(height) } else { this.px(pad_x) })
-                    .bg(bg)
-                    .text_color(fg)
-                    .text_sm()
-                    .font_weight(FontWeight::MEDIUM)
-                    .map(|this| {
-                        if vertical {
-                            this.when(first, |this| this.rounded_t(radius))
-                                .when(end, |this| this.rounded_b(radius))
-                        } else {
-                            this.when(first, |this| this.rounded_l(radius))
-                                .when(end, |this| this.rounded_r(radius))
-                        }
-                    })
-                    // Only the first segment draws the leading edge, so neighbours share one
-                    // 1px border.
-                    .when(outline, |this| {
-                        if vertical {
-                            this.border_x_1()
-                                .border_b_1()
-                                .when(first, |this| this.border_t_1())
-                                .border_color(theme.input)
-                        } else {
-                            this.border_y_1()
-                                .border_r_1()
-                                .when(first, |this| this.border_l_1())
-                                .border_color(theme.input)
-                        }
-                    })
-                    .when(disabled, |this| this.opacity(0.5).cursor_not_allowed())
-                    .when(!disabled, |this| {
-                        this.cursor_pointer()
-                            .hover(move |style| style.bg(hover_bg))
-                            // Sinks 1px while pressed, like a standalone Button.
-                            .relative()
-                            .active(|style| style.top(px(1.0)))
-                    })
-                    .when_some(button.on_click.filter(|_| !disabled), |this, handler| {
-                        this.on_click(move |event, window, cx| handler(event, window, cx))
-                    })
-                    .children(button.leading)
-                    .when(!button.label.is_empty(), |this| this.child(button.label))
-                    .children(button.trailing)
-                    .into_any_element(),
+                ease_to(segment, key, &ease, target, cx, |this, paint| {
+                    this.bg(paint.bg).text_color(paint.fg).border_color(paint.border)
+                })
+                .into_any_element(),
             );
         }
 
@@ -219,4 +240,97 @@ impl RenderOnce for ButtonGroup {
             .when(outline, |this| this.shadow_xs())
             .children(children)
     }
+}
+
+/// shadcn's `transition-colors` (150ms) as a critically damped spring: quick, no overshoot.
+const EASE: SpringConfig = SpringConfig::new(900.0, 60.0, 1.0);
+
+/// The colors a control eases between as it is hovered or changes state.
+#[derive(Clone, Copy, PartialEq)]
+struct Paint {
+    bg: Hsla,
+    fg: Hsla,
+    border: Hsla,
+}
+
+impl Paint {
+    fn mix(self, to: Self, t: f32) -> Self {
+        Self {
+            bg: mix(self.bg, to.bg, t),
+            fg: mix(self.fg, to.fg, t),
+            border: mix(self.border, to.border, t),
+        }
+    }
+}
+
+/// Blends like CSS: a transparent end only fades the other color in or out, rather than
+/// passing through a dark gray.
+fn mix(from: Hsla, to: Hsla, t: f32) -> Hsla {
+    let from = if from.a == 0.0 { to.opacity(0.0) } else { from };
+    let to = if to.a == 0.0 { from.opacity(0.0) } else { to };
+    Hsla::interpolate(from, to, t)
+}
+
+/// One control's hover flag and color transition, kept across frames.
+#[derive(Default)]
+struct Ease {
+    hovered: bool,
+    /// The colors eased from and to; `None` before the first render.
+    from_to: Option<(Paint, Paint)>,
+    /// Every new target moves the spring on by one, so an interrupted transition keeps its
+    /// velocity; `start` is where the current one began.
+    start: f32,
+    run: f32,
+    /// What the spring painted last and at which position, where the next transition starts.
+    shown: Rc<Cell<Option<(Paint, f32)>>>,
+}
+
+fn ease_state(key: ElementId, window: &mut Window, cx: &mut App) -> Entity<Ease> {
+    window.use_keyed_state(key, cx, |_, _| Ease::default())
+}
+
+/// An `on_hover` listener that records hover in `ease`, re-rendering only on a change.
+fn track_hover(ease: &Entity<Ease>) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
+    let ease = ease.clone();
+    move |hovered, _, cx| {
+        ease.update(cx, |ease, cx| {
+            if ease.hovered != *hovered {
+                ease.hovered = *hovered;
+                cx.notify();
+            }
+        })
+    }
+}
+
+/// Paints `element` with colors easing toward `target` from whatever was showing, like a CSS
+/// color transition. A newly mounted element starts at `target`, so nothing fades in on load.
+fn ease_to<E: IntoElement + 'static>(
+    element: E,
+    id: ElementId,
+    ease: &Entity<Ease>,
+    target: Paint,
+    cx: &mut App,
+    paint: impl FnOnce(E, Paint) -> E + 'static,
+) -> SpringAnimationElement<E> {
+    let (from, start, run, shown) = ease.update(cx, |ease, _| {
+        match ease.from_to {
+            Some((_, to)) if to == target => {}
+            Some((_, to)) => {
+                let (shown, position) = ease.shown.get().unwrap_or((to, ease.run));
+                ease.from_to = Some((shown, target));
+                ease.start = position;
+                ease.run += 1.0;
+            }
+            None => ease.from_to = Some((target, target)),
+        }
+        let from = ease.from_to.map_or(target, |(from, _)| from);
+        (from, ease.start, ease.run, ease.shown.clone())
+    });
+    element.with_spring(id, SpringAnimation::new(EASE).to(run), move |element, position| {
+        let span = run - start;
+        let t = if span > 0.0 { ((position - start) / span).clamp(0.0, 1.0) } else { 1.0 };
+        let now = from.mix(target, t);
+        shown.set(Some((now, position)));
+        paint(element, now)
+    })
 }

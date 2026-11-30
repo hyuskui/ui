@@ -1,9 +1,15 @@
+use std::sync::Arc;
+
 use gpui::{
-    div, point, prelude::*, px, AnyElement, App, BoxShadow, Entity, Focusable, MouseButton, Window,
+    div, point, prelude::*, px, AnimationExt, AnyElement, App, BoxShadow, ElementId, Entity,
+    Focusable, MouseButton, SpringAnimation, SpringConfig, Window,
 };
 
 use crate::theme::ActiveTheme;
 use crate::ui::input::TextInput;
+
+/// shadcn's 150ms `transition-[color,box-shadow]` as a critically damped spring.
+const FOCUS_SPRING: SpringConfig = SpringConfig::new(900.0, 60.0, 1.0);
 
 /// A text input with addons (prefix text, a unit, a shortcut hint, a button) inside one border.
 ///
@@ -61,14 +67,17 @@ impl RenderOnce for InputGroup {
         let focused = input.is_focused(window);
         let (invalid, disabled) = (input.is_invalid(), input.is_disabled());
         let focus_handle = input.focus_handle(cx);
+        // The group has no id of its own, so its focus spring is keyed by the input it wraps.
+        let spring_id = ElementId::NamedChild(
+            Arc::new(ElementId::View(self.input.entity_id())),
+            "input-group-focus".into(),
+        );
         let theme = cx.theme();
 
-        let border = if invalid {
-            theme.destructive
-        } else if focused {
-            theme.ring
+        let (idle_border, focus_border) = if invalid {
+            (theme.destructive, theme.destructive)
         } else {
-            theme.input
+            (theme.input, theme.ring)
         };
         let ring = if invalid {
             theme.destructive.opacity(0.2)
@@ -116,22 +125,8 @@ impl RenderOnce for InputGroup {
             .when(!has_block, |this| this.h(px(36.)))
             .rounded(theme.radius)
             .border_1()
-            .border_color(border)
             // GPUI shadows fill the whole shape; the opaque background keeps the ring outside.
             .bg(theme.background)
-            .map(|this| {
-                if focused {
-                    this.shadow(vec![BoxShadow {
-                        color: ring,
-                        offset: point(px(0.), px(0.)),
-                        blur_radius: px(0.),
-                        spread_radius: px(3.),
-                        inset: false,
-                    }])
-                } else {
-                    this.shadow_xs()
-                }
-            })
             .when(disabled, |this| this.opacity(0.5).cursor_not_allowed())
             // Clicking an addon focuses the field, as with a `<label>` around an `<input>`.
             .when(!disabled, |this| {
@@ -147,5 +142,25 @@ impl RenderOnce for InputGroup {
             .when(!self.block_end.is_empty(), |this| {
                 this.child(block().pb_3().children(self.block_end))
             })
+            // The border color and focus ring ease in and out, like a lone `TextInput`.
+            .with_spring(
+                spring_id,
+                SpringAnimation::new(FOCUS_SPRING).to(focused && !disabled),
+                move |this, phase| {
+                    let amount = phase.interpolate_clamped(0.0, 1.0);
+                    let border = phase.interpolate_clamped(idle_border, focus_border);
+                    let this = this.border_color(border);
+                    if amount <= 0.01 {
+                        return this.shadow_xs();
+                    }
+                    this.shadow(vec![BoxShadow {
+                        color: ring.opacity(amount),
+                        offset: point(px(0.), px(0.)),
+                        blur_radius: px(0.),
+                        spread_radius: px(3.) * amount,
+                        inset: false,
+                    }])
+                },
+            )
     }
 }
