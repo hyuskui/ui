@@ -7,8 +7,9 @@ use std::{
 };
 
 use gpui::{
-    anchored, deferred, div, point, prelude::*, px, svg, Anchor, AnyElement, App, ClickEvent,
-    FontWeight, Global, Hsla, Pixels, SharedString, TimedTransformation, Transformation, Window,
+    anchored, deferred, div, point, prelude::*, px, svg, Anchor, AnimationExt, AnyElement, App,
+    ClickEvent, FontWeight, Global, Hsla, Pixels, SharedString, SpringAnimation, SpringConfig,
+    TimedTransformation, Transformation, Window,
 };
 
 use crate::theme::ActiveTheme;
@@ -24,8 +25,17 @@ const TURN: Duration = Duration::from_millis(1000);
 const ENTER: Duration = Duration::from_millis(400);
 /// Sonner unmounts a dismissed toast 200ms after it starts leaving.
 const EXIT: Duration = Duration::from_millis(200);
-/// Space between stacked toasts.
-const GAP: Pixels = px(8.0);
+/// Sonner's gap: how far each older toast peeks above the one in front when the stack is
+/// collapsed, and the space between toasts when it is expanded.
+const GAP: Pixels = px(14.0);
+/// Toast width.
+const WIDTH: Pixels = px(356.0);
+/// Each older toast in a collapsed stack is this much narrower (sonner scales by 5%).
+const STEP_SCALE: f32 = 0.05;
+/// Height assumed for a toast before it has been laid out once.
+const FALLBACK_HEIGHT: Pixels = px(64.0);
+/// Critically damped, settling in about 400ms like sonner's `transform 400ms ease`.
+const STACK_SPRING: SpringConfig = SpringConfig::new(170.0, 26.0, 1.0);
 
 /// CSS `ease`, sonner's transition timing.
 fn ease(t: f32) -> f32 {
@@ -207,6 +217,8 @@ struct ToastQueue {
     /// Dismissed toasts still animating out; they leave `toasts` once they have.
     dismissed: HashSet<usize>,
     motion: HashMap<usize, ToastMotion>,
+    /// The pointer is over the stack, so it fans out into a list (sonner's expanded state).
+    expanded: bool,
 }
 
 impl Global for ToastQueue {}
@@ -344,11 +356,45 @@ impl RenderOnce for Toaster {
         let theme = cx.theme();
         let viewport = window.viewport_size();
         let margin = px(16.0);
+        let expanded = cx.try_global::<ToastQueue>().is_some_and(|queue| queue.expanded);
+
+        // Newest first: depth 0 is the toast in front.
+        let rows: Vec<_> = toasts.into_iter().rev().enumerate().collect();
+        let height_of = |height: Option<Pixels>| height.unwrap_or(FALLBACK_HEIGHT);
+        let front_height = rows.first().map_or(FALLBACK_HEIGHT, |(_, row)| height_of(row.3));
+        // Expanded, each toast sits above every newer one; collapsed, each peeks GAP above the
+        // one in front of it and takes the front toast's height, like sonner.
+        let mut expanded_offsets = Vec::with_capacity(rows.len());
+        let mut offset = px(0.0);
+        for (_, (_, _, shown, height)) in &rows {
+            expanded_offsets.push(offset);
+            offset += (height_of(*height) + GAP) * shown.clamp(0.0, 1.0);
+        }
+        let stack_height = if expanded {
+            (offset - GAP).max(front_height)
+        } else {
+            front_height + GAP * rows.len().saturating_sub(1).min(MAX_VISIBLE - 1) as f32
+        };
+
+        // Painted oldest first, so the newest toast ends up on top of the deck.
+        let mut rows = rows;
+        rows.reverse();
 
         let stack = div()
-            .flex()
-            .flex_col()
-            .children(toasts.into_iter().map(|(id, toast, shown, height)| {
+            .id("toaster")
+            // Blocks the page behind the toasts; the cards themselves don't, so hovering any of
+            // them still reaches this stack's hover handler.
+            .occlude()
+            .relative()
+            .w(WIDTH)
+            .h(stack_height)
+            .on_hover(|hovered, window, cx| {
+                if cx.has_global::<ToastQueue>() {
+                    cx.global_mut::<ToastQueue>().expanded = *hovered;
+                    window.refresh();
+                }
+            })
+            .children(rows.into_iter().map(|(depth, (id, toast, shown, height))| {
                 let action = toast.action.map(|(label, handler)| {
                     Button::new(("toast-action", id), label)
                         .size(ButtonSize::Sm)
@@ -357,22 +403,12 @@ impl RenderOnce for Toaster {
                             dismiss(id, cx);
                         })
                 });
-                let toast = div()
-                    .id(("toast", id))
-                    .occlude()
-                    .flex_none()
-                    .w(px(356.0))
+                let own_height = height_of(height);
+                let content = div()
+                    .flex_1()
                     .flex()
                     .items_center()
                     .gap_4()
-                    .p_4()
-                    .rounded(theme.radius)
-                    .border_1()
-                    .border_color(theme.border)
-                    .bg(theme.background)
-                    .text_color(theme.foreground)
-                    .text_sm()
-                    .shadow_lg()
                     .children(toast.kind.icon(theme.foreground))
                     .child(
                         div()
@@ -386,35 +422,89 @@ impl RenderOnce for Toaster {
                             }),
                     )
                     .children(action)
-                    // Sonner's enter and exit: up from / down past the bottom edge by its own
-                    // height, fading.
-                    .opacity(shown.clamp(0.0, 1.0))
-                    .top(height.unwrap_or_default() * (1.0 - shown));
-                // The slot holds the toast and the gap above it, scaled by how shown it is, so
-                // the stack opens and closes smoothly. Unmeasured, it starts empty and the toast
-                // overflows it upward for that one frame.
-                div()
-                    .flex()
-                    .flex_col()
-                    .justify_end()
+                    // Older toasts' text hides while the stack is collapsed; their cards peek out.
+                    .with_spring(
+                        ("toast-reveal", id),
+                        SpringAnimation::new(STACK_SPRING).to(expanded || depth == 0),
+                        |this, phase| this.opacity(phase.interpolate_clamped(0.0, 1.0)),
+                    );
+                let card = div()
+                    .id(("toast", id))
                     .flex_none()
-                    .h(height.map_or(px(0.0), |height| (height + GAP) * shown.max(0.0)))
-                    .on_children_prepainted(move |bounds, window, cx| {
-                        let Some(measured) = bounds.first().map(|bounds| bounds.size.height) else {
-                            return;
-                        };
-                        if !cx.has_global::<ToastQueue>() {
-                            return;
-                        }
-                        let queue = cx.global_mut::<ToastQueue>();
-                        if let Some(motion) = queue.motion.get_mut(&id)
-                            && motion.height != Some(measured)
-                        {
-                            motion.height = Some(measured);
-                            window.refresh();
-                        }
-                    })
-                    .child(toast)
+                    .w_full()
+                    .flex()
+                    .p_4()
+                    .rounded(theme.radius)
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(theme.background)
+                    .text_color(theme.foreground)
+                    .text_sm()
+                    .shadow_lg()
+                    .opacity(shown.clamp(0.0, 1.0));
+
+                let depth_f = depth as f32;
+                let target_offset = if expanded { expanded_offsets[depth] } else { GAP * depth_f };
+                let target_scale = if expanded { 1.0 } else { (1.0 - STEP_SCALE * depth_f).max(0.0) };
+                let target_height = if expanded || depth == 0 { own_height } else { front_height };
+                // Enter rises from below by the toast's own height; exit sinks the same way.
+                let rise = own_height * (1.0 - shown.clamp(0.0, 1.0));
+
+                // Outer: where the toast sits in the stack. Middle: its width (sonner's scale).
+                // Inner: its height, clipped to the front toast's while collapsed.
+                div()
+                    .absolute()
+                    .right_0()
+                    .bottom_0()
+                    .w(WIDTH)
+                    .flex()
+                    .justify_center()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .justify_end()
+                                    .overflow_hidden()
+                                    .rounded(theme.radius)
+                                    .on_children_prepainted(move |bounds, window, cx| {
+                                        let Some(measured) =
+                                            bounds.first().map(|bounds| bounds.size.height)
+                                        else {
+                                            return;
+                                        };
+                                        if !cx.has_global::<ToastQueue>() {
+                                            return;
+                                        }
+                                        let queue = cx.global_mut::<ToastQueue>();
+                                        if let Some(motion) = queue.motion.get_mut(&id)
+                                            && motion.height != Some(measured)
+                                        {
+                                            motion.height = Some(measured);
+                                            window.refresh();
+                                        }
+                                    })
+                                    .child(card.child(content))
+                                    .with_spring(
+                                        ("toast-height", id),
+                                        SpringAnimation::new(STACK_SPRING).to(target_height),
+                                        |this, height| this.h(height),
+                                    ),
+                            )
+                            .with_spring(
+                                ("toast-scale", id),
+                                SpringAnimation::new(STACK_SPRING).to(target_scale),
+                                |this, scale| this.w(WIDTH * scale),
+                            ),
+                    )
+                    .with_spring(
+                        ("toast-offset", id),
+                        SpringAnimation::new(STACK_SPRING).to(target_offset),
+                        move |this, offset| this.bottom(offset - rise),
+                    )
             }));
 
         deferred(

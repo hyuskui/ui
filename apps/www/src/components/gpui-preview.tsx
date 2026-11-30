@@ -1,5 +1,6 @@
 "use client";
 
+import { RotateCcw } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useEffect, useRef, useState } from "react";
 
@@ -30,6 +31,8 @@ export function GpuiPreview({
   // While a modal, sheet, drawer or toast is up, the frame covers the whole page like
   // shadcn's overlays do; the preview keeps drawing the demo where its box was.
   const [expanded, setExpanded] = useState(false);
+  // Bumped by the re-run button: a new frame URL restarts the demo from its initial state.
+  const [run, setRun] = useState(0);
 
   useEffect(() => {
     const el = box.current;
@@ -76,7 +79,7 @@ export function GpuiPreview({
   }, [expanded]);
 
   const theme = resolvedTheme === "dark" ? "dark" : "light";
-  const src = `/previews/index.html?c=${encodeURIComponent(name)}&theme=${theme}${pageScroll ? "&wheel=page" : ""}`;
+  const src = `/previews/index.html?c=${encodeURIComponent(name)}&theme=${theme}${pageScroll ? "&wheel=page" : ""}${run ? `&run=${run}` : ""}`;
 
   const ready = readySrc === src;
   const fallback = failed && name in demos;
@@ -97,6 +100,17 @@ export function GpuiPreview({
               : "absolute inset-0 h-full w-full border-0"
           }
         />
+      )}
+      {visible && !fallback && !expanded && (
+        <button
+          type="button"
+          aria-label="Re-run preview"
+          title="Re-run preview"
+          onClick={() => setRun((n) => n + 1)}
+          className="absolute top-2 right-2 z-10 inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        >
+          <RotateCcw className="size-3.5" />
+        </button>
       )}
       {fallback && (
         <div className="flex h-full items-center justify-center p-10">
