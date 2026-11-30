@@ -26,7 +26,7 @@ impl Render for Faq {
                 )
                 .item(
                     "Is it animated?",
-                    "The chevron turns on a spring. The panel opens instantly.",
+                    "The panel slides open and the chevron turns, on the same spring.",
                 )
                 .open(self.open)
                 .on_toggle(cx.listener(|this, ix: &usize, _, cx| {

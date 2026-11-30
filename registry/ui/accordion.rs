@@ -1,16 +1,16 @@
-use std::{f32::consts::PI, rc::Rc};
+use std::{f32::consts::PI, rc::Rc, sync::Arc};
 
 use gpui::{
     canvas, div, point, prelude::*, px, AnimationExt, AnyElement, App, ElementId, FontWeight,
-    Hsla, PathBuilder, SharedString, SpringAnimation, SpringConfig, Window,
+    Hsla, PathBuilder, Pixels, SharedString, SpringAnimation, SpringConfig, Window,
 };
 
 use crate::theme::ActiveTheme;
 
 type ToggleHandler = Rc<dyn Fn(&usize, &mut Window, &mut App) + 'static>;
 
-/// Critically damped (damping = 2 * sqrt(stiffness)), so the chevron settles in ~250ms
-/// without bouncing.
+/// Critically damped (damping = 2 * sqrt(stiffness)), so the chevron and the panel settle in
+/// ~250ms without bouncing.
 const CHEVRON_SPRING: SpringConfig = SpringConfig::new(400.0, 40.0, 1.0);
 
 /// A vertically stacked set of collapsible sections. The parent view owns which items are
@@ -52,10 +52,20 @@ impl Accordion {
 }
 
 impl RenderOnce for Accordion {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.theme();
-        let (border, fg, icon) = (theme.border, theme.foreground, theme.muted_foreground);
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let (border, fg, icon) = {
+            let theme = cx.theme();
+            (theme.border, theme.foreground, theme.muted_foreground)
+        };
         let last = self.items.len().saturating_sub(1);
+
+        // Each panel's natural height, measured after layout, so it can grow from 0 to it.
+        let heights: Vec<_> = (0..self.items.len())
+            .map(|ix| {
+                let key = ElementId::NamedChild(Arc::new(self.id.clone()), format!("panel-{ix}").into());
+                window.use_keyed_state(key, cx, |_, _| None::<Pixels>)
+            })
+            .collect();
 
         div()
             .id(self.id)
@@ -94,12 +104,39 @@ impl RenderOnce for Accordion {
                         ),
                     );
 
+                let height = heights[ix].clone();
+                let measured = *height.read(cx);
+                let panel = div()
+                    .flex()
+                    .flex_col()
+                    .overflow_hidden()
+                    .on_children_prepainted(move |bounds, _, cx| {
+                        let natural = bounds.first().map(|b| b.size.height);
+                        height.update(cx, |height, cx| {
+                            if *height != natural {
+                                *height = natural;
+                                cx.notify();
+                            }
+                        });
+                    })
+                    .child(div().flex_none().pb_4().child(content))
+                    .with_spring(
+                        ("panel-spring", ix),
+                        SpringAnimation::new(CHEVRON_SPRING).to(open),
+                        move |this, phase| match measured {
+                            Some(full) => this.h(phase.interpolate_clamped(px(0.0), full)),
+                            // Not measured yet: show open panels at their natural height.
+                            None if open => this,
+                            None => this.h(px(0.0)),
+                        },
+                    );
+
                 div()
                     .flex()
                     .flex_col()
                     .when(ix != last, |this| this.border_b_1().border_color(border))
                     .child(trigger)
-                    .when(open, |this| this.child(div().pb_4().child(content)))
+                    .child(panel)
             }))
     }
 }
