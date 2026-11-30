@@ -1,4 +1,4 @@
-use gpui::{div, prelude::*, px, App, FontWeight, SharedString, Window};
+use gpui::{div, prelude::*, px, AnyElement, App, FontWeight, SharedString, Window};
 
 use crate::theme::ActiveTheme;
 
@@ -30,5 +30,37 @@ impl RenderOnce for Kbd {
             .text_xs()
             .font_weight(FontWeight::MEDIUM)
             .child(self.keys)
+    }
+}
+
+/// Keys that form one shortcut, such as `Ctrl` + `B`, laid out in a tight row. Children can be
+/// `Kbd`s or plain text like `"+"` or `"then"`.
+#[derive(IntoElement, Default)]
+pub struct KbdGroup {
+    children: Vec<AnyElement>,
+}
+
+impl KbdGroup {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl ParentElement for KbdGroup {
+    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
+        self.children.extend(elements);
+    }
+}
+
+impl RenderOnce for KbdGroup {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_1()
+            .text_xs()
+            .text_color(cx.theme().muted_foreground)
+            .children(self.children)
     }
 }

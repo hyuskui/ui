@@ -25,6 +25,7 @@ pub enum SpinnerSize {
 pub struct Spinner {
     size: SpinnerSize,
     color: Option<Hsla>,
+    icon: Option<&'static [u8]>,
 }
 
 impl Spinner {
@@ -43,6 +44,13 @@ impl Spinner {
         self.color = Some(color);
         self
     }
+
+    /// Spins a different SVG instead of Lucide's `loader-circle`. Draw it in an opaque stroke
+    /// or fill; the spinner tints it with its color.
+    pub fn icon(mut self, svg: &'static [u8]) -> Self {
+        self.icon = Some(svg);
+        self
+    }
 }
 
 impl RenderOnce for Spinner {
@@ -56,7 +64,7 @@ impl RenderOnce for Spinner {
         // A timed transformation spins the already-painted sprite each frame instead of
         // re-rendering the view, so a spinner costs nothing while the rest of the UI idles.
         svg()
-            .data(LOADER)
+            .data(self.icon.unwrap_or(LOADER))
             .flex_none()
             .size(size)
             .text_color(self.color.unwrap_or(cx.theme().foreground))
