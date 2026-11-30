@@ -1,6 +1,6 @@
 use gpui::{
-    anchored, deferred, div, prelude::*, px, AnyElement, App, Bounds, ElementId, Pixels,
-    SharedString, Window,
+    anchored, deferred, div, prelude::*, px, AnyElement, App, Bounds, ElementId, FontWeight,
+    Pixels, SharedString, Window,
 };
 
 use crate::theme::ActiveTheme;
@@ -16,6 +16,7 @@ pub struct Tooltip {
     text: SharedString,
     trigger: Option<AnyElement>,
     side: Side,
+    shortcut: Option<SharedString>,
 }
 
 /// Hover is pointer state the app has no reason to own (shadcn leaves tooltips uncontrolled
@@ -33,6 +34,7 @@ impl Tooltip {
             text: text.into(),
             trigger: None,
             side: Side::Top,
+            shortcut: None,
         }
     }
 
@@ -44,6 +46,12 @@ impl Tooltip {
 
     pub fn side(mut self, side: Side) -> Self {
         self.side = side;
+        self
+    }
+
+    /// A keyboard shortcut shown as a key cap after the text, e.g. `"⌘S"`.
+    pub fn shortcut(mut self, keys: impl Into<SharedString>) -> Self {
+        self.shortcut = Some(keys.into());
         self
     }
 }
@@ -67,13 +75,30 @@ impl RenderOnce for Tooltip {
                     .snap_to_window_with_margin(px(8.0))
                     .child(
                         div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
                             .px_3()
                             .py(px(6.0))
                             .rounded(px(6.0))
                             .bg(theme.primary)
                             .text_color(theme.primary_foreground)
                             .text_xs()
-                            .child(self.text),
+                            .child(self.text)
+                            .when_some(self.shortcut, |this, keys| {
+                                // A Kbd tinted for the inverted tooltip colors, as shadcn's tooltip-content kbd.
+                                this.child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .h(px(18.0))
+                                        .px(px(5.0))
+                                        .rounded(px(4.0))
+                                        .bg(theme.primary_foreground.opacity(0.2))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child(keys),
+                                )
+                            }),
                     ),
             )
             .with_priority(3)

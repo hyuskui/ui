@@ -22,6 +22,8 @@ pub struct HoverCard {
     side: Side,
     align: Align,
     width: Pixels,
+    open_delay: Duration,
+    close_delay: Duration,
 }
 
 /// Hover intent with open/close delays needs a cancellable timer per trigger. That is pointer
@@ -33,6 +35,9 @@ struct HoverCardState {
     open: bool,
     trigger_bounds: Option<Bounds<Pixels>>,
     pending: Option<Task<()>>,
+    /// Copied from the element on every render, so the latest builder values apply.
+    open_delay: Duration,
+    close_delay: Duration,
 }
 
 impl HoverCardState {
@@ -43,7 +48,7 @@ impl HoverCardState {
             self.pending = None;
             return;
         }
-        let delay = if want { OPEN_DELAY } else { CLOSE_DELAY };
+        let delay = if want { self.open_delay } else { self.close_delay };
         // Replacing the task drops, and so cancels, any earlier pending change.
         self.pending = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(delay).await;
@@ -65,6 +70,8 @@ impl HoverCard {
             side: Side::Bottom,
             align: Align::Center,
             width: px(256.0),
+            open_delay: OPEN_DELAY,
+            close_delay: CLOSE_DELAY,
         }
     }
 
@@ -88,6 +95,19 @@ impl HoverCard {
         self.width = width.into();
         self
     }
+
+    /// How long the pointer must rest on the trigger before the card opens. Defaults to 700ms.
+    pub fn open_delay(mut self, delay: Duration) -> Self {
+        self.open_delay = delay;
+        self
+    }
+
+    /// How long the card stays open after the pointer leaves it and the trigger. Defaults to
+    /// 300ms; too short and the card closes while the pointer crosses the gap onto it.
+    pub fn close_delay(mut self, delay: Duration) -> Self {
+        self.close_delay = delay;
+        self
+    }
 }
 
 impl ParentElement for HoverCard {
@@ -99,10 +119,11 @@ impl ParentElement for HoverCard {
 impl RenderOnce for HoverCard {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| HoverCardState::default());
-        let (open, trigger_bounds) = {
-            let state = state.read(cx);
+        let (open, trigger_bounds) = state.update(cx, |state, _| {
+            state.open_delay = self.open_delay;
+            state.close_delay = self.close_delay;
             (state.open, state.trigger_bounds)
-        };
+        });
         let theme = cx.theme();
 
         let card = trigger_bounds.filter(|_| open).map(|bounds| {

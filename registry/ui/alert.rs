@@ -32,6 +32,16 @@ pub struct Alert {
     description: Option<SharedString>,
     variant: AlertVariant,
     icon: Option<Icon>,
+    action: Option<AnyElement>,
+    colors: AlertColors,
+}
+
+/// Overrides for an alert's palette; unset fields keep the variant's colors.
+#[derive(Clone, Copy, Default)]
+struct AlertColors {
+    background: Option<Hsla>,
+    border: Option<Hsla>,
+    foreground: Option<Hsla>,
 }
 
 impl Alert {
@@ -41,6 +51,8 @@ impl Alert {
             description: None,
             variant: AlertVariant::default(),
             icon: None,
+            action: None,
+            colors: AlertColors::default(),
         }
     }
 
@@ -65,14 +77,39 @@ impl Alert {
         self.icon = Some(Icon::Custom(icon.into_any_element()));
         self
     }
+
+    /// An element, usually a small button, pinned to the alert's top-right corner.
+    pub fn action(mut self, action: impl IntoElement) -> Self {
+        self.action = Some(action.into_any_element());
+        self
+    }
+
+    /// Replaces the card background, for alerts tinted outside the theme such as a warning.
+    pub fn background(mut self, color: impl Into<Hsla>) -> Self {
+        self.colors.background = Some(color.into());
+        self
+    }
+
+    /// Replaces the border color.
+    pub fn border_color(mut self, color: impl Into<Hsla>) -> Self {
+        self.colors.border = Some(color.into());
+        self
+    }
+
+    /// Replaces the color of the title and icon; the description uses it at 90% opacity.
+    pub fn foreground(mut self, color: impl Into<Hsla>) -> Self {
+        self.colors.foreground = Some(color.into());
+        self
+    }
 }
 
 impl RenderOnce for Alert {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
-        let (fg, body) = match self.variant {
-            AlertVariant::Default => (theme.card_foreground, theme.muted_foreground),
-            AlertVariant::Destructive => (theme.destructive, theme.destructive.opacity(0.9)),
+        let (fg, body) = match (self.colors.foreground, self.variant) {
+            (Some(fg), _) => (fg, fg.opacity(0.9)),
+            (None, AlertVariant::Default) => (theme.card_foreground, theme.muted_foreground),
+            (None, AlertVariant::Destructive) => (theme.destructive, theme.destructive.opacity(0.9)),
         };
 
         let text = div()
@@ -100,8 +137,8 @@ impl RenderOnce for Alert {
             .py(px(12.0))
             .rounded(theme.radius)
             .border_1()
-            .border_color(theme.border)
-            .bg(theme.card)
+            .border_color(self.colors.border.unwrap_or(theme.border))
+            .bg(self.colors.background.unwrap_or(theme.card))
             .text_sm()
             .when_some(self.icon, |this, icon| {
                 // Nudged down 2px to sit on the title's first line, as shadcn's translate-y-0.5.
@@ -111,6 +148,7 @@ impl RenderOnce for Alert {
                 }))
             })
             .child(text)
+            .when_some(self.action, |this, action| this.child(div().flex_none().child(action)))
     }
 }
 

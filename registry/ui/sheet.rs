@@ -33,6 +33,7 @@ pub struct Sheet {
     description: Option<SharedString>,
     children: Vec<AnyElement>,
     footer: Option<AnyElement>,
+    show_close_button: bool,
     on_open_change: Option<OpenChangeHandler>,
 }
 
@@ -47,6 +48,7 @@ impl Sheet {
             description: None,
             children: Vec::new(),
             footer: None,
+            show_close_button: true,
             on_open_change: None,
         }
     }
@@ -75,6 +77,13 @@ impl Sheet {
     /// Actions pinned to the end of the sheet.
     pub fn footer(mut self, footer: impl IntoElement) -> Self {
         self.footer = Some(footer.into_any_element());
+        self
+    }
+
+    /// `false` hides the "×" in the top-right corner; the sheet then closes through Escape, the
+    /// scrim, or a button of your own.
+    pub fn show_close_button(mut self, show: bool) -> Self {
+        self.show_close_button = show;
         self
     }
 
@@ -127,7 +136,7 @@ impl RenderOnce for Sheet {
                         .flex_col()
                         .gap(px(6.0))
                         .p_4()
-                        .pr_10()
+                        .when(self.show_close_button, |this| this.pr_10())
                         .when_some(self.title, |this, title| {
                             this.child(div().font_weight(FontWeight::SEMIBOLD).child(title))
                         })
@@ -147,15 +156,17 @@ impl RenderOnce for Sheet {
                         .child(footer),
                 )
             })
-            .child(close_button(
-                "sheet-close",
-                move |window, cx| {
-                    if let Some(close) = &close {
-                        close(&false, window, cx);
-                    }
-                },
-                cx,
-            ))
+            .when(self.show_close_button, |this| {
+                this.child(close_button(
+                    "sheet-close",
+                    move |window, cx| {
+                        if let Some(close) = &close {
+                            close(&false, window, cx);
+                        }
+                    },
+                    cx,
+                ))
+            })
             .with_animation(
                 ("sheet-slide", side as usize),
                 Animation::new(SLIDE).with_easing(ease_out_quint()),
