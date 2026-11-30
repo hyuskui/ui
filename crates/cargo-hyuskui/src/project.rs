@@ -12,7 +12,7 @@ use crate::registry::{self, Item};
 const TESTED_ZED_REV: &str = "a36d4850f3c087bfef8a3552e2e15d72d97efdf4";
 const TESTED_RUST: &str = "1.100.0";
 
-const UI_MOD_HEADER: &str = "//! Components added with `cargo hyusk add`. They are yours: edit freely.\n\n// Components expose more options than any one app uses.\n#![allow(dead_code)]\n\n";
+const UI_MOD_HEADER: &str = "//! Components added with `cargo hyuskui add`. They are yours: edit freely.\n\n// Components expose more options than any one app uses.\n#![allow(dead_code)]\n\n";
 
 pub struct Project {
     root: PathBuf,
@@ -86,7 +86,7 @@ impl Project {
         for file in item.files {
             let path = self.root.join(file.target);
             let Ok(local) = fs::read_to_string(&path) else {
-                println!("{} is not in this project. Add it with `cargo hyusk add {}`.", file.target, item.name);
+                println!("{} is not in this project. Add it with `cargo hyuskui add {}`.", file.target, item.name);
                 continue;
             };
             if local == file.content {

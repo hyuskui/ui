@@ -1,14 +1,14 @@
 [package]
-name = "cargo-hyusk"
+name = "cargo-hyuskui"
 version = "0.1.0"
 edition = "2024"
-description = "Add hyuskui components to a GPUI project: cargo hyusk add button"
+description = "Add hyuskui components to a GPUI project: cargo hyuskui add button"
 license = "MIT"
 repository = "https://github.com/hyuskui/ui"
 build = "build.rs"
 
 [[bin]]
-name = "cargo-hyusk"
+name = "cargo-hyuskui"
 path = "src/main.rs"
 
 [dependencies]

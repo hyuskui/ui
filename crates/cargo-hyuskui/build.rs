@@ -1,4 +1,4 @@
-//! Embeds /registry into the binary so `cargo hyusk` works offline.
+//! Embeds /registry into the binary so `cargo hyuskui` works offline.
 
 use std::{env, fs, path::PathBuf};
 

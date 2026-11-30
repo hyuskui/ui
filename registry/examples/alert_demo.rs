@@ -9,7 +9,7 @@ pub fn alert_demo() -> impl IntoElement {
         .gap_3()
         .child(
             Alert::new("Update available")
-                .description("hyuskui 0.2 adds Tabs and Avatar. Run `cargo hyusk diff` to see changes."),
+                .description("hyuskui 0.2 adds Tabs and Avatar. Run `cargo hyuskui diff` to see changes."),
         )
         .child(
             Alert::new("Build failed")

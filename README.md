@@ -5,16 +5,16 @@ Copy-and-own components for [GPUI](https://github.com/zed-industries/zed/tree/ma
 ## Use it
 
 ```sh
-cargo install --git https://github.com/hyuskui/ui cargo-hyusk
-cargo hyusk add button card   # copies src/theme.rs and src/ui/*.rs into your GPUI project
-cargo hyusk list
-cargo hyusk diff button       # compare your copy with the registry
+cargo install --git https://github.com/hyuskui/ui cargo-hyuskui
+cargo hyuskui add button card   # copies src/theme.rs and src/ui/*.rs into your GPUI project
+cargo hyuskui list
+cargo hyuskui diff button       # compare your copy with the registry
 ```
 
 ## Layout
 
 - `registry/`: component sources (`ui/*.rs`, `theme.rs`), usage examples, and `registry.json`
-- `crates/cargo-hyusk`: the `cargo hyusk` CLI. It bundles `registry/` at build time.
+- `crates/cargo-hyuskui`: the `cargo hyuskui` CLI. It bundles `registry/` at build time.
 - `apps/www`: the documentation site (Next.js). `scripts/build-registry.mjs` turns the registry into the site's data and `public/r/*.json`
 
 ## Develop the site
