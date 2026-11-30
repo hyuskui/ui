@@ -967,6 +967,8 @@ fn paint_dot(window: &mut Window, cx: f32, cy: f32, size: f32, color: Hsla, ring
 const HOVER_GROW: f32 = 6.0;
 /// Gap between slices, in radians at the outer edge.
 const PIE_PAD: f32 = 0.012;
+/// Extra room around a pie whose values are written outside it.
+const LABEL_ROOM: f32 = 22.0;
 
 pub struct Slice {
     label: SharedString,
@@ -985,15 +987,54 @@ impl Slice {
     }
 }
 
+/// One ring of slices: its values, colors and where each slice ends, clockwise from 12 o'clock.
+#[derive(Clone)]
+struct Ring {
+    labels: Vec<SharedString>,
+    values: Vec<f64>,
+    colors: Vec<Hsla>,
+    ends: Vec<f32>,
+}
+
+impl Ring {
+    fn new(slices: &[Slice], palette: &[Hsla; 5]) -> Self {
+        // Negative or non-finite values count as zero, keeping slice indexes aligned.
+        let values: Vec<f64> = slices.iter().map(|slice| if slice.value.is_finite() { slice.value.max(0.0) } else { 0.0 }).collect();
+        let total: f64 = values.iter().sum();
+        let ends = values
+            .iter()
+            .scan(0.0, |acc, v| {
+                *acc += if total > 0.0 { (v / total) as f32 * TAU } else { 0.0 };
+                Some(*acc)
+            })
+            .collect();
+        Self {
+            labels: slices.iter().map(|slice| slice.label.clone()).collect(),
+            colors: slices.iter().enumerate().map(|(ix, slice)| slice.color.unwrap_or(palette[ix % palette.len()])).collect(),
+            values,
+            ends,
+        }
+    }
+
+    fn total(&self) -> f64 {
+        self.values.iter().sum()
+    }
+}
+
 /// A pie, or a donut with the total in its middle.
 #[derive(IntoElement)]
 pub struct PieChart {
     id: ElementId,
     slices: Vec<Slice>,
+    rings: Vec<Vec<Slice>>,
     size: Pixels,
     inner_radius: f32,
     caption: SharedString,
     legend: bool,
+    separator: bool,
+    labels: bool,
+    inside_labels: bool,
+    active: Option<usize>,
     format: Option<Formatter>,
 }
 
@@ -1002,10 +1043,15 @@ impl PieChart {
         Self {
             id: id.into(),
             slices: Vec::new(),
+            rings: Vec::new(),
             size: px(200.0),
             inner_radius: 0.0,
             caption: "Total".into(),
             legend: true,
+            separator: true,
+            labels: false,
+            inside_labels: false,
+            active: None,
             format: None,
         }
     }
@@ -1015,13 +1061,19 @@ impl PieChart {
         self
     }
 
+    /// Adds a ring of slices around the pie, for comparing two breakdowns of the same whole.
+    pub fn ring(mut self, slices: impl IntoIterator<Item = Slice>) -> Self {
+        self.rings.push(slices.into_iter().collect());
+        self
+    }
+
     pub fn size(mut self, size: Pixels) -> Self {
         self.size = size;
         self
     }
 
     /// Hole size as a share of the radius: 0 is a pie, 0.6 a donut. A donut shows the total
-    /// in the middle, or the hovered slice.
+    /// in the middle, or the hovered or active slice.
     pub fn inner_radius(mut self, ratio: f32) -> Self {
         self.inner_radius = ratio.clamp(0.0, 0.95);
         self
@@ -1038,6 +1090,30 @@ impl PieChart {
         self
     }
 
+    /// Whether a thin gap separates the slices. On by default.
+    pub fn separator(mut self, separator: bool) -> Self {
+        self.separator = separator;
+        self
+    }
+
+    /// Writes each slice's value just outside it.
+    pub fn labels(mut self, labels: bool) -> Self {
+        self.labels = labels;
+        self
+    }
+
+    /// Writes each slice's name inside it.
+    pub fn inside_labels(mut self, inside: bool) -> Self {
+        self.inside_labels = inside;
+        self
+    }
+
+    /// Pulls one slice out, as if hovered, and shows it in a donut's middle.
+    pub fn active(mut self, index: usize) -> Self {
+        self.active = Some(index);
+        self
+    }
+
     pub fn format(mut self, format: impl Fn(f64) -> SharedString + 'static) -> Self {
         self.format = Some(Rc::new(format));
         self
@@ -1047,52 +1123,76 @@ impl PieChart {
 impl RenderOnce for PieChart {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let hover = window.use_keyed_state(self.id.clone(), cx, |_, _| None::<usize>);
-        let hovered = hover.read(cx).filter(|&ix| ix < self.slices.len());
         let theme = cx.theme().clone();
         let palette = chart_colors(&theme);
-
-        let colors: Vec<Hsla> = self
-            .slices
-            .iter()
-            .enumerate()
-            .map(|(ix, slice)| slice.color.unwrap_or(palette[ix % palette.len()]))
-            .collect();
-        // Negative or non-finite values count as zero, keeping slice indexes aligned.
-        let values: Vec<f64> =
-            self.slices.iter().map(|slice| if slice.value.is_finite() { slice.value.max(0.0) } else { 0.0 }).collect();
-        let total: f64 = values.iter().sum();
-        // End angle of each slice, clockwise from 12 o'clock.
-        let ends: Vec<f32> = values
-            .iter()
-            .scan(0.0, |acc, v| {
-                *acc += if total > 0.0 { (v / total) as f32 * TAU } else { 0.0 };
-                Some(*acc)
-            })
-            .collect();
-        let value_text = {
+        let pie = Ring::new(&self.slices, &palette);
+        let rings: Vec<Ring> = self.rings.iter().map(|slices| Ring::new(slices, &palette)).collect();
+        let highlighted = hover.read(cx).or(self.active).filter(|&ix| ix < self.slices.len());
+        let value_text: Rc<dyn Fn(f64) -> SharedString> = {
             let format = self.format.clone();
-            move |value: f64| format.as_ref().map_or_else(|| default_value_text(value), |format| format(value))
+            Rc::new(move |value: f64| format.as_ref().map_or_else(|| default_value_text(value), |format| format(value)))
+        };
+
+        // The pie keeps room outside for value labels, and a stacked pie shares its radius with
+        // its rings: the pie takes the inner half, each ring an equal band outside it.
+        let room = HOVER_GROW + if self.labels { LABEL_ROOM } else { 0.0 };
+        let ring_count = rings.len();
+        let inner_ratio = self.inner_radius;
+        let radii = move |b: Bounds<Pixels>| {
+            let outer = f32::from(b.size.width.min(b.size.height)) / 2.0 - room;
+            let pie_outer = if ring_count == 0 { outer } else { outer * 0.55 };
+            (outer, pie_outer, pie_outer * inner_ratio)
         };
 
         // The canvas reports where it was laid out, so pointer positions can become angles.
         let bounds = Rc::new(Cell::new(None::<Bounds<Pixels>>));
-        let inner_ratio = self.inner_radius;
         let plot = {
-            let (ends, colors, bounds) = (ends.clone(), colors.clone(), bounds.clone());
+            let (bounds, pie) = (bounds.clone(), pie.clone());
+            let value_text = value_text.clone();
+            let (separator, labels, inside_labels) = (self.separator, self.labels, self.inside_labels);
+            // Names inside slices are white: chart colors are mid-tone in both themes, so the
+            // page background (near-black in dark mode) would vanish on them.
+            let on_slice = hsla(0.0, 0.0, 1.0, 0.95);
+            let foreground = theme.foreground;
             canvas(
                 move |b, _, _| bounds.set(Some(b)),
-                move |b, _, window, _| {
-                    let (cx, cy) = (f32::from(b.center().x), f32::from(b.center().y));
-                    let outer = f32::from(b.size.width.min(b.size.height)) / 2.0 - HOVER_GROW;
-                    let inner = outer * inner_ratio;
-                    let pad = if ends.len() > 1 { PIE_PAD } else { 0.0 };
+                move |b, _, window, cx| {
+                    let center = (f32::from(b.center().x), f32::from(b.center().y));
+                    let (outer, pie_outer, pie_inner) = radii(b);
+                    let pad = |ring: &Ring| if separator && ring.ends.len() > 1 { PIE_PAD } else { 0.0 };
+
                     let mut start = 0.0;
-                    for (ix, &end) in ends.iter().enumerate() {
-                        let grow = if hovered == Some(ix) { HOVER_GROW } else { 0.0 };
-                        if let Some(path) = sector((cx, cy), inner, outer + grow, start + pad, end - pad) {
-                            window.paint_path(path, colors[ix]);
+                    for (ix, &end) in pie.ends.iter().enumerate() {
+                        let grow = if highlighted == Some(ix) { HOVER_GROW } else { 0.0 };
+                        if let Some(path) = sector(center, pie_inner, pie_outer + grow, start + pad(&pie), end - pad(&pie)) {
+                            window.paint_path(path, pie.colors[ix]);
+                        }
+                        let mid = (start + end) / 2.0;
+                        let at = |r: f32| (center.0 + r * mid.sin(), center.1 - r * mid.cos());
+                        if inside_labels && end > start {
+                            let (x, y) = at((pie_inner + pie_outer) / 2.0);
+                            paint_text(window, cx, pie.labels[ix].clone(), x, y + 8.0, Anchor::Above, on_slice);
+                        }
+                        if labels && end > start {
+                            // Outside the slice, on the side the slice points to.
+                            let (x, y) = at(pie_outer + grow + 8.0);
+                            let anchor = if mid.sin() >= 0.0 { Anchor::Right } else { Anchor::Left };
+                            paint_text(window, cx, value_text(pie.values[ix]), x, y, anchor, foreground);
                         }
                         start = end;
+                    }
+
+                    // Each ring sits in an equal band between the pie and the outer edge.
+                    let band = if ring_count == 0 { 0.0 } else { (outer - pie_outer) / ring_count as f32 };
+                    for (k, ring) in rings.iter().enumerate() {
+                        let inner = pie_outer + band * k as f32 + 6.0;
+                        let mut start = 0.0;
+                        for (ix, &end) in ring.ends.iter().enumerate() {
+                            if let Some(path) = sector(center, inner, inner + band - 6.0, start + pad(ring), end - pad(ring)) {
+                                window.paint_path(path, ring.colors[ix]);
+                            }
+                            start = end;
+                        }
                     }
                 },
             )
@@ -1100,9 +1200,9 @@ impl RenderOnce for PieChart {
         };
 
         let center = (self.inner_radius > 0.0).then(|| {
-            let (value, caption) = match hovered {
-                Some(ix) => (values[ix], self.slices[ix].label.clone()),
-                None => (total, self.caption.clone()),
+            let (value, caption) = match highlighted {
+                Some(ix) => (pie.values[ix], pie.labels[ix].clone()),
+                None => (pie.total(), self.caption.clone()),
             };
             div()
                 .absolute()
@@ -1123,14 +1223,14 @@ impl RenderOnce for PieChart {
         });
 
         let pointer = {
-            let (hover, ends) = (hover.clone(), ends.clone());
+            let (hover, ends) = (hover.clone(), pie.ends.clone());
             move |position: gpui::Point<Pixels>, cx: &mut App| {
                 let Some(b) = bounds.get() else { return };
                 let dx = f32::from(position.x - b.center().x);
                 let dy = f32::from(position.y - b.center().y);
-                let outer = f32::from(b.size.width.min(b.size.height)) / 2.0 - HOVER_GROW;
+                let (_, pie_outer, pie_inner) = radii(b);
                 let r = dx.hypot(dy);
-                let next = if r > outer + HOVER_GROW || r < outer * inner_ratio {
+                let next = if r > pie_outer + HOVER_GROW || r < pie_inner {
                     None
                 } else {
                     slice_at(dx.atan2(-dy).rem_euclid(TAU), &ends)
@@ -1153,8 +1253,8 @@ impl RenderOnce for PieChart {
                         .items_center()
                         .gap(px(6.0))
                         .text_color(theme.foreground)
-                        .when(hovered.is_some_and(|h| h != ix), |this| this.opacity(0.5))
-                        .child(div().size(px(8.0)).flex_none().rounded(px(2.0)).bg(colors[ix]))
+                        .when(highlighted.is_some_and(|h| h != ix), |this| this.opacity(0.5))
+                        .child(div().size(px(8.0)).flex_none().rounded(px(2.0)).bg(pie.colors[ix]))
                         .child(slice.label.clone())
                 }),
             )
