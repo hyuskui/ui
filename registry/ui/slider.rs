@@ -8,23 +8,37 @@ use gpui::{
 use crate::theme::ActiveTheme;
 
 type ChangeHandler = Rc<dyn Fn(&f32, &mut Window, &mut App) + 'static>;
+type ValuesChangeHandler = Rc<dyn Fn(&Vec<f32>, &mut Window, &mut App) + 'static>;
 
 const THUMB: Pixels = px(16.0);
 const TRACK_HEIGHT: Pixels = px(6.0);
 const RING: Pixels = px(4.0);
 const THUMB_GROUP: &str = "slider-thumb";
 
+/// The direction the track runs in.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum SliderOrientation {
+    /// Left to right, filling the parent's width.
+    #[default]
+    Horizontal,
+    /// Bottom to top, filling the parent's height. Give the parent a height.
+    Vertical,
+}
+
 /// A controlled slider: the parent view owns `value` and updates it in `on_change`.
 /// Drag the thumb, click the track, or use the arrow, Home and End keys once focused.
+/// Pass several values with `values` for a range or more thumbs.
 #[derive(IntoElement)]
 pub struct Slider {
     id: ElementId,
-    value: f32,
+    values: Vec<f32>,
     min: f32,
     max: f32,
     step: f32,
     disabled: bool,
+    orientation: SliderOrientation,
     on_change: Option<ChangeHandler>,
+    on_values_change: Option<ValuesChangeHandler>,
 }
 
 /// Drag payload. `on_drag_move` fires for every listener of this type, so the id
@@ -36,6 +50,8 @@ struct SliderDrag(ElementId);
 struct SliderState {
     track: Bounds<Pixels>,
     focus: FocusHandle,
+    /// The thumb that the last click or drag grabbed, and that the keyboard moves.
+    active: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -43,6 +59,7 @@ struct Scale {
     min: f32,
     max: f32,
     step: f32,
+    vertical: bool,
 }
 
 impl Scale {
@@ -65,29 +82,63 @@ impl Scale {
         snapped.clamp(self.min, self.max)
     }
 
-    /// The thumb travels `width - THUMB` so it never overhangs the track ends; the
+    /// The thumb travels `length - THUMB` so it never overhangs the track ends; the
     /// pointer maps over the same span so the thumb stays centered under the cursor.
+    /// Vertical sliders put `min` at the bottom.
     fn value_at(self, position: Point<Pixels>, track: Bounds<Pixels>) -> f32 {
-        let span = f32::from(track.size.width - THUMB);
+        let (length, offset) = if self.vertical {
+            (track.size.height, track.bottom() - position.y - THUMB / 2.0)
+        } else {
+            (track.size.width, position.x - track.origin.x - THUMB / 2.0)
+        };
+        let span = f32::from(length - THUMB);
         if span <= 0.0 {
             return self.min;
         }
-        let offset = f32::from(position.x - track.origin.x - THUMB / 2.0);
+        let offset = f32::from(offset);
         self.snap(self.min + (offset / span).clamp(0.0, 1.0) * (self.max - self.min))
     }
+}
+
+/// The thumb a click at `value` should grab: the nearest one. Among thumbs stacked on the
+/// same value, a click above them takes the last and a click below takes the first, so
+/// they can always be pulled apart.
+fn nearest_thumb(values: &[f32], value: f32) -> usize {
+    let mut best = 0;
+    for (ix, &thumb) in values.iter().enumerate() {
+        let distance = (thumb - value).abs();
+        let best_distance = (values[best] - value).abs();
+        if distance < best_distance || (distance == best_distance && value > thumb) {
+            best = ix;
+        }
+    }
+    best
 }
 
 impl Slider {
     pub fn new(id: impl Into<ElementId>, value: f32) -> Self {
         Self {
             id: id.into(),
-            value,
+            values: vec![value],
             min: 0.0,
             max: 100.0,
             step: 1.0,
             disabled: false,
+            orientation: SliderOrientation::default(),
             on_change: None,
+            on_values_change: None,
         }
+    }
+
+    /// Replaces the single value with one thumb per value, in ascending order. Two values
+    /// make a range slider and the track fills between them. A thumb can't be dragged past
+    /// its neighbours. Read changes with `on_values_change`.
+    pub fn values(mut self, values: impl IntoIterator<Item = f32>) -> Self {
+        let values: Vec<f32> = values.into_iter().collect();
+        if !values.is_empty() {
+            self.values = values;
+        }
+        self
     }
 
     pub fn min(mut self, min: f32) -> Self {
@@ -111,74 +162,158 @@ impl Slider {
         self
     }
 
+    /// Runs the track horizontally (the default) or vertically, with `min` at the bottom.
+    pub fn orientation(mut self, orientation: SliderOrientation) -> Self {
+        self.orientation = orientation;
+        self
+    }
+
     /// Receives the next value, already snapped and clamped. Only called when it changes.
+    /// With several thumbs it receives the value of the thumb that moved.
     pub fn on_change(mut self, handler: impl Fn(&f32, &mut Window, &mut App) + 'static) -> Self {
         self.on_change = Some(Rc::new(handler));
+        self
+    }
+
+    /// Receives every thumb's value, in order, whenever one of them changes.
+    pub fn on_values_change(
+        mut self,
+        handler: impl Fn(&Vec<f32>, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_values_change = Some(Rc::new(handler));
         self
     }
 }
 
 impl RenderOnce for Slider {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let vertical = self.orientation == SliderOrientation::Vertical;
         let scale = Scale {
             min: self.min,
             max: self.max,
             step: self.step,
+            vertical,
         };
-        let value = self.value;
-        let fraction = scale.fraction(value);
+        let values = Rc::new(self.values);
         let disabled = self.disabled;
 
         let state = window.use_keyed_state(self.id.clone(), cx, |_, cx| SliderState {
             track: Bounds::default(),
             focus: cx.focus_handle(),
+            active: 0,
         });
-        let focus = state.read(cx).focus.clone();
+        let (focus, active) = {
+            let state = state.read(cx);
+            (state.focus.clone(), state.active.min(values.len() - 1))
+        };
         let keyboard_focused = focus.is_focused(window) && window.last_input_was_keyboard();
 
         let theme = cx.theme();
         let ring = theme.ring.opacity(0.5);
 
-        // Only report real changes, so a drag that stays on one step doesn't re-render the parent.
-        let emit = self.on_change.filter(|_| !disabled).map(|handler| {
-            Rc::new(move |next: f32, window: &mut Window, cx: &mut App| {
-                if next != value {
+        // A lone thumb fills from `min`; several fill between the outermost thumbs.
+        let (fill_from, fill_to) = if values.len() == 1 {
+            (0.0, scale.fraction(values[0]))
+        } else {
+            let lowest = values.iter().copied().fold(f32::INFINITY, f32::min);
+            let highest = values.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            (scale.fraction(lowest), scale.fraction(highest))
+        };
+
+        // Moves one thumb, kept between its neighbours. Only real changes are reported, so a
+        // drag that stays on one step doesn't re-render the parent.
+        let has_handler = self.on_change.is_some() || self.on_values_change.is_some();
+        let emit = (has_handler && !disabled).then(|| {
+            let on_change = self.on_change;
+            let on_values_change = self.on_values_change;
+            let values = values.clone();
+            Rc::new(move |thumb: usize, next: f32, window: &mut Window, cx: &mut App| {
+                let low = thumb.checked_sub(1).map_or(scale.min, |ix| values[ix]);
+                let high = values.get(thumb + 1).copied().unwrap_or(scale.max);
+                let next = next.clamp(low, high);
+                if next == values[thumb] {
+                    return;
+                }
+                if let Some(handler) = &on_change {
                     handler(&next, window, cx);
+                }
+                if let Some(handler) = &on_values_change {
+                    let mut all = (*values).clone();
+                    all[thumb] = next;
+                    handler(&all, window, cx);
                 }
             })
         });
 
         // The ring is its own circle behind the thumb: a spread box shadow keeps the
         // thumb's corner radius and comes out as a rounded square.
-        let thumb = div()
-            .id("thumb")
-            .group(THUMB_GROUP)
+        let thumbs = values.iter().enumerate().map(|(ix, &value)| {
+            let fraction = scale.fraction(value);
+            div()
+                .id(("thumb", ix))
+                .group(THUMB_GROUP)
+                .absolute()
+                .when(vertical, |this| this.left_0().top(relative(1.0 - fraction)))
+                .when(!vertical, |this| this.top_0().left(relative(fraction)))
+                .size(THUMB)
+                .child(
+                    div()
+                        .absolute()
+                        .top(-RING)
+                        .left(-RING)
+                        .size(THUMB + RING * 2.0)
+                        .rounded_full()
+                        .when(keyboard_focused && ix == active, |this| this.bg(ring))
+                        .when(!disabled, |this| this.group_hover(THUMB_GROUP, |style| style.bg(ring))),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size(THUMB)
+                        .rounded_full()
+                        .border_1()
+                        .border_color(theme.primary)
+                        .bg(theme.background)
+                        .shadow_sm(),
+                )
+        });
+
+        let fill = div()
+            .absolute()
+            .rounded_full()
+            .bg(theme.primary)
+            .when(vertical, |this| {
+                this.left_0()
+                    .right_0()
+                    .bottom(relative(fill_from))
+                    .h(relative(fill_to - fill_from))
+            })
+            .when(!vertical, |this| {
+                this.top_0()
+                    .bottom_0()
+                    .left(relative(fill_from))
+                    .w(relative(fill_to - fill_from))
+            });
+
+        let track = div()
+            .relative()
+            .rounded_full()
+            .bg(theme.muted)
+            .when(vertical, |this| this.h_full().w(TRACK_HEIGHT))
+            .when(!vertical, |this| this.w_full().h(TRACK_HEIGHT))
+            .child(fill);
+
+        // Inset by one thumb so `relative(fraction)` lands the thumb's leading edge on
+        // `fraction * (length - THUMB)`, keeping it inside the track at both ends.
+        let thumb_lane = div()
             .absolute()
             .top_0()
-            .left(relative(fraction))
-            .size(THUMB)
-            .child(
-                div()
-                    .absolute()
-                    .top(-RING)
-                    .left(-RING)
-                    .size(THUMB + RING * 2.0)
-                    .rounded_full()
-                    .when(keyboard_focused, |this| this.bg(ring))
-                    .when(!disabled, |this| this.group_hover(THUMB_GROUP, |style| style.bg(ring))),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size(THUMB)
-                    .rounded_full()
-                    .border_1()
-                    .border_color(theme.primary)
-                    .bg(theme.background)
-                    .shadow_sm(),
-            );
+            .left_0()
+            .when(vertical, |this| this.right_0().bottom(THUMB))
+            .when(!vertical, |this| this.bottom_0().right(THUMB))
+            .children(thumbs);
 
         div()
             .on_children_prepainted({
@@ -194,51 +329,40 @@ impl RenderOnce for Slider {
             .relative()
             .flex()
             .items_center()
-            .w_full()
-            .h(THUMB)
+            .justify_center()
+            .when(vertical, |this| this.h_full().w(THUMB).flex_col())
+            .when(!vertical, |this| this.w_full().h(THUMB))
             .when(disabled, |this| this.opacity(0.5).cursor_not_allowed())
             .when(!disabled, |this| this.cursor_pointer())
-            .child(
-                div()
-                    .relative()
-                    .w_full()
-                    .h(TRACK_HEIGHT)
-                    .rounded_full()
-                    .bg(theme.muted)
-                    .child(
-                        div()
-                            .absolute()
-                            .left_0()
-                            .top_0()
-                            .bottom_0()
-                            .w(relative(fraction))
-                            .rounded_full()
-                            .bg(theme.primary),
-                    ),
-            )
-            // Inset by one thumb width so `left(relative(fraction))` lands the thumb's left
-            // edge on `fraction * (width - THUMB)`, keeping it inside the track at both ends.
-            .child(div().absolute().top_0().bottom_0().left_0().right(THUMB).child(thumb))
+            .child(track)
+            .child(thumb_lane)
             .when_some(emit, |this, emit| {
                 let id = self.id.clone();
                 this.on_mouse_down(MouseButton::Left, {
                     let emit = emit.clone();
                     let state = state.clone();
+                    let values = values.clone();
                     move |event, window, cx| {
                         let track = state.read(cx).track;
-                        emit(scale.value_at(event.position, track), window, cx);
+                        let next = scale.value_at(event.position, track);
+                        let thumb = nearest_thumb(&values, next);
+                        state.update(cx, |state, _| state.active = thumb);
+                        emit(thumb, next, window, cx);
                     }
                 })
                 .on_drag(SliderDrag(id.clone()), |_, _, _, cx| cx.new(|_| EmptyView))
                 .on_drag_move::<SliderDrag>({
                     let emit = emit.clone();
+                    let state = state.clone();
                     move |event, window, cx| {
                         if event.drag(cx).0 == id {
-                            emit(scale.value_at(event.event.position, event.bounds), window, cx);
+                            let thumb = state.read(cx).active;
+                            emit(thumb, scale.value_at(event.event.position, event.bounds), window, cx);
                         }
                     }
                 })
                 .on_key_down(move |event: &KeyDownEvent, window, cx| {
+                    let value = values[active];
                     let step = if scale.step > 0.0 {
                         scale.step
                     } else {
@@ -251,10 +375,23 @@ impl RenderOnce for Slider {
                         "pageup" => value + step * 10.0,
                         "home" => scale.min,
                         "end" => scale.max,
+                        "tab" if values.len() > 1 => {
+                            // Tab walks the thumbs before leaving the slider.
+                            let next = if event.keystroke.modifiers.shift {
+                                active.checked_sub(1)
+                            } else {
+                                Some(active + 1).filter(|&ix| ix < values.len())
+                            };
+                            let Some(next) = next else { return };
+                            cx.stop_propagation();
+                            state.update(cx, |state, _| state.active = next);
+                            window.refresh();
+                            return;
+                        }
                         _ => return,
                     };
                     cx.stop_propagation();
-                    emit(scale.snap(next), window, cx);
+                    emit(active, scale.snap(next), window, cx);
                 })
             })
     }
