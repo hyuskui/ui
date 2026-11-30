@@ -25,10 +25,10 @@ export function ComponentPreview({ preview, code }: { preview: React.ReactNode; 
             </button>
           ))}
         </div>
-        <span className="text-xs text-muted-foreground">Web replica of the native GPUI output</span>
+        <span className="text-xs text-muted-foreground">Rendered by GPUI, compiled to WebAssembly</span>
       </div>
       <div className={tab === "preview" ? "block" : "hidden"}>
-        <div className="flex min-h-[320px] items-center justify-center rounded-lg border bg-background p-10 [background-image:radial-gradient(var(--border)_1px,transparent_1px)] [background-size:16px_16px]">
+        <div className="overflow-hidden rounded-lg border">
           {preview}
         </div>
       </div>

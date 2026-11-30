@@ -2,6 +2,7 @@ use gpui::{div, prelude::*, Context, Window};
 
 use crate::ui::tabs::Tabs;
 
+#[derive(Default)]
 pub struct AccountView {
     tab: usize,
 }

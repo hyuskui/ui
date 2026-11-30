@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=0" />
+    <title>hyuskui preview</title>
+    <meta name="robots" content="noindex" />
+    <link data-trunk rel="rust" data-bin="previews" data-bindgen-target="web" />
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { height: 100%; overflow: hidden; background: transparent; }
+      canvas { display: block; width: 100%; height: 100%; touch-action: none; outline: none; user-select: none; -webkit-user-select: none; }
+      #boot { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; font: 13px system-ui, sans-serif; color: #71717a; }
+      #boot[hidden] { display: none; }
+    </style>
+  </head>
+  <body>
+    <div id="boot" role="status"></div>
+    <script>
+      new MutationObserver((_, obs) => {
+        if (document.querySelector("canvas")) { document.getElementById("boot").hidden = true; obs.disconnect(); parent.postMessage({ hyuskuiPreview: "ready" }, "*"); }
+      }).observe(document.body, { childList: true });
+      const hasGpu = "gpu" in navigator || !!document.createElement("canvas").getContext("webgl2");
+      if (!hasGpu) { document.getElementById("boot").textContent = "This browser supports neither WebGPU nor WebGL2."; parent.postMessage({ hyuskuiPreview: "unsupported" }, "*"); }
+      window.addEventListener("error", () => parent.postMessage({ hyuskuiPreview: "error" }, "*"));
+    </script>
+  </body>
+</html>

@@ -5,7 +5,9 @@ import { registry } from "@/__registry__";
 import { CodeBlock, InlineCommand } from "@/components/code-block";
 import { ComponentPreview } from "@/components/component-preview";
 import { Code, DocsPage, H2, P, Step, Steps } from "@/components/docs-page";
-import { Demo } from "@/components/previews/demos";
+import { GpuiPreview } from "@/components/gpui-preview";
+import { InstallTabs } from "@/components/install-tabs";
+import { PlatformTabs } from "@/components/platform-tabs";
 
 const components = registry.filter((item) => item.type === "registry:ui");
 
@@ -29,32 +31,44 @@ export default async function ComponentPage({ params }: PageProps<"/docs/compone
 
   return (
     <DocsPage href={`/docs/components/${item.name}`} title={item.title} description={item.description}>
-      <ComponentPreview preview={<Demo name={item.name} />} code={<CodeBlock code={example} title={`examples/${item.name}_demo.rs`} />} />
+      <PlatformTabs active="web" />
+      <ComponentPreview preview={<GpuiPreview name={item.name} />} code={<CodeBlock code={example} title={`examples/${item.name}_demo.rs`} />} />
 
       <H2>Installation</H2>
-      <Steps>
-        <Step title="Add the component">
-          <InlineCommand command={`cargo hyuskui add ${item.name}`} />
-          <P>
-            Or copy it by hand: paste the source below into <Code>src/ui/{item.name}.rs</Code> and register it in{" "}
-            <Code>src/ui/mod.rs</Code>.
-          </P>
-        </Step>
-        <Step title="Make sure the theme is installed">
-          <P>
-            Every component reads colors from <Code>crate::theme</Code>. If you have not run <Code>cargo hyuskui init</Code>,
-            follow the <a href="/docs/installation" className="font-medium underline underline-offset-4">installation guide</a>{" "}
-            first.
-          </P>
-        </Step>
-      </Steps>
+      <InstallTabs
+        command={
+          <>
+            <InlineCommand command={`cargo hyuskui add ${item.name}`} />
+            <P>
+              Copies <Code>src/ui/{item.name}.rs</Code> into your project, along with any components it depends on, and
+              registers the module in <Code>src/ui/mod.rs</Code>.
+            </P>
+          </>
+        }
+        manual={
+          <Steps>
+            <Step title="Install the theme">
+              <P>
+                Every component reads colors from <Code>crate::theme</Code>. Follow the{" "}
+                <a href="/docs/installation" className="font-medium underline underline-offset-4">installation guide</a>{" "}
+                if you have not added it yet.
+              </P>
+            </Step>
+            <Step title="Copy the source">
+              <P>
+                Paste the code below into <Code>src/ui/{item.name}.rs</Code>.
+              </P>
+              <CodeBlock code={source.content} title={`src/ui/${item.name}.rs`} />
+            </Step>
+            <Step title="Register the module">
+              <CodeBlock code={`// src/ui/mod.rs\npub mod ${item.name};`} />
+            </Step>
+          </Steps>
+        }
+      />
 
       <H2>Usage</H2>
       <CodeBlock code={`use crate::ui::${item.name}::*;`} />
-
-      <H2>Source</H2>
-      <P>This file is yours after install. Change the styles, add variants, or delete what you do not need.</P>
-      <CodeBlock code={source.content} title={`src/ui/${item.name}.rs`} />
     </DocsPage>
   );
 }

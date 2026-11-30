@@ -1,0 +1,10 @@
+[build]
+target = "index.html"
+# Served by the docs site at /previews/ and embedded in each component page.
+dist = "../www/public/previews"
+public_url = "/previews/"
+
+[serve]
+addresses = ["127.0.0.1"]
+port = 8081
+open = false

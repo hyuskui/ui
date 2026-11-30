@@ -41,3 +41,6 @@ yarn-error.log*
 next-env.d.ts
 /src/__registry__/
 /public/r/
+
+# Built by apps/previews (trunk build --release)
+/public/previews/

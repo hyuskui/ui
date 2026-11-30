@@ -2,6 +2,7 @@ use gpui::{prelude::*, Context, Window};
 
 use crate::ui::checkbox::Checkbox;
 
+#[derive(Default)]
 pub struct Settings {
     accept_terms: bool,
 }

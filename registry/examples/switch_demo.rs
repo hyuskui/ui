@@ -2,6 +2,7 @@ use gpui::{prelude::*, Context, Window};
 
 use crate::ui::switch::Switch;
 
+#[derive(Default)]
 pub struct Preferences {
     airplane_mode: bool,
 }
