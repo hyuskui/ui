@@ -8,13 +8,23 @@ export type RegistryItem = {
   dependencies: string[];
   files: RegistryFile[];
   example?: string | null;
+  /** Height of the main preview when the demo is taller than the default 360px. */
+  height?: number;
   /** Extra examples from registry/examples/<name>/*.rs, in display order. */
   examples?: RegistryExample[];
   /** Public types and methods read from the component's Rust source. */
   api?: ApiType[];
 };
 
-export type RegistryExample = { name: string; title: string; description: string; order: number; code: string };
+export type RegistryExample = {
+  name: string;
+  title: string;
+  description: string;
+  order: number;
+  /** Preview height from the example's `//! @height` line. */
+  height?: number;
+  code: string;
+};
 
 export type ApiType = {
   name: string;

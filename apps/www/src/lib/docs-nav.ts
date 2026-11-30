@@ -20,6 +20,15 @@ export const docsNav: NavSection[] = [
     ],
   },
   {
+    // Form state, validation and async actions, built on the Field and Input components.
+    title: "Forms",
+    items: [
+      { title: "Overview", href: "/docs/forms" },
+      { title: "Form", href: "/docs/forms/form" },
+      { title: "Actions", href: "/docs/forms/actions" },
+    ],
+  },
+  {
     title: "Components",
     items: registry
       .filter((item) => item.type === "registry:ui")

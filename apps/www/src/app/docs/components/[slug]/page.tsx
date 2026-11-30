@@ -70,7 +70,7 @@ export default async function ComponentPage({ params }: PageProps<"/docs/compone
   return (
     <DocsPage href={componentHref(item.name)} title={item.title} description={item.description}>
       <PlatformTabs />
-      <ComponentPreview preview={<GpuiPreview name={item.name} />} code={<CodeBlock code={example} className="rounded-none border-0" />} />
+      <ComponentPreview preview={<GpuiPreview name={item.name} height={item.height} />} code={<CodeBlock code={example} className="rounded-none border-0" />} />
 
       <H2>Installation</H2>
       <InstallTabs
@@ -125,7 +125,7 @@ export default async function ComponentPage({ params }: PageProps<"/docs/compone
               <H3>{example.title}</H3>
               {example.description && <P>{renderInlineCode(example.description)}</P>}
               <ComponentPreview
-                preview={<GpuiPreview name={`${item.name}/${example.name}`} />}
+                preview={<GpuiPreview name={`${item.name}/${example.name}`} height={example.height} />}
                 code={<CodeBlock code={example.code} className="rounded-none border-0" />}
               />
             </section>

@@ -28,6 +28,7 @@ const read = (p) => readFile(path.join(registryDir, p), "utf8");
  *   //!
  *   //! One or two sentences of description.
  *   //! @order 2
+ *   //! @height 480      (optional preview height in px)
  * The header is stripped from the code shown on the site.
  */
 function parseExample(name, source) {
@@ -40,6 +41,10 @@ function parseExample(name, source) {
   const order = Number(
     header.find((l) => l.startsWith("@order"))?.split(/\s+/)[1] ?? 1000,
   );
+  // `@height 480`: how tall the live preview should be, for demos taller than the default.
+  const height = Number(
+    header.find((l) => l.startsWith("@height"))?.split(/\s+/)[1] ?? 0,
+  );
   const [title, ...rest] = header
     .filter((l) => !l.startsWith("@"))
     .join("\n")
@@ -49,6 +54,7 @@ function parseExample(name, source) {
     title: title?.trim() || name,
     description: rest.join(" ").replace(/\s+/g, " ").trim(),
     order,
+    ...(height ? { height } : {}),
     code: lines.slice(i).join("\n"),
   };
 }
