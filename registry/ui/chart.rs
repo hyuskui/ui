@@ -12,9 +12,9 @@ use std::f32::consts::TAU;
 use std::rc::Rc;
 
 use gpui::{
-    App, Background, Bounds, Corners, ElementId, FontWeight, Hsla, LineCap, LineJoin, PathBuilder, PathStyle,
-    Pixels, SharedString, StrokeOptions, Window, canvas, div, fill, hsla, linear_color_stop, linear_gradient, point,
-    prelude::*, px, relative, svg,
+    App, Background, BorderStyle, Bounds, Corners, ElementId, FontWeight, Hsla, LineCap, LineJoin, PaintQuad,
+    PathBuilder, PathStyle, Pixels, SharedString, StrokeOptions, TextAlign, TextRun, Window, canvas, div, fill, hsla,
+    linear_color_stop, linear_gradient, point, prelude::*, px, relative, svg,
 };
 
 use crate::theme::{ActiveTheme, Theme};
@@ -25,6 +25,8 @@ pub use self::shape::Curve;
 
 const MONO: &str = "Geist Mono";
 const Y_AXIS_WIDTH: Pixels = px(44.0);
+/// Room for category names down the left of a horizontal bar chart.
+const CATEGORY_AXIS_WIDTH: Pixels = px(64.0);
 /// About how many y-axis ticks to aim for; the "nice" step decides the exact count.
 const TICKS: usize = 5;
 /// Share of each category's slot left empty on either side of its bars.
@@ -77,12 +79,13 @@ pub struct ChartSeries {
     label: SharedString,
     values: Vec<f64>,
     color: Option<Hsla>,
+    colors: Option<Vec<Hsla>>,
     icon: Option<&'static [u8]>,
 }
 
 impl ChartSeries {
     pub fn new(label: impl Into<SharedString>, values: impl IntoIterator<Item = f64>) -> Self {
-        Self { label: label.into(), values: values.into_iter().collect(), color: None, icon: None }
+        Self { label: label.into(), values: values.into_iter().collect(), color: None, colors: None, icon: None }
     }
 
     /// An SVG icon shown in the legend in place of the color square.
@@ -94,6 +97,12 @@ impl ChartSeries {
     /// Overrides the series color. Pass a theme token or one of [`chart_colors`] so dark mode follows.
     pub fn color(mut self, color: Hsla) -> Self {
         self.color = Some(color);
+        self
+    }
+
+    /// A color per category instead of one for the whole series, e.g. a bar per browser.
+    pub fn colors(mut self, colors: impl IntoIterator<Item = Hsla>) -> Self {
+        self.colors = Some(colors.into_iter().collect());
         self
     }
 }
@@ -113,9 +122,13 @@ pub struct Chart {
     series: Vec<ChartSeries>,
     stacked: bool,
     expanded: bool,
+    horizontal: bool,
     curve: Curve,
     dots: bool,
     gradient: bool,
+    labels: bool,
+    inside_labels: bool,
+    active: Option<usize>,
     height: Pixels,
     y_axis: bool,
     x_axis: bool,
@@ -136,9 +149,13 @@ impl Chart {
             series: Vec::new(),
             stacked: false,
             expanded: false,
+            horizontal: false,
             curve: Curve::Monotone,
             dots: false,
             gradient: false,
+            labels: false,
+            inside_labels: false,
+            active: None,
             height: px(220.0),
             y_axis: true,
             x_axis: true,
@@ -173,6 +190,12 @@ impl Chart {
         self
     }
 
+    /// Lays bars out sideways: categories down the left, values along the bottom.
+    pub fn horizontal(mut self, horizontal: bool) -> Self {
+        self.horizontal = horizontal;
+        self
+    }
+
     /// How lines pass through their points. Smooth by default.
     pub fn curve(mut self, curve: Curve) -> Self {
         self.curve = curve;
@@ -188,6 +211,24 @@ impl Chart {
     /// Fills areas with a gradient that fades toward the axis, instead of a flat tint.
     pub fn gradient(mut self, gradient: bool) -> Self {
         self.gradient = gradient;
+        self
+    }
+
+    /// Writes each value at the end of its bar or above its point.
+    pub fn labels(mut self, labels: bool) -> Self {
+        self.labels = labels;
+        self
+    }
+
+    /// For horizontal bars: writes the category name inside each bar instead of on an axis.
+    pub fn inside_labels(mut self, inside: bool) -> Self {
+        self.inside_labels = inside;
+        self
+    }
+
+    /// Emphasizes one category's bar with a dashed outline, e.g. the current month.
+    pub fn active(mut self, index: usize) -> Self {
+        self.active = Some(index);
         self
     }
 
@@ -236,7 +277,7 @@ impl Chart {
         self
     }
 
-    /// Formats values on the y-axis and in the tooltip, e.g. as currency.
+    /// Formats values on the value axis, in labels and in the tooltip, e.g. as currency.
     pub fn format(mut self, format: impl Fn(f64) -> SharedString + 'static) -> Self {
         self.format = Some(Rc::new(format));
         self
@@ -320,6 +361,7 @@ impl RenderOnce for Chart {
         let theme = cx.theme().clone();
         let palette = chart_colors(&theme);
         let count = self.categories.len();
+        let horizontal = self.horizontal && self.kind == ChartKind::Bar;
         let (hovered, visible) = {
             let state = state.read(cx);
             (
@@ -328,11 +370,17 @@ impl RenderOnce for Chart {
             )
         };
 
-        let colors: Vec<Hsla> = self
+        // One color per series and category: a per-category color wins over the series color.
+        let colors: Vec<Vec<Hsla>> = self
             .series
             .iter()
             .enumerate()
-            .map(|(ix, series)| series.color.unwrap_or(palette[ix % palette.len()]))
+            .map(|(s, series)| {
+                let base = series.color.unwrap_or(palette[s % palette.len()]);
+                (0..count)
+                    .map(|ix| series.colors.as_ref().and_then(|colors| colors.get(ix).copied()).unwrap_or(base))
+                    .collect()
+            })
             .collect();
         let values: Vec<Vec<Option<f64>>> = self
             .series
@@ -353,6 +401,14 @@ impl RenderOnce for Chart {
         let ticks = scale.ticks();
 
         let expanded = self.expanded;
+        let value_text: Rc<dyn Fn(f64) -> SharedString> = {
+            let format = self.format.clone();
+            Rc::new(move |value: f64| match (&format, expanded) {
+                (_, true) => SharedString::from(format!("{:.0}%", value * 100.0)),
+                (Some(format), false) => format(value),
+                (None, false) => default_value_text(value),
+            })
+        };
         let axis_text = {
             let format = self.format.clone();
             move |value: f64| match (&format, expanded) {
@@ -361,26 +417,29 @@ impl RenderOnce for Chart {
                 (None, false) => scale.label(value),
             }
         };
-        let value_text = {
-            let format = self.format.clone();
-            move |value: f64| format.as_ref().map_or_else(|| default_value_text(value), |format| format(value))
-        };
 
         let plot = {
             let (spans, colors, visible, ticks, theme) = (spans.clone(), colors.clone(), visible.clone(), ticks.clone(), theme.clone());
+            let categories = self.categories.clone();
+            let value_text = value_text.clone();
             let style = PlotStyle {
                 kind: self.kind,
                 stacked: self.stacked || self.expanded,
+                horizontal,
                 curve: self.curve,
                 dots: self.dots,
                 gradient: self.gradient,
+                labels: self.labels,
+                inside_labels: self.inside_labels && horizontal,
+                active: self.active,
                 bar_radius: self.bar_radius,
             };
             canvas(
                 |_, _, _| {},
-                move |bounds, _, window, _| {
+                move |bounds, _, window, cx| {
                     if count > 0 {
-                        paint_plot(window, bounds, style, scale, hovered, &spans, &visible, &colors, &ticks, &theme);
+                        let data = PlotData { spans: &spans, visible: &visible, colors: &colors, ticks: &ticks, categories: &categories };
+                        paint_plot(window, cx, bounds, style, scale, hovered, data, &*value_text, &theme);
                     }
                 },
             )
@@ -390,9 +449,9 @@ impl RenderOnce for Chart {
 
         // One hover target per category. Leave and enter events between neighbors arrive in
         // no fixed order, so a band only clears the hover if it still owns it.
-        let bands = div().absolute().size_full().flex().children((0..count).map(|ix| {
+        let bands = div().absolute().size_full().flex().when(horizontal, |this| this.flex_col()).children((0..count).map(|ix| {
             let state = state.clone();
-            div().id(("chart-band", ix)).flex_1().h_full().on_hover(move |hovered, _, cx| {
+            div().id(("chart-band", ix)).flex_1().size_full().on_hover(move |hovered, _, cx| {
                 state.update(cx, |state, cx| {
                     let next = match (*hovered, state.hover) {
                         (true, _) => Some(ix),
@@ -409,9 +468,6 @@ impl RenderOnce for Chart {
 
         let tooltip = hovered.map(|ix| {
             let center = (ix as f32 + 0.5) / count as f32;
-            // Beside the slot rather than under the pointer, so it never steals the hover,
-            // and on the left in the right half so it stays inside the chart.
-            let flip = center > 0.5;
             let rows = self.series.iter().enumerate().filter(|(s, _)| visible[*s]).filter_map(|(s, series)| {
                 let value = values[s][ix]?;
                 Some(
@@ -419,15 +475,13 @@ impl RenderOnce for Chart {
                         .flex()
                         .items_center()
                         .gap_2()
-                        .children(swatch(self.indicator, colors[s]))
+                        .children(swatch(self.indicator, colors[s][ix]))
                         .child(div().flex_1().text_color(theme.muted_foreground).child(series.label.clone()))
                         .child(div().pl_4().font_family(MONO).text_color(theme.foreground).child(value_text(value))),
                 )
             });
             let card = div()
                 .absolute()
-                .top(px(8.0))
-                .map(|this| if flip { this.right(px(14.0)) } else { this.left(px(14.0)) })
                 .min_w(px(136.0))
                 .flex()
                 .flex_col()
@@ -443,29 +497,62 @@ impl RenderOnce for Chart {
                     this.child(div().font_weight(FontWeight::MEDIUM).text_color(theme.foreground).child(self.categories[ix].clone()))
                 })
                 .children(rows);
-            // A zero-width anchor at the slot's center; the card hangs off one side of it.
-            div().absolute().top_0().left(relative(center)).w(px(0.0)).child(card)
+            if horizontal {
+                // Beside the row, at the right, so it never covers the bar being read.
+                div().absolute().right(px(8.0)).top(relative(center)).h(px(0.0)).child(card.right_0().top(px(-20.0)))
+            } else {
+                // Beside the slot rather than under the pointer, so it never steals the hover,
+                // and on the left in the right half so it stays inside the chart.
+                let card = card.top(px(8.0));
+                let card = if center > 0.5 { card.right(px(14.0)) } else { card.left(px(14.0)) };
+                div().absolute().top_0().left(relative(center)).w(px(0.0)).child(card)
+            }
         });
 
         let height = self.height;
-        let y_labels = self.y_axis.then(|| {
-            div().relative().flex_none().w(Y_AXIS_WIDTH).h(height).children(ticks.iter().map(|&tick| {
-                div()
-                    .absolute()
-                    .right_0()
-                    .pr_2()
-                    .whitespace_nowrap()
-                    .font_family(MONO)
-                    .top(height * scale.ratio(tick) - LABEL_HALF_HEIGHT)
-                    .child(axis_text(tick))
-            }))
-        });
+        // The axis down the left: values for vertical charts, categories for horizontal bars.
+        let left_axis = if horizontal {
+            (self.y_axis && !self.inside_labels).then(|| {
+                div().flex().flex_col().flex_none().w(CATEGORY_AXIS_WIDTH).h(height).children(self.categories.iter().map(|category| {
+                    div().flex_1().flex().items_center().justify_end().pr_2().whitespace_nowrap().child(category.clone())
+                }))
+            })
+        } else {
+            self.y_axis.then(|| {
+                div().relative().flex_none().w(Y_AXIS_WIDTH).h(height).children(ticks.iter().map(|&tick| {
+                    div()
+                        .absolute()
+                        .right_0()
+                        .pr_2()
+                        .whitespace_nowrap()
+                        .font_family(MONO)
+                        .top(height * scale.ratio(tick) - LABEL_HALF_HEIGHT)
+                        .child(axis_text(tick))
+                }))
+            })
+        };
+        let left_width = left_axis.as_ref().map(|_| if horizontal { CATEGORY_AXIS_WIDTH } else { Y_AXIS_WIDTH });
 
+        // The axis along the bottom: categories for vertical charts, values for horizontal bars.
         // Many categories (a day per point) get every n-th label, so labels never overlap.
         let every = count.div_ceil(MAX_X_LABELS).max(1);
-        let x_labels = self.x_axis.then(|| {
-            div().flex().pt_2().when(self.y_axis, |this| this.pl(Y_AXIS_WIDTH)).children(
-                self.categories.iter().enumerate().map(|(ix, category)| {
+        let bottom_axis = self.x_axis.then(|| {
+            let row = div().pt_2().when_some(left_width, |this, width| this.pl(width));
+            if horizontal {
+                row.child(div().relative().h(px(16.0)).children(ticks.iter().map(|&tick| {
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left(relative(1.0 - scale.ratio(tick)))
+                        .w(px(0.0))
+                        .flex()
+                        .justify_center()
+                        .whitespace_nowrap()
+                        .font_family(MONO)
+                        .child(axis_text(tick))
+                })))
+            } else {
+                row.flex().children(self.categories.iter().enumerate().map(|(ix, category)| {
                     div()
                         .flex_1()
                         .min_w_0()
@@ -473,8 +560,8 @@ impl RenderOnce for Chart {
                         .justify_center()
                         .whitespace_nowrap()
                         .when(ix % every == 0, |this| this.child(category.clone()))
-                }),
-            )
+                }))
+            }
         });
 
         let legend = self.legend.then(|| {
@@ -484,7 +571,7 @@ impl RenderOnce for Chart {
                 .justify_center()
                 .gap_4()
                 .pt_3()
-                .when(self.y_axis, |this| this.pl(Y_AXIS_WIDTH))
+                .when_some(left_width, |this, width| this.pl(width))
                 .children(self.series.iter().enumerate().map(|(s, series)| {
                     let state = state.clone();
                     div()
@@ -507,7 +594,12 @@ impl RenderOnce for Chart {
                         })
                         .child(match series.icon {
                             Some(icon) => svg().data(icon).flex_none().size(px(12.0)).text_color(theme.muted_foreground).into_any_element(),
-                            None => div().size(px(8.0)).flex_none().rounded(px(2.0)).bg(colors[s]).into_any_element(),
+                            None => div()
+                                .size(px(8.0))
+                                .flex_none()
+                                .rounded(px(2.0))
+                                .bg(colors[s].first().copied().unwrap_or(palette[0]))
+                                .into_any_element(),
                         })
                         .child(series.label.clone())
                 }))
@@ -524,10 +616,10 @@ impl RenderOnce for Chart {
             .child(
                 div()
                     .flex()
-                    .children(y_labels)
+                    .children(left_axis)
                     .child(div().relative().flex_1().h(height).child(plot).child(bands).children(tooltip)),
             )
-            .children(x_labels)
+            .children(bottom_axis)
             .children(legend)
     }
 }
@@ -536,35 +628,123 @@ impl RenderOnce for Chart {
 struct PlotStyle {
     kind: ChartKind,
     stacked: bool,
+    horizontal: bool,
     curve: Curve,
     dots: bool,
     gradient: bool,
+    labels: bool,
+    inside_labels: bool,
+    active: Option<usize>,
     bar_radius: Pixels,
+}
+
+struct PlotData<'a> {
+    spans: &'a [Vec<Option<Span>>],
+    visible: &'a [bool],
+    colors: &'a [Vec<Hsla>],
+    ticks: &'a [f64],
+    categories: &'a [SharedString],
+}
+
+/// Where text sits relative to the point it's painted at.
+#[derive(Clone, Copy)]
+enum Anchor {
+    /// Centered above the point.
+    Above,
+    /// Centered below the point.
+    Below,
+    /// Starting at the point, vertically centered on it.
+    Right,
+    /// Ending at the point, vertically centered on it.
+    Left,
+}
+
+/// Paints one line of 12px text on the canvas, such as a value label.
+fn paint_text(window: &mut Window, cx: &mut App, text: SharedString, x: f32, y: f32, anchor: Anchor, color: Hsla) {
+    let font_size = px(12.0);
+    let run = TextRun {
+        len: text.len(),
+        font: window.text_style().font(),
+        color,
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let line = window.text_system().shape_line(text, font_size, &[run], None);
+    let width = f32::from(line.width);
+    let height = 16.0;
+    let (left, top) = match anchor {
+        Anchor::Above => (x - width / 2.0, y - height - 4.0),
+        Anchor::Below => (x - width / 2.0, y + 4.0),
+        Anchor::Right => (x, y - height / 2.0),
+        Anchor::Left => (x - width, y - height / 2.0),
+    };
+    line.paint(point(px(left), px(top)), px(height), TextAlign::Left, None, window, cx).ok();
 }
 
 #[allow(clippy::too_many_arguments)]
 fn paint_plot(
     window: &mut Window,
+    cx: &mut App,
     bounds: Bounds<Pixels>,
     style: PlotStyle,
     scale: LinearScale,
     hovered: Option<usize>,
-    spans: &[Vec<Option<Span>>],
-    visible: &[bool],
-    colors: &[Hsla],
-    ticks: &[f64],
+    data: PlotData,
+    value_text: &dyn Fn(f64) -> SharedString,
     theme: &Theme,
 ) {
-    let PlotStyle { kind, stacked, curve, dots, gradient, bar_radius } = style;
+    let PlotStyle { kind, stacked, horizontal, curve, dots, gradient, labels, inside_labels, active, bar_radius } = style;
+    let PlotData { spans, visible, colors, ticks, categories } = data;
     let count = spans.first().map_or(0, Vec::len);
     let ox = f32::from(bounds.origin.x);
     let oy = f32::from(bounds.origin.y);
     let width = f32::from(bounds.size.width);
     let height = f32::from(bounds.size.height);
+    let rect = |x0: f32, y0: f32, x1: f32, y1: f32| {
+        Bounds::from_corners(point(px(x0.min(x1)), px(y0.min(y1))), point(px(x0.max(x1)), px(y0.max(y1))))
+    };
+    let shown: Vec<usize> = (0..spans.len()).filter(|&s| visible[s]).collect();
+
+    if horizontal {
+        // Values run left to right, categories top to bottom.
+        let bands = BandScale { count, length: height };
+        let x = |value: f64| ox + width * (1.0 - scale.ratio(value));
+        for &tick in ticks {
+            let left = x(tick).round().min(ox + width - 1.0);
+            window.paint_quad(fill(rect(left, oy, left + 1.0, oy + height), theme.border));
+        }
+        if let Some(ix) = hovered {
+            let y0 = oy + bands.start(ix);
+            window.paint_quad(fill(rect(ox, y0, ox + width, y0 + bands.band()), theme.muted));
+        }
+        let group = bands.band() * (1.0 - 2.0 * BAND_GAP);
+        let slots = if stacked { 1.0 } else { shown.len().max(1) as f32 };
+        let bar = ((group - BAR_GAP * (slots - 1.0)) / slots).max(1.0);
+        for ix in 0..count {
+            for (slot, &s) in shown.iter().enumerate() {
+                let Some(span) = spans[s][ix] else { continue };
+                let slot = if stacked { 0 } else { slot };
+                let y0 = oy + bands.start(ix) + bands.band() * BAND_GAP + (bar + BAR_GAP) * slot as f32;
+                let (x0, x1) = (x(span.lo), x(span.hi));
+                let color = colors[s][ix];
+                window.paint_quad(fill(rect(x0, y0, x1, y0 + bar), color).corner_radii(bar_radius));
+                if inside_labels && slot == 0 {
+                    paint_text(window, cx, categories[ix].clone(), x0 + 8.0, y0 + bar / 2.0, Anchor::Right, theme.background);
+                }
+                if labels {
+                    let end = if span.at < 0.0 { x0 } else { x1 };
+                    let (at, anchor) = if span.at < 0.0 { (end - 6.0, Anchor::Left) } else { (end + 6.0, Anchor::Right) };
+                    paint_text(window, cx, value_text(span.at), at, y0 + bar / 2.0, anchor, theme.foreground);
+                }
+            }
+        }
+        return;
+    }
+
     let bands = BandScale { count, length: width };
     let y = |value: f64| oy + height * scale.ratio(value);
     let x = |ix: usize| ox + bands.center(ix);
-    let rect = |x0: f32, y0: f32, x1: f32, y1: f32| Bounds::from_corners(point(px(x0), px(y0)), point(px(x1), px(y1)));
 
     // Grid lines are 1px quads, not stroked paths, so they stay crisp on every backend.
     for &tick in ticks {
@@ -582,7 +762,6 @@ fn paint_plot(
         }
     }
 
-    let shown: Vec<usize> = (0..spans.len()).filter(|&s| visible[s]).collect();
     match kind {
         ChartKind::Bar => {
             let group = bands.band() * (1.0 - 2.0 * BAND_GAP);
@@ -605,7 +784,18 @@ fn paint_plot(
                         (true, _) if bottom == Some(s) && span.lo < 0.0 => bottom_round,
                         _ => Corners::default(),
                     };
-                    window.paint_quad(fill(rect(x0, y(span.hi), x0 + bar, y(span.lo)), colors[s]).corner_radii(corners));
+                    let color = colors[s][ix];
+                    let quad = fill(rect(x0, y(span.hi), x0 + bar, y(span.lo)), color).corner_radii(corners);
+                    window.paint_quad(if active == Some(ix) {
+                        PaintQuad { border_style: BorderStyle::Dashed, ..quad.background(color.opacity(0.8)).border_widths(px(2.0)).border_color(color) }
+                    } else {
+                        quad
+                    });
+                    // In a stack only the top segment is labeled, with the category's total.
+                    if labels && (!stacked || top == Some(s)) {
+                        let (at, anchor) = if span.at < 0.0 { (y(span.lo), Anchor::Below) } else { (y(span.hi), Anchor::Above) };
+                        paint_text(window, cx, value_text(span.at), x0 + bar / 2.0, at, anchor, theme.foreground);
+                    }
                 }
             }
         }
@@ -617,12 +807,12 @@ fn paint_plot(
                 true if span.at == span.hi => span.lo,
                 true => span.hi,
             };
-            let curves: Vec<(usize, Vec<Vec<((f32, f32), (f32, f32))>>)> = shown
+            let curves: Vec<(usize, Vec<Vec<(usize, (f32, f32), (f32, f32))>>)> = shown
                 .iter()
                 .map(|&s| {
                     let runs = runs(&spans[s])
                         .into_iter()
-                        .map(|run| run.into_iter().map(|(ix, span)| ((x(ix), y(span.at)), (x(ix), y(floor(span))))).collect())
+                        .map(|run| run.into_iter().map(|(ix, span)| (ix, (x(ix), y(span.at)), (x(ix), y(floor(span))))).collect())
                         .collect();
                     (s, runs)
                 })
@@ -632,8 +822,8 @@ fn paint_plot(
             if kind == ChartKind::Area {
                 for (s, runs) in &curves {
                     for run in runs {
-                        let upper: Vec<(f32, f32)> = run.iter().map(|(at, _)| *at).collect();
-                        let mut lower: Vec<(f32, f32)> = run.iter().map(|(_, floor)| *floor).collect();
+                        let upper: Vec<(f32, f32)> = run.iter().map(|(_, at, _)| *at).collect();
+                        let mut lower: Vec<(f32, f32)> = run.iter().map(|(_, _, floor)| *floor).collect();
                         lower.reverse();
                         let (Some(first), Some(lower_start)) = (upper.first(), lower.first()) else { continue };
                         let mut builder = PathBuilder::fill();
@@ -643,7 +833,7 @@ fn paint_plot(
                         trace(&mut builder, &lower, curve);
                         builder.close();
                         if let Ok(path) = builder.build() {
-                            let color = colors[*s];
+                            let color = colors[*s][0];
                             let background: Background = if gradient {
                                 linear_gradient(180.0, linear_color_stop(color.opacity(0.8), 0.0), linear_color_stop(color.opacity(0.1), 1.0))
                             } else {
@@ -657,7 +847,7 @@ fn paint_plot(
 
             for (s, runs) in &curves {
                 for run in runs {
-                    let upper: Vec<(f32, f32)> = run.iter().map(|(at, _)| *at).collect();
+                    let upper: Vec<(f32, f32)> = run.iter().map(|(_, at, _)| *at).collect();
                     let Some(first) = upper.first() else { continue };
                     let mut builder = PathBuilder::fill().with_style(PathStyle::Stroke(StrokeOptions {
                         line_width: LINE_WIDTH,
@@ -668,11 +858,15 @@ fn paint_plot(
                     builder.move_to(point(px(first.0), px(first.1)));
                     trace(&mut builder, &upper, curve);
                     if let Ok(path) = builder.build() {
-                        window.paint_path(path, colors[*s]);
+                        window.paint_path(path, colors[*s][0]);
                     }
-                    if dots {
-                        for &(cx, cy) in &upper {
-                            paint_dot(window, cx, cy, SMALL_DOT, colors[*s], None);
+                    for &(ix, (cx_, cy), _) in run {
+                        if dots {
+                            paint_dot(window, cx_, cy, SMALL_DOT, colors[*s][ix], None);
+                        }
+                        if labels {
+                            let value = spans[*s][ix].map_or(0.0, |span| span.at);
+                            paint_text(window, cx, value_text(value), cx_, cy - 4.0, Anchor::Above, theme.foreground);
                         }
                     }
                 }
@@ -681,7 +875,7 @@ fn paint_plot(
             if let Some(ix) = hovered {
                 for &s in &shown {
                     let Some(span) = spans[s][ix] else { continue };
-                    paint_dot(window, x(ix), y(span.at), DOT_SIZE, colors[s], Some(theme.background));
+                    paint_dot(window, x(ix), y(span.at), DOT_SIZE, colors[s][ix], Some(theme.background));
                 }
             }
         }
