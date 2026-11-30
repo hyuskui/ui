@@ -20,6 +20,7 @@ pub struct Accordion {
     id: ElementId,
     items: Vec<(SharedString, AnyElement)>,
     open: Vec<usize>,
+    disabled: Vec<usize>,
     on_toggle: Option<ToggleHandler>,
 }
 
@@ -29,6 +30,7 @@ impl Accordion {
             id: id.into(),
             items: Vec::new(),
             open: Vec::new(),
+            disabled: Vec::new(),
             on_toggle: None,
         }
     }
@@ -41,6 +43,12 @@ impl Accordion {
     /// Indices of the expanded items. An `Option<usize>` works for single-open accordions.
     pub fn open(mut self, open: impl IntoIterator<Item = usize>) -> Self {
         self.open = open.into_iter().collect();
+        self
+    }
+
+    /// Indices of items that can't be toggled. They are dimmed and ignore clicks.
+    pub fn disabled(mut self, disabled: impl IntoIterator<Item = usize>) -> Self {
+        self.disabled = disabled.into_iter().collect();
         self
     }
 
@@ -76,7 +84,8 @@ impl RenderOnce for Accordion {
             .text_color(fg)
             .children(self.items.into_iter().enumerate().map(|(ix, (title, content))| {
                 let open = self.open.contains(&ix);
-                let handler = self.on_toggle.clone();
+                let disabled = self.disabled.contains(&ix);
+                let handler = self.on_toggle.clone().filter(|_| !disabled);
 
                 let trigger = div()
                     .id(ix)
@@ -86,8 +95,8 @@ impl RenderOnce for Accordion {
                     .gap_4()
                     .py_4()
                     .font_weight(FontWeight::MEDIUM)
-                    .cursor_pointer()
-                    .hover(|style| style.underline())
+                    .when(disabled, |this| this.opacity(0.5).cursor_not_allowed())
+                    .when(!disabled, |this| this.cursor_pointer().hover(|style| style.underline()))
                     .when_some(handler, |this, handler| {
                         this.on_click(move |_, window, cx| handler(&ix, window, cx))
                     })

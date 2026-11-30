@@ -8,6 +8,20 @@ export type RegistryItem = {
   dependencies: string[];
   files: RegistryFile[];
   example?: string | null;
+  /** Extra examples from registry/examples/<name>/*.rs, in display order. */
+  examples?: RegistryExample[];
+  /** Public types and methods read from the component's Rust source. */
+  api?: ApiType[];
+};
+
+export type RegistryExample = { name: string; title: string; description: string; order: number; code: string };
+
+export type ApiType = {
+  name: string;
+  kind: "struct" | "enum";
+  description: string;
+  methods: { name: string; signature: string; description: string }[];
+  variants: { name: string; description: string }[];
 };
 
 /** URL and CLI spelling of a component: `input_otp` (the Rust module) becomes `input-otp`, as on ui.shadcn.com. */

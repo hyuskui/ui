@@ -1,7 +1,7 @@
 // Reads /registry and emits:
 //   src/__registry__/index.ts   source strings the site renders
 //   public/r/<name>.json        per-item payloads a future `hyuskui add` CLI can fetch
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -12,13 +12,118 @@ const registryDir = path.resolve(www, "../../registry");
 const manifest = JSON.parse(await readFile(path.join(registryDir, "registry.json"), "utf8"));
 const read = (p) => readFile(path.join(registryDir, p), "utf8");
 
+/**
+ * An extra example: registry/examples/<component>/<variant>.rs, headed by `//!` lines:
+ *   //! Title
+ *   //!
+ *   //! One or two sentences of description.
+ *   //! @order 2
+ * The header is stripped from the code shown on the site.
+ */
+function parseExample(name, source) {
+  const lines = source.split("\n");
+  const header = [];
+  let i = 0;
+  while (i < lines.length && lines[i].startsWith("//!")) header.push(lines[i++].replace(/^\/\/! ?/, ""));
+  while (i < lines.length && lines[i].trim() === "") i++;
+  const order = Number(header.find((l) => l.startsWith("@order"))?.split(/\s+/)[1] ?? 1000);
+  const [title, ...rest] = header
+    .filter((l) => !l.startsWith("@"))
+    .join("\n")
+    .split(/\n\s*\n/);
+  return {
+    name,
+    title: title?.trim() || name,
+    description: rest.join(" ").replace(/\s+/g, " ").trim(),
+    order,
+    code: lines.slice(i).join("\n"),
+  };
+}
+
+async function examplesFor(component) {
+  const dir = path.join(registryDir, "examples", component);
+  let entries = [];
+  try {
+    entries = await readdir(dir);
+  } catch {
+    return [];
+  }
+  const examples = await Promise.all(
+    entries
+      .filter((file) => file.endsWith(".rs"))
+      .map(async (file) => parseExample(file.slice(0, -3), await readFile(path.join(dir, file), "utf8"))),
+  );
+  return examples.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+}
+
+/** The `///` doc comment lines directly above `index` in `lines`. */
+function docsAbove(lines, index) {
+  const docs = [];
+  for (let j = index - 1; j >= 0; j--) {
+    const line = lines[j].trim();
+    if (line.startsWith("///")) docs.unshift(line.replace(/^\/\/\/ ?/, ""));
+    else if (line.startsWith("#[")) continue;
+    else break;
+  }
+  return docs.join(" ").trim();
+}
+
+/** Public types, their builder methods and enum variants, read from a component's Rust source. */
+function apiReference(source) {
+  const lines = source.split("\n");
+  const types = new Map();
+  const typeOf = (name) => {
+    if (!types.has(name)) types.set(name, { name, kind: "struct", description: "", methods: [], variants: [] });
+    return types.get(name);
+  };
+
+  lines.forEach((line, index) => {
+    const struct = line.match(/^pub struct (\w+)/);
+    if (struct) Object.assign(typeOf(struct[1]), { kind: "struct", description: docsAbove(lines, index) });
+    const en = line.match(/^pub enum (\w+)/);
+    if (en) {
+      const type = Object.assign(typeOf(en[1]), { kind: "enum", description: docsAbove(lines, index) });
+      for (let j = index + 1; j < lines.length && !lines[j].startsWith("}"); j++) {
+        const variant = lines[j].trim().match(/^(\w+)/);
+        if (variant && !lines[j].trim().startsWith("#")) type.variants.push({ name: variant[1], description: docsAbove(lines, j) });
+      }
+    }
+  });
+
+  // Inherent impl blocks only (`impl Name {`), not trait impls (`impl Trait for Name`).
+  lines.forEach((line, index) => {
+    const impl = line.match(/^impl(?:<[^>]*>)? (\w+)(?:<[^>]*>)? \{/);
+    if (!impl || !types.has(impl[1])) return;
+    let depth = 0;
+    for (let j = index; j < lines.length; j++) {
+      // Depth at the start of the line: 1 means directly inside the impl block.
+      const fn = depth === 1 && lines[j].match(/^    pub fn (\w+)/);
+      if (fn) {
+        let signature = "";
+        for (let k = j; k < lines.length; k++) {
+          signature += " " + lines[k].trim();
+          if (lines[k].trimEnd().endsWith("{")) break;
+        }
+        signature = signature.replace(/\s+/g, " ").replace(/^ pub fn /, "").replace(/\s*(where.*)?\{$/, "").replace(/\(\s+/g, "(").replace(/,\s*\)/g, ")").trim();
+        types.get(impl[1]).methods.push({ name: fn[1], signature, description: docsAbove(lines, j) });
+      }
+      depth += (lines[j].match(/\{/g) ?? []).length - (lines[j].match(/\}/g) ?? []).length;
+      if (depth === 0 && j > index) break;
+    }
+  });
+
+  return [...types.values()].filter((t) => t.methods.length || t.variants.length);
+}
+
 const items = [];
 for (const item of manifest.items) {
   const files = await Promise.all(
     item.files.map(async (p) => ({ path: p, content: await read(p) })),
   );
   const example = item.example ? await read(item.example) : null;
-  items.push({ ...item, files, example });
+  const examples = await examplesFor(item.name);
+  const api = item.type === "registry:ui" ? files.flatMap((file) => apiReference(file.content)) : [];
+  items.push({ ...item, files, example, examples, api });
 }
 
 await mkdir(path.join(www, "src/__registry__"), { recursive: true });
