@@ -31,7 +31,7 @@ const included: [string, React.ReactNode][] = [
   [
     "CLI Commands",
     <>
-      When to run <Code>hyuskui init</Code>, <Code>add</Code>, <Code>list</Code> and <Code>diff</Code>, and to
+      When to run <Code>cargo hyuskui init</Code>, <Code>add</Code>, <Code>list</Code> and <Code>diff</Code>, and to
       run <Code>diff</Code> before <Code>--overwrite</Code> so your edits aren&apos;t lost.
     </>,
   ],
@@ -129,7 +129,7 @@ export default function SkillsPage() {
         </li>
         <li>
           <strong>Install, don&apos;t invent.</strong> If a component is missing, the assistant runs{" "}
-          <Code>hyuskui add</Code> rather than writing a substitute.
+          <Code>cargo hyuskui add</Code> rather than writing a substitute.
         </li>
         <li>
           <strong>Full API on demand.</strong> For a component&apos;s builder methods and working examples, it

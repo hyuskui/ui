@@ -1,5 +1,5 @@
 //! Mounts /registry as `crate::theme`, `crate::ui::*` and `crate::examples::*`, the same
-//! module paths `hyuskui add` produces, and builds a router from component name to demo.
+//! module paths `cargo hyuskui add` produces, and builds a router from component name to demo.
 
 use std::{env, fs, path::{Path, PathBuf}};
 

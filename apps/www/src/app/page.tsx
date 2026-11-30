@@ -26,7 +26,7 @@ const features = [
   {
     icon: Terminal,
     title: "Works with cargo",
-    body: "hyuskui add button card copies files and wires up mod.rs.",
+    body: "cargo hyuskui add button card copies files and wires up mod.rs.",
   },
 ];
 
@@ -108,7 +108,7 @@ export default function Home() {
               <code className="font-mono text-sm">.gap_2()</code>, <code className="font-mono text-sm">.rounded_lg()</code>.
               hyuskui components are written in it, so changing a style is a one-line edit the compiler checks.
             </p>
-            <InlineCommand command="hyuskui add button" />
+            <InlineCommand command="cargo hyuskui add button" />
           </div>
           <CodeBlock code={snippet} title="src/main.rs" />
         </div>

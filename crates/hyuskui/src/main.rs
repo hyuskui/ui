@@ -1,4 +1,7 @@
-//! `hyuskui`: copy hyuskui components into a GPUI project.
+//! `cargo hyuskui`: copy hyuskui components into a GPUI project.
+//!
+//! The crate is `hyuskui` (`cargo install hyuskui`) and the binary is `cargo-hyuskui`, so cargo
+//! runs it as a subcommand and passes `hyuskui` as the first argument.
 
 mod project;
 mod registry;
@@ -11,7 +14,13 @@ use clap::{Parser, Subcommand};
 use project::Project;
 
 #[derive(Parser)]
-#[command(name = "hyuskui", version, about = "Copy hyuskui components into your GPUI project")]
+#[command(name = "cargo", bin_name = "cargo")]
+enum Cargo {
+    Hyuskui(Hyuskui),
+}
+
+#[derive(clap::Args)]
+#[command(version, about = "Copy hyuskui components into your GPUI project")]
 struct Hyuskui {
     /// Project directory (defaults to the nearest Cargo.toml above the current directory)
     #[arg(long, global = true)]
@@ -46,7 +55,7 @@ enum Command {
 }
 
 fn main() {
-    let cli = Hyuskui::parse();
+    let Cargo::Hyuskui(cli) = Cargo::parse();
 
     if let Err(error) = run(cli) {
         eprintln!("error: {error:#}");
@@ -76,12 +85,12 @@ fn run(cli: Hyuskui) -> Result<()> {
                 names
             };
             if names.is_empty() {
-                bail!("name at least one component, e.g. `hyuskui add button`, or pass --all");
+                bail!("name at least one component, e.g. `cargo hyuskui add button`, or pass --all");
             }
             for name in &names {
                 match registry::find(name) {
                     Some(item) if item.kind == "registry:ui" => {}
-                    _ => bail!("unknown component `{name}`. Run `hyuskui list` to see them all."),
+                    _ => bail!("unknown component `{name}`. Run `cargo hyuskui list` to see them all."),
                 }
             }
 
@@ -95,7 +104,7 @@ fn run(cli: Hyuskui) -> Result<()> {
         }
         Command::Diff { name } => {
             let Some(item) = registry::find(&name) else {
-                bail!("unknown component `{name}`. Run `hyuskui list` to see them all.");
+                bail!("unknown component `{name}`. Run `cargo hyuskui list` to see them all.");
             };
             Project::locate(cli.path)?.diff(item)
         }

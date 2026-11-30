@@ -2,7 +2,7 @@
 name = "hyuskui"
 version = "0.1.0"
 edition = "2024"
-description = "Add hyuskui components to a GPUI project: hyuskui add button"
+description = "Add hyuskui components to a GPUI project: cargo hyuskui add button"
 license = "MIT"
 repository = "https://github.com/hyuskui/ui"
 build = "build.rs"
@@ -14,8 +14,9 @@ categories = ["command-line-utilities", "gui", "development-tools"]
 # ./registry is a copy made by publish.sh; it's gitignored, so it has to be listed here.
 include = ["src/**", "build.rs", "registry/**", "README.md"]
 
+# Named cargo-hyuskui so cargo runs it as `cargo hyuskui`.
 [[bin]]
-name = "hyuskui"
+name = "cargo-hyuskui"
 path = "src/main.rs"
 
 [dependencies]

@@ -14,5 +14,5 @@ pub fn typography_inline_code() -> impl IntoElement {
         .items_center()
         .gap_2()
         .child(Typography::p("Install it with"))
-        .child(Typography::inline_code("hyuskui add typography"))
+        .child(Typography::inline_code("cargo hyuskui add typography"))
 }

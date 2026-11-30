@@ -12,10 +12,10 @@ export const metadata: Metadata = pageMetadata({
 });
 
 const commands: [string, string][] = [
-  ["hyuskui init", "Writes src/theme.rs, creates src/ui/mod.rs, and declares both modules in main.rs or lib.rs."],
-  ["hyuskui add <component...>", "Copies components into src/ui/ and registers them in mod.rs. Runs init first if needed. --all adds everything; --overwrite replaces existing files."],
-  ["hyuskui diff <component>", "Shows how your copy differs from the latest registry version."],
-  ["hyuskui list", "Lists every component in the registry."],
+  ["cargo hyuskui init", "Writes src/theme.rs, creates src/ui/mod.rs, and declares both modules in main.rs or lib.rs."],
+  ["cargo hyuskui add <component...>", "Copies components into src/ui/ and registers them in mod.rs. Runs init first if needed. --all adds everything; --overwrite replaces existing files."],
+  ["cargo hyuskui diff <component>", "Shows how your copy differs from the latest registry version."],
+  ["cargo hyuskui list", "Lists every component in the registry."],
 ];
 
 export default function CliPage() {
@@ -26,7 +26,7 @@ export default function CliPage() {
       description="Add components to your project from the command line."
     >
       <P>
-        Install the <Code>hyuskui</Code> command with cargo, then run it from
+        Install the <Code>hyuskui</Code> crate with cargo, then run <Code>cargo hyuskui</Code> from
         anywhere inside your project. The components are bundled into the binary, so it works offline.
       </P>
       <InlineCommand command="cargo install --git https://github.com/hyuskui/ui hyuskui" />

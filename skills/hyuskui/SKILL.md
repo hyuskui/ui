@@ -23,7 +23,7 @@ Before writing UI code, check the project:
 3. `src/ui/mod.rs` declares one `pub mod` per installed component. Read it to see what's installed. Don't assume a component exists.
 4. `main.rs` (or `lib.rs`) declares `mod theme;` and `mod ui;`.
 
-If `src/theme.rs` is missing, run `hyuskui init` first.
+If `src/theme.rs` is missing, run `cargo hyuskui init` first.
 
 ## CLI
 
@@ -31,12 +31,12 @@ Run it from anywhere inside the project. It finds the nearest `Cargo.toml`.
 
 | Command | What it does |
 |---|---|
-| `hyuskui init` | Writes `src/theme.rs`, creates `src/ui/mod.rs`, and declares both modules. |
-| `hyuskui add <name...>` | Copies components into `src/ui/` with what they depend on, and registers them in `mod.rs`. Runs `init` if needed. `--all` adds everything. `--overwrite` replaces existing files. |
-| `hyuskui list` | Lists every component. |
-| `hyuskui diff <name>` | Shows how the local copy differs from the registry. |
+| `cargo hyuskui init` | Writes `src/theme.rs`, creates `src/ui/mod.rs`, and declares both modules. |
+| `cargo hyuskui add <name...>` | Copies components into `src/ui/` with what they depend on, and registers them in `mod.rs`. Runs `init` if needed. `--all` adds everything. `--overwrite` replaces existing files. |
+| `cargo hyuskui list` | Lists every component. |
+| `cargo hyuskui diff <name>` | Shows how the local copy differs from the registry. |
 
-Use `hyuskui add` instead of writing a component from scratch. Without `--overwrite`, it never touches a file the user has edited. Run `diff` before overwriting, so the user's changes aren't lost.
+Use `cargo hyuskui add` instead of writing a component from scratch. Without `--overwrite`, it never touches a file the user has edited. Run `diff` before overwriting, so the user's changes aren't lost.
 
 ## Using components
 
@@ -81,7 +81,7 @@ Colors and radius come from `cx.theme()`, which returns `&Theme`. These tokens m
 
 ## Charts
 
-`hyuskui add chart` adds `Chart` (bar, line and area), `PieChart`, `RadarChart` and `RadialChart`. They're drawn natively, with no JavaScript. There are 65 ready-made examples at https://ui.hyuskui.com/charts/area: open one and copy its code.
+`cargo hyuskui add chart` adds `Chart` (bar, line and area), `PieChart`, `RadarChart` and `RadialChart`. They're drawn natively, with no JavaScript. There are 65 ready-made examples at https://ui.hyuskui.com/charts/area: open one and copy its code.
 
 ```rust
 Chart::new("visitors", ChartKind::Area)
@@ -96,7 +96,7 @@ Chart::new("visitors", ChartKind::Area)
 
 ## Rules
 
-- Check `src/ui/mod.rs` before importing a component. If it's missing, `hyuskui add` it instead of writing a substitute.
+- Check `src/ui/mod.rs` before importing a component. If it's missing, `cargo hyuskui add` it instead of writing a substitute.
 - Components are the user's code. When a component can't do what's needed, edit its file in `src/ui/`. Don't wrap it in layers of workarounds.
 - Keep the GPUI rev in `Cargo.toml` at the one shown above unless the user asks to change it. Components are only tested against that commit.
 - For a component's full API, fetch `https://ui.hyuskui.com/r/<name>.json`. Its `api` field lists the builder methods, and `examples` holds working code.

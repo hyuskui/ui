@@ -81,7 +81,7 @@ export default function InstallationPage() {
           <InlineCommand command="cargo install --git https://github.com/hyuskui/ui hyuskui" />
         </Step>
         <Step title="Add the theme">
-          <InlineCommand command="hyuskui init" />
+          <InlineCommand command="cargo hyuskui init" />
           <P>
             Or create <Code>src/theme.rs</Code> by hand with this file. It holds every color and radius the
             components use.
@@ -89,7 +89,7 @@ export default function InstallationPage() {
           <CodeBlock code={theme.files[0].content} title="src/theme.rs" />
         </Step>
         <Step title="Add components">
-          <InlineCommand command="hyuskui add button card" />
+          <InlineCommand command="cargo hyuskui add button card" />
           <P>
             Each component is copied to <Code>src/ui/</Code> and registered in <Code>src/ui/mod.rs</Code>. When
             copying by hand, register it yourself:

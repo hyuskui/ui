@@ -1,4 +1,4 @@
-//! Embeds /registry into the binary so `hyuskui` works offline.
+//! Embeds /registry into the binary so `cargo hyuskui` works offline.
 //!
 //! In the repo it reads ../../registry. A published crate can't reach outside its own folder,
 //! so `publish.sh` copies the registry into ./registry first, and that copy wins when present.

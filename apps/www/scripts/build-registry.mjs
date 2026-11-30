@@ -1,6 +1,6 @@
 // Reads /registry and emits:
 //   src/__registry__/index.ts   source strings the site renders
-//   public/r/<name>.json        per-item payloads a future `hyuskui add` CLI can fetch
+//   public/r/<name>.json        per-item payloads a future `cargo hyuskui add` CLI can fetch
 //   public/skills/hyuskui/SKILL.md  the agent skill, from /skills/hyuskui/SKILL.md with the
 //                               component list and GPUI rev filled in (see /docs/skills)
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
