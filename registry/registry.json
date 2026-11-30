@@ -30,6 +30,11 @@
     { "name": "slider", "type": "registry:ui", "title": "Slider", "description": "Pick a value from a range by dragging the thumb, clicking the track, or using the arrow keys.", "dependencies": ["theme"], "files": ["ui/slider.rs"], "example": "examples/slider_demo.rs" },
     { "name": "progress", "type": "registry:ui", "title": "Progress", "description": "A bar showing how far a task has completed.", "dependencies": ["theme"], "files": ["ui/progress.rs"], "example": "examples/progress_demo.rs" },
     { "name": "spinner", "type": "registry:ui", "title": "Spinner", "description": "A rotating indicator for work in progress.", "dependencies": ["theme"], "files": ["ui/spinner.rs"], "example": "examples/spinner_demo.rs" },
-    { "name": "pagination", "type": "registry:ui", "title": "Pagination", "description": "Page navigation with previous and next links and collapsed page ranges.", "dependencies": ["theme"], "files": ["ui/pagination.rs"], "example": "examples/pagination_demo.rs" }
+    { "name": "pagination", "type": "registry:ui", "title": "Pagination", "description": "Page navigation with previous and next links and collapsed page ranges.", "dependencies": ["theme"], "files": ["ui/pagination.rs"], "example": "examples/pagination_demo.rs" },
+    { "name": "input", "type": "registry:ui", "title": "Input", "description": "A text field with IME composition, selection, clipboard and a blinking cursor.", "dependencies": ["theme"], "files": ["ui/input.rs"], "example": "examples/input_demo.rs" },
+    { "name": "textarea", "type": "registry:ui", "title": "Textarea", "description": "A multi-line text field that wraps and grows with its content.", "dependencies": ["theme", "input"], "files": ["ui/textarea.rs"], "example": "examples/textarea_demo.rs" },
+    { "name": "field", "type": "registry:ui", "title": "Field", "description": "Lays out a label, a control, helper text and an error message.", "dependencies": ["theme"], "files": ["ui/field.rs"], "example": "examples/field_demo.rs" },
+    { "name": "input_group", "type": "registry:ui", "title": "Input Group", "description": "A text input with leading and trailing addons inside one border.", "dependencies": ["theme", "input"], "files": ["ui/input_group.rs"], "example": "examples/input_group_demo.rs" },
+    { "name": "input_otp", "type": "registry:ui", "title": "Input OTP", "description": "One-time-code slots that auto-advance and accept a pasted code.", "dependencies": ["theme"], "files": ["ui/input_otp.rs"], "example": "examples/input_otp_demo.rs" }
   ]
 }
