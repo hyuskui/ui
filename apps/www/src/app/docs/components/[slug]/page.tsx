@@ -8,6 +8,7 @@ import { Code, DocsPage, H2, P, Step, Steps } from "@/components/docs-page";
 import { GpuiPreview } from "@/components/gpui-preview";
 import { InstallTabs } from "@/components/install-tabs";
 import { PlatformTabs } from "@/components/platform-tabs";
+import { pageMetadata } from "@/lib/metadata";
 
 const components = registry.filter((item) => item.type === "registry:ui");
 
@@ -18,7 +19,9 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }: PageProps<"/docs/components/[slug]">): Promise<Metadata> {
   const { slug } = await params;
   const item = components.find((c) => c.name === slug);
-  return item ? { title: item.title, description: item.description } : {};
+  return item
+    ? pageMetadata({ title: item.title, description: item.description, path: `/docs/components/${item.name}` })
+    : {};
 }
 
 export default async function ComponentPage({ params }: PageProps<"/docs/components/[slug]">) {
@@ -32,7 +35,7 @@ export default async function ComponentPage({ params }: PageProps<"/docs/compone
   return (
     <DocsPage href={`/docs/components/${item.name}`} title={item.title} description={item.description}>
       <PlatformTabs active="web" />
-      <ComponentPreview preview={<GpuiPreview name={item.name} />} code={<CodeBlock code={example} title={`examples/${item.name}_demo.rs`} />} />
+      <ComponentPreview preview={<GpuiPreview name={item.name} />} code={<CodeBlock code={example} className="rounded-none border-0" />} />
 
       <H2>Installation</H2>
       <InstallTabs

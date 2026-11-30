@@ -12,7 +12,7 @@ export type Platform = (typeof platforms)[number]["id"];
 
 export function PlatformTabs({ active = "web" }: { active?: Platform }) {
   return (
-    <div role="tablist" aria-label="Platform" className="inline-flex w-fit items-center gap-1 rounded-lg bg-muted p-[3px]">
+    <div role="tablist" aria-label="Platform" className="flex items-center gap-6">
       {platforms.map((p) => {
         const isActive = p.id === active;
         const available = p.id === "web";
@@ -24,13 +24,13 @@ export function PlatformTabs({ active = "web" }: { active?: Platform }) {
             aria-disabled={!available}
             title={p.note}
             className={cn(
-              "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium",
-              isActive ? "bg-background text-foreground shadow-sm" : "text-muted-foreground",
+              "inline-flex items-start gap-1 border-b-2 pt-1 pb-0.5 text-base font-medium",
+              isActive ? "border-foreground text-foreground" : "border-transparent text-muted-foreground",
               !available && "cursor-not-allowed opacity-60",
             )}
           >
             {p.label}
-            {!available && <span className="text-[10px] font-normal uppercase tracking-wide">Soon</span>}
+            {!available && <span className="text-[10px] leading-4 font-normal tracking-wide uppercase">Soon</span>}
           </span>
         );
       })}

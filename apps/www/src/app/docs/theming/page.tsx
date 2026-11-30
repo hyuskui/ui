@@ -1,9 +1,15 @@
 import type { Metadata } from "next";
 
+import { pageMetadata } from "@/lib/metadata";
+
 import { CodeBlock } from "@/components/code-block";
 import { Code, DocsPage, H2, P } from "@/components/docs-page";
 
-export const metadata: Metadata = { title: "Theming" };
+export const metadata: Metadata = pageMetadata({
+  title: "Theming",
+  description: "One global struct controls every color and radius.",
+  path: "/docs/theming",
+});
 
 const tokens: [string, string][] = [
   ["background / foreground", "The window surface and default text."],

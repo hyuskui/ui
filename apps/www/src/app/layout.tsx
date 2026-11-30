@@ -4,16 +4,22 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { ThemeProvider } from "@/components/theme-provider";
-import { siteConfig } from "@/lib/utils";
+import { headline, ogImageUrl, siteName, siteUrl, tagline } from "@/lib/metadata";
 
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
+const homeTitle = `${siteName} - ${headline}`;
+const homeImage = { url: ogImageUrl(headline, tagline), width: 1200, height: 630, alt: headline };
+
 export const metadata: Metadata = {
-  title: { default: `${siteConfig.name}: components for GPUI`, template: `%s · ${siteConfig.name}` },
-  description: siteConfig.description,
+  metadataBase: new URL(siteUrl),
+  title: { default: homeTitle, template: `%s - ${siteName}` },
+  description: tagline,
+  openGraph: { title: homeTitle, description: tagline, url: "/", siteName, type: "website", images: [homeImage] },
+  twitter: { card: "summary_large_image", title: homeTitle, description: tagline, images: [homeImage.url] },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

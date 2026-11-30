@@ -1,9 +1,15 @@
 import type { Metadata } from "next";
 
+import { pageMetadata } from "@/lib/metadata";
+
 import { InlineCommand } from "@/components/code-block";
 import { Code, DocsPage, H2, P } from "@/components/docs-page";
 
-export const metadata: Metadata = { title: "CLI" };
+export const metadata: Metadata = pageMetadata({
+  title: "CLI",
+  description: "Add components to your project with cargo.",
+  path: "/docs/cli",
+});
 
 const commands: [string, string][] = [
   ["cargo hyuskui init", "Writes src/theme.rs, creates src/ui/mod.rs, and declares both modules in main.rs or lib.rs."],

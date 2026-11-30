@@ -9,10 +9,10 @@ import { cn } from "@/lib/utils";
 export function DocsSidebar() {
   const pathname = usePathname();
   return (
-    <nav className="flex flex-col gap-6 text-sm">
+    <nav className="flex flex-col gap-4">
       {docsNav.map((section) => (
-        <div key={section.title}>
-          <p className="mb-2 px-2 text-xs font-medium text-muted-foreground">{section.title}</p>
+        <div key={section.title} className="flex flex-col">
+          <p className="flex h-8 items-center px-2 text-xs font-medium text-muted-foreground">{section.title}</p>
           <ul className="flex flex-col gap-0.5">
             {section.items.map((item) => {
               const active = pathname === item.href;
@@ -20,9 +20,10 @@ export function DocsSidebar() {
                 <li key={item.href}>
                   <Link
                     href={item.href}
+                    aria-current={active ? "page" : undefined}
                     className={cn(
-                      "block rounded-md px-2 py-1.5 transition-colors",
-                      active ? "bg-accent font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
+                      "inline-flex h-[30px] w-fit items-center rounded-lg px-2 text-[0.8rem] font-medium text-foreground transition-colors hover:bg-accent",
+                      active && "bg-accent",
                     )}
                   >
                     {item.title}

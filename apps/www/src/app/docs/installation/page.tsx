@@ -1,10 +1,16 @@
 import type { Metadata } from "next";
 
+import { pageMetadata } from "@/lib/metadata";
+
 import { CodeBlock, InlineCommand } from "@/components/code-block";
 import { Code, DocsPage, H2, P, Step, Steps } from "@/components/docs-page";
 import { registry } from "@/__registry__";
 
-export const metadata: Metadata = { title: "Installation" };
+export const metadata: Metadata = pageMetadata({
+  title: "Installation",
+  description: "Set up a GPUI app and add your first component.",
+  path: "/docs/installation",
+});
 
 const cargoToml = `[dependencies]
 gpui = { git = "https://github.com/zed-industries/zed", rev = "a36d4850f3c087bfef8a3552e2e15d72d97efdf4" }

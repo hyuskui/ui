@@ -1,6 +1,7 @@
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import Link from "next/link";
 
+import { DocsToc } from "@/components/docs-toc";
 import { flatNav } from "@/lib/docs-nav";
 
 export function DocsPage({
@@ -21,35 +22,76 @@ export function DocsPage({
   const next = index >= 0 && index < flatNav.length - 1 ? flatNav[index + 1] : null;
 
   return (
-    <article className="mx-auto w-full max-w-3xl min-w-0 py-10">
-      <header className="mb-10 flex flex-col gap-3">
-        <div className="flex items-center gap-3">
-          <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
-          {badge}
-        </div>
-        <p className="text-lg text-muted-foreground">{description}</p>
-      </header>
-      <div className="flex flex-col gap-6">{children}</div>
-      <footer className="mt-16 flex items-center justify-between border-t pt-6 text-sm">
-        {prev ? (
-          <Link href={prev.href} className="flex items-center gap-2 text-muted-foreground hover:text-foreground">
-            <ArrowLeft className="size-4" /> {prev.title}
-          </Link>
-        ) : (
-          <span />
-        )}
-        {next && (
-          <Link href={next.href} className="flex items-center gap-2 text-muted-foreground hover:text-foreground">
-            {next.title} <ArrowRight className="size-4" />
-          </Link>
-        )}
-      </footer>
-    </article>
+    <div className="flex w-full">
+      <article className="mx-auto w-full max-w-[640px] min-w-0 px-4 py-12 md:px-0">
+        <header className="mb-8 flex flex-col gap-2">
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
+              {badge}
+            </div>
+            <div className="flex flex-none items-center gap-2 pt-1">
+              {prev && <PagerButton href={prev.href} label={`Previous: ${prev.title}`} icon={<ArrowLeft className="size-4" />} />}
+              {next && <PagerButton href={next.href} label={`Next: ${next.title}`} icon={<ArrowRight className="size-4" />} />}
+            </div>
+          </div>
+          <p className="text-base text-muted-foreground">{description}</p>
+        </header>
+        <div className="flex flex-col gap-6">{children}</div>
+        <footer className="mt-16 flex items-center justify-between border-t pt-6 text-sm">
+          {prev ? (
+            <Link href={prev.href} className="flex items-center gap-2 text-muted-foreground hover:text-foreground">
+              <ArrowLeft className="size-4" /> {prev.title}
+            </Link>
+          ) : (
+            <span />
+          )}
+          {next && (
+            <Link href={next.href} className="flex items-center gap-2 text-muted-foreground hover:text-foreground">
+              {next.title} <ArrowRight className="size-4" />
+            </Link>
+          )}
+        </footer>
+      </article>
+      <aside className="sticky top-16 hidden h-[calc(100vh-4rem)] w-[272px] flex-none overflow-y-auto px-6 pt-8 xl:block">
+        <DocsToc />
+      </aside>
+    </div>
   );
 }
 
+function PagerButton({ href, label, icon }: { href: string; label: string; icon: React.ReactNode }) {
+  return (
+    <Link
+      href={href}
+      aria-label={label}
+      title={label}
+      className="inline-flex size-7 items-center justify-center rounded-md bg-secondary text-secondary-foreground transition-colors hover:bg-secondary/80"
+    >
+      {icon}
+    </Link>
+  );
+}
+
+function slug(children: React.ReactNode) {
+  const text = typeof children === "string" ? children : Array.isArray(children) ? children.join("") : "";
+  return text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+
 export function H2({ children }: { children: React.ReactNode }) {
-  return <h2 className="mt-6 border-b pb-2 text-xl font-semibold tracking-tight">{children}</h2>;
+  return (
+    <h2 id={slug(children) || undefined} className="mt-6 scroll-mt-24 text-[1.17rem] font-semibold tracking-tight">
+      {children}
+    </h2>
+  );
+}
+
+export function H3({ children }: { children: React.ReactNode }) {
+  return (
+    <h3 id={slug(children) || undefined} className="mt-4 scroll-mt-24 text-base font-semibold tracking-tight">
+      {children}
+    </h3>
+  );
 }
 
 export function P({ children }: { children: React.ReactNode }) {

@@ -1,10 +1,16 @@
 import type { Metadata } from "next";
+
+import { pageMetadata } from "@/lib/metadata";
 import Link from "next/link";
 
 import { CodeBlock } from "@/components/code-block";
 import { Code, DocsPage, H2, P } from "@/components/docs-page";
 
-export const metadata: Metadata = { title: "Introduction" };
+export const metadata: Metadata = pageMetadata({
+  title: "Introduction",
+  description: "Components for GPUI that you copy into your app and own.",
+  path: "/docs",
+});
 
 const gpuiSnippet = `div()
     .flex()

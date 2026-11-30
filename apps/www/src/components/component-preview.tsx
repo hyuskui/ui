@@ -4,35 +4,29 @@ import { useState } from "react";
 
 import { cn } from "@/lib/utils";
 
-/** Preview / Code tabs. `preview` and `code` are rendered on the server and passed in. */
+/**
+ * One card: the live preview on top, the example source underneath, collapsed behind a
+ * "View Code" button (the layout of ui.shadcn.com component pages).
+ */
 export function ComponentPreview({ preview, code }: { preview: React.ReactNode; code: React.ReactNode }) {
-  const [tab, setTab] = useState<"preview" | "code">("preview");
+  const [expanded, setExpanded] = useState(false);
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between">
-        <div className="flex gap-4 text-sm">
-          {(["preview", "code"] as const).map((t) => (
+    <div className="overflow-hidden rounded-xl border">
+      {preview}
+      <div className="relative border-t">
+        <div className={cn("overflow-hidden", !expanded && "max-h-[110px]")}>{code}</div>
+        {!expanded && (
+          <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-b from-transparent via-background/70 to-background">
             <button
-              key={t}
               type="button"
-              onClick={() => setTab(t)}
-              className={cn(
-                "border-b-2 pb-1 font-medium capitalize transition-colors",
-                tab === t ? "border-ember text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
-              )}
+              onClick={() => setExpanded(true)}
+              className="h-8 rounded-md border bg-background px-3 text-sm font-medium shadow-sm transition-colors hover:bg-accent"
             >
-              {t}
+              View Code
             </button>
-          ))}
-        </div>
-        <span className="text-xs text-muted-foreground">Rendered by GPUI, compiled to WebAssembly</span>
+          </div>
+        )}
       </div>
-      <div className={tab === "preview" ? "block" : "hidden"}>
-        <div className="overflow-hidden rounded-lg border">
-          {preview}
-        </div>
-      </div>
-      <div className={tab === "code" ? "block" : "hidden"}>{code}</div>
     </div>
   );
 }
