@@ -12,6 +12,16 @@
     { "name": "tabs", "type": "registry:ui", "title": "Tabs", "description": "A segmented list for switching between panels.", "dependencies": ["theme"], "files": ["ui/tabs.rs"], "example": "examples/tabs_demo.rs" },
     { "name": "avatar", "type": "registry:ui", "title": "Avatar", "description": "A round image that falls back to initials.", "dependencies": ["theme"], "files": ["ui/avatar.rs"], "example": "examples/avatar_demo.rs" },
     { "name": "separator", "type": "registry:ui", "title": "Separator", "description": "A thin horizontal or vertical rule.", "dependencies": ["theme"], "files": ["ui/separator.rs"], "example": "examples/separator_demo.rs" },
-    { "name": "kbd", "type": "registry:ui", "title": "Kbd", "description": "A keyboard shortcut hint.", "dependencies": ["theme"], "files": ["ui/kbd.rs"], "example": "examples/kbd_demo.rs" }
+    { "name": "kbd", "type": "registry:ui", "title": "Kbd", "description": "A keyboard shortcut hint.", "dependencies": ["theme"], "files": ["ui/kbd.rs"], "example": "examples/kbd_demo.rs" },
+    { "name": "accordion", "type": "registry:ui", "title": "Accordion", "description": "A stack of collapsible sections whose open items are owned by the parent view.", "dependencies": ["theme"], "files": ["ui/accordion.rs"], "example": "examples/accordion_demo.rs" },
+    { "name": "collapsible", "type": "registry:ui", "title": "Collapsible", "description": "A section with a clickable trigger that shows or hides extra content.", "dependencies": [], "files": ["ui/collapsible.rs"], "example": "examples/collapsible_demo.rs" },
+    { "name": "aspect_ratio", "type": "registry:ui", "title": "Aspect Ratio", "description": "Keeps its content at a fixed width-to-height ratio.", "dependencies": [], "files": ["ui/aspect_ratio.rs"], "example": "examples/aspect_ratio_demo.rs" },
+    { "name": "breadcrumb", "type": "registry:ui", "title": "Breadcrumb", "description": "A trail of links to the current page, with an optional ellipsis for collapsed levels.", "dependencies": ["theme"], "files": ["ui/breadcrumb.rs"], "example": "examples/breadcrumb_demo.rs" },
+    { "name": "empty", "type": "registry:ui", "title": "Empty", "description": "A placeholder for views with nothing to show yet, with media, text and actions.", "dependencies": ["theme"], "files": ["ui/empty.rs"], "example": "examples/empty_demo.rs" },
+    { "name": "item", "type": "registry:ui", "title": "Item", "description": "A list row with media, a title, a description and actions.", "dependencies": ["theme"], "files": ["ui/item.rs"], "example": "examples/item_demo.rs" },
+    { "name": "label", "type": "registry:ui", "title": "Label", "description": "Text that names a form control.", "dependencies": ["theme"], "files": ["ui/label.rs"], "example": "examples/label_demo.rs" },
+    { "name": "typography", "type": "registry:ui", "title": "Typography", "description": "Headings, paragraphs, quotes, lists and other text styles for prose.", "dependencies": ["theme"], "files": ["ui/typography.rs"], "example": "examples/typography_demo.rs" },
+    { "name": "table", "type": "registry:ui", "title": "Table", "description": "A static data table with a header, body rows, an optional footer and caption.", "dependencies": ["theme"], "files": ["ui/table.rs"], "example": "examples/table_demo.rs" },
+    { "name": "skeleton", "type": "registry:ui", "title": "Skeleton", "description": "A pulsing placeholder block shown while content loads.", "dependencies": ["theme"], "files": ["ui/skeleton.rs"], "example": "examples/skeleton_demo.rs" }
   ]
 }
