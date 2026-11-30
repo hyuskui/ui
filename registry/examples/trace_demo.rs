@@ -19,6 +19,8 @@ const MONO: &str = "Geist Mono";
 struct Step {
     icon: &'static [u8],
     title: &'static str,
+    /// Shown while the step runs, when the outcome is part of the finished title.
+    running_title: Option<&'static str>,
     description: Option<&'static str>,
     output: Option<&'static str>,
     failed: bool,
@@ -29,6 +31,7 @@ const STEPS: [Step; 7] = [
     Step {
         icon: SEARCH,
         title: "Searched for minimumReleaseAge",
+        running_title: None,
         description: Some("3 results"),
         output: None,
         failed: false,
@@ -37,6 +40,7 @@ const STEPS: [Step; 7] = [
     Step {
         icon: GLOBE,
         title: "Read the pnpm settings docs",
+        running_title: None,
         description: None,
         output: None,
         failed: false,
@@ -45,6 +49,7 @@ const STEPS: [Step; 7] = [
     Step {
         icon: FILE,
         title: "Read pnpm-workspace.yaml",
+        running_title: None,
         description: Some("42 lines"),
         output: None,
         failed: false,
@@ -53,6 +58,7 @@ const STEPS: [Step; 7] = [
     Step {
         icon: PENCIL,
         title: "Edited pnpm-workspace.yaml",
+        running_title: None,
         description: Some("+2 -1"),
         output: None,
         failed: false,
@@ -61,6 +67,7 @@ const STEPS: [Step; 7] = [
     Step {
         icon: TERMINAL,
         title: "Ran pnpm test, 1 failed",
+        running_title: Some("Running pnpm test"),
         description: Some("4.2s"),
         output: Some(
             "FAIL  registry/resolve.test.ts\nExpected minimumReleaseAge to be 1440, got \"1440\"",
@@ -71,6 +78,7 @@ const STEPS: [Step; 7] = [
     Step {
         icon: PENCIL,
         title: "Edited pnpm-workspace.yaml",
+        running_title: None,
         description: Some("+1 -1"),
         output: None,
         failed: false,
@@ -79,6 +87,7 @@ const STEPS: [Step; 7] = [
     Step {
         icon: TERMINAL,
         title: "Ran pnpm test",
+        running_title: None,
         description: Some("3.9s"),
         output: Some("Test Files  12 passed (12)\n     Tests  48 passed (48)"),
         failed: false,
@@ -127,7 +136,11 @@ impl Render for TraceDemo {
             } else {
                 TraceStatus::Pending
             };
-            let line = TraceLine::new(("line", ix), step.title)
+            let title = match (status, step.running_title) {
+                (TraceStatus::Running | TraceStatus::Pending, Some(running)) => running,
+                _ => step.title,
+            };
+            let line = TraceLine::new(("line", ix), title)
                 .icon(step.icon)
                 .status(status)
                 .when_some(
