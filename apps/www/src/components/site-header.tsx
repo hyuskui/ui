@@ -9,6 +9,7 @@ import { siteConfig } from "@/lib/utils";
 const links = [
   { title: "Docs", href: "/docs" },
   { title: "Components", href: "/docs/components" },
+  { title: "Blocks", href: "/blocks/featured" },
   { title: "Charts", href: "/charts/area" },
   { title: "Theming", href: "/docs/theming" },
 ];

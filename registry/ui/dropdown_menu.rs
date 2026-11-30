@@ -470,6 +470,8 @@ pub struct DropdownMenu {
     entries: Vec<MenuEntry>,
     align: Align,
     width: gpui::Pixels,
+    full_width: bool,
+    side: Side,
     on_open_change: Option<OpenChangeHandler>,
 }
 
@@ -482,6 +484,8 @@ impl DropdownMenu {
             entries: Vec::new(),
             align: Align::Start,
             width: px(224.0),
+            full_width: false,
+            side: Side::Bottom,
             on_open_change: None,
         }
     }
@@ -519,6 +523,18 @@ impl DropdownMenu {
         self
     }
 
+    /// Which side of the trigger the menu opens on. Below it by default.
+    pub fn side(mut self, side: Side) -> Self {
+        self.side = side;
+        self
+    }
+
+    /// Stretches the trigger to the menu's full width, such as a switcher filling a sidebar row.
+    pub fn full_width(mut self, full_width: bool) -> Self {
+        self.full_width = full_width;
+        self
+    }
+
     pub fn width(mut self, width: impl Into<gpui::Pixels>) -> Self {
         self.width = width.into();
         self
@@ -550,10 +566,11 @@ impl RenderOnce for DropdownMenu {
         let list = menu_list_with_submenus(self.entries, on_open_change.clone(), submenus.clone(), cx);
 
         Popover::new(self.id, self.open)
-            .side(Side::Bottom)
+            .side(self.side)
             .align(self.align)
             .width(self.width)
             .padded(false)
+            .full_width(self.full_width)
             .when_some(self.trigger, |this, trigger| this.trigger(trigger))
             .when_some(on_open_change, |this, handler| {
                 this.on_open_change(move |open, window, cx| {

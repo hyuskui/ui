@@ -223,6 +223,7 @@ pub struct Popover {
     align: Align,
     width: Pixels,
     padded: bool,
+    full_width: bool,
     on_open_change: Option<OpenChangeHandler>,
 }
 
@@ -246,6 +247,7 @@ impl Popover {
             align: Align::default(),
             width: px(288.0),
             padded: true,
+            full_width: false,
             on_open_change: None,
         }
     }
@@ -268,6 +270,13 @@ impl Popover {
 
     pub fn width(mut self, width: impl Into<Pixels>) -> Self {
         self.width = width.into();
+        self
+    }
+
+    /// Stretches the trigger to the popover's full width, for a trigger that should fill its
+    /// row, such as a switcher in a sidebar.
+    pub fn full_width(mut self, full_width: bool) -> Self {
+        self.full_width = full_width;
         self
     }
 
@@ -319,6 +328,7 @@ impl RenderOnce for Popover {
             let handler = on_open_change.clone();
             div()
                 .id("popover-trigger")
+                .when(self.full_width, |this| this.flex_1().min_w_0())
                 .when_some(handler, |this, handler| {
                     this.on_click(move |_, window, cx| handler(&!open, window, cx))
                 })
