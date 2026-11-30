@@ -141,7 +141,7 @@ fn terms(cx: &App) -> Div {
         .child(link("Privacy Policy."))
 }
 
-/// The cover image, decoded once. A still from a MotionSites background: swap in your own.
+/// The cover image, decoded once. Swap in your own.
 static COVER: LazyLock<Arc<Image>> =
     LazyLock::new(|| Arc::new(Image::from_bytes(ImageFormat::Jpeg, include_bytes!("cover.jpg").to_vec())));
 

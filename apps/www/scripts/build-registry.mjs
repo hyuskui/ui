@@ -3,7 +3,13 @@
 //   public/r/<name>.json        per-item payloads a future `cargo hyuskui add` CLI can fetch
 //   public/skills/hyuskui/SKILL.md  the agent skill, from /skills/hyuskui/SKILL.md with the
 //                               component list and GPUI rev filled in (see /docs/skills)
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import {
+  copyFile,
+  mkdir,
+  readdir,
+  readFile,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -11,7 +17,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const www = path.resolve(here, "..");
 const registryDir = path.resolve(www, "../../registry");
 
-const manifest = JSON.parse(await readFile(path.join(registryDir, "registry.json"), "utf8"));
+const manifest = JSON.parse(
+  await readFile(path.join(registryDir, "registry.json"), "utf8"),
+);
 const read = (p) => readFile(path.join(registryDir, p), "utf8");
 
 /**
@@ -26,9 +34,12 @@ function parseExample(name, source) {
   const lines = source.split("\n");
   const header = [];
   let i = 0;
-  while (i < lines.length && lines[i].startsWith("//!")) header.push(lines[i++].replace(/^\/\/! ?/, ""));
+  while (i < lines.length && lines[i].startsWith("//!"))
+    header.push(lines[i++].replace(/^\/\/! ?/, ""));
   while (i < lines.length && lines[i].trim() === "") i++;
-  const order = Number(header.find((l) => l.startsWith("@order"))?.split(/\s+/)[1] ?? 1000);
+  const order = Number(
+    header.find((l) => l.startsWith("@order"))?.split(/\s+/)[1] ?? 1000,
+  );
   const [title, ...rest] = header
     .filter((l) => !l.startsWith("@"))
     .join("\n")
@@ -53,9 +64,16 @@ async function examplesFor(component) {
   const examples = await Promise.all(
     entries
       .filter((file) => file.endsWith(".rs"))
-      .map(async (file) => parseExample(file.slice(0, -3), await readFile(path.join(dir, file), "utf8"))),
+      .map(async (file) =>
+        parseExample(
+          file.slice(0, -3),
+          await readFile(path.join(dir, file), "utf8"),
+        ),
+      ),
   );
-  return examples.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+  return examples.sort(
+    (a, b) => a.order - b.order || a.name.localeCompare(b.name),
+  );
 }
 
 /** The `///` doc comment lines directly above `index` in `lines`. */
@@ -75,19 +93,41 @@ function apiReference(source) {
   const lines = source.split("\n");
   const types = new Map();
   const typeOf = (name) => {
-    if (!types.has(name)) types.set(name, { name, kind: "struct", description: "", methods: [], variants: [] });
+    if (!types.has(name))
+      types.set(name, {
+        name,
+        kind: "struct",
+        description: "",
+        methods: [],
+        variants: [],
+      });
     return types.get(name);
   };
 
   lines.forEach((line, index) => {
     const struct = line.match(/^pub struct (\w+)/);
-    if (struct) Object.assign(typeOf(struct[1]), { kind: "struct", description: docsAbove(lines, index) });
+    if (struct)
+      Object.assign(typeOf(struct[1]), {
+        kind: "struct",
+        description: docsAbove(lines, index),
+      });
     const en = line.match(/^pub enum (\w+)/);
     if (en) {
-      const type = Object.assign(typeOf(en[1]), { kind: "enum", description: docsAbove(lines, index) });
-      for (let j = index + 1; j < lines.length && !lines[j].startsWith("}"); j++) {
+      const type = Object.assign(typeOf(en[1]), {
+        kind: "enum",
+        description: docsAbove(lines, index),
+      });
+      for (
+        let j = index + 1;
+        j < lines.length && !lines[j].startsWith("}");
+        j++
+      ) {
         const variant = lines[j].trim().match(/^(\w+)/);
-        if (variant && !lines[j].trim().startsWith("#")) type.variants.push({ name: variant[1], description: docsAbove(lines, j) });
+        if (variant && !lines[j].trim().startsWith("#"))
+          type.variants.push({
+            name: variant[1],
+            description: docsAbove(lines, j),
+          });
       }
     }
   });
@@ -106,15 +146,29 @@ function apiReference(source) {
           signature += " " + lines[k].trim();
           if (lines[k].trimEnd().endsWith("{")) break;
         }
-        signature = signature.replace(/\s+/g, " ").replace(/^ pub fn /, "").replace(/\s*(where.*)?\{$/, "").replace(/\(\s+/g, "(").replace(/,\s*\)/g, ")").trim();
-        types.get(impl[1]).methods.push({ name: fn[1], signature, description: docsAbove(lines, j) });
+        signature = signature
+          .replace(/\s+/g, " ")
+          .replace(/^ pub fn /, "")
+          .replace(/\s*(where.*)?\{$/, "")
+          .replace(/\(\s+/g, "(")
+          .replace(/,\s*\)/g, ")")
+          .trim();
+        types.get(impl[1]).methods.push({
+          name: fn[1],
+          signature,
+          description: docsAbove(lines, j),
+        });
       }
-      depth += (lines[j].match(/\{/g) ?? []).length - (lines[j].match(/\}/g) ?? []).length;
+      depth +=
+        (lines[j].match(/\{/g) ?? []).length -
+        (lines[j].match(/\}/g) ?? []).length;
       if (depth === 0 && j > index) break;
     }
   });
 
-  return [...types.values()].filter((t) => t.methods.length || t.variants.length);
+  return [...types.values()].filter(
+    (t) => t.methods.length || t.variants.length,
+  );
 }
 
 const items = [];
@@ -124,7 +178,10 @@ for (const item of manifest.items) {
   );
   const example = item.example ? await read(item.example) : null;
   const examples = await examplesFor(item.name);
-  const api = item.type === "registry:ui" ? files.flatMap((file) => apiReference(file.content)) : [];
+  const api =
+    item.type === "registry:ui"
+      ? files.flatMap((file) => apiReference(file.content))
+      : [];
   items.push({ ...item, files, example, examples, api });
 }
 
@@ -138,27 +195,50 @@ await writeFile(
 
 await mkdir(path.join(www, "public/r"), { recursive: true });
 for (const item of items) {
-  await writeFile(path.join(www, `public/r/${item.name}.json`), JSON.stringify(item, null, 2));
+  await writeFile(
+    path.join(www, `public/r/${item.name}.json`),
+    JSON.stringify(item, null, 2),
+  );
 }
 await writeFile(
   path.join(www, "public/r/index.json"),
-  JSON.stringify(manifest.items.map(({ name, type, title, description, dependencies }) => ({ name, type, title, description, dependencies })), null, 2),
+  JSON.stringify(
+    manifest.items.map(({ name, type, title, description, dependencies }) => ({
+      name,
+      type,
+      title,
+      description,
+      dependencies,
+    })),
+    null,
+    2,
+  ),
 );
 
 // The /charts gallery: registry/examples/charts/<type>_<variant>.rs, one card per file.
 let chartEntries = [];
 try {
-  chartEntries = (await readdir(path.join(registryDir, "examples/charts"))).filter((file) => file.endsWith(".rs"));
+  chartEntries = (
+    await readdir(path.join(registryDir, "examples/charts"))
+  ).filter((file) => file.endsWith(".rs"));
 } catch {}
 const charts = (
   await Promise.all(
     chartEntries.map(async (file) => {
       const name = file.slice(0, -3);
-      const example = parseExample(name, await readFile(path.join(registryDir, "examples/charts", file), "utf8"));
+      const example = parseExample(
+        name,
+        await readFile(path.join(registryDir, "examples/charts", file), "utf8"),
+      );
       return { ...example, type: name.split("_")[0] };
     }),
   )
-).sort((a, b) => a.type.localeCompare(b.type) || a.order - b.order || a.name.localeCompare(b.name));
+).sort(
+  (a, b) =>
+    a.type.localeCompare(b.type) ||
+    a.order - b.order ||
+    a.name.localeCompare(b.name),
+);
 await writeFile(
   path.join(www, "src/__registry__/charts.ts"),
   `// Generated by scripts/build-registry.mjs. Do not edit.\n` +
@@ -170,19 +250,45 @@ await writeFile(
 // A header line `@featured` also puts the block on the Featured tab.
 let blockEntries = [];
 try {
-  blockEntries = (await readdir(path.join(registryDir, "examples/blocks"))).filter((file) => file.endsWith(".rs"));
+  blockEntries = (
+    await readdir(path.join(registryDir, "examples/blocks"))
+  ).filter((file) => file.endsWith(".rs"));
 } catch {}
 const blocks = (
   await Promise.all(
     blockEntries.map(async (file) => {
       const name = file.slice(0, -3);
-      const source = await readFile(path.join(registryDir, "examples/blocks", file), "utf8");
+      const source = await readFile(
+        path.join(registryDir, "examples/blocks", file),
+        "utf8",
+      );
       const example = parseExample(name, source);
       const featured = /^\/\/! @featured/m.test(source);
-      return { ...example, id: name.replaceAll("_", "-"), type: name.split("_")[0], featured };
+      return {
+        ...example,
+        id: name.replaceAll("_", "-"),
+        type: name.split("_")[0],
+        featured,
+      };
     }),
   )
-).sort((a, b) => a.type.localeCompare(b.type) || a.order - b.order || a.name.localeCompare(b.name));
+).sort(
+  (a, b) =>
+    a.type.localeCompare(b.type) ||
+    a.order - b.order ||
+    a.name.localeCompare(b.name),
+);
+// Assets blocks embed with include_bytes!, served so the code view can show and download them.
+const blockAssets = (
+  await readdir(path.join(registryDir, "examples/blocks")).catch(() => [])
+).filter((file) => /\.(png|jpe?g|webp|gif)$/i.test(file));
+await mkdir(path.join(www, "public/r/blocks"), { recursive: true });
+for (const file of blockAssets) {
+  await copyFile(
+    path.join(registryDir, "examples/blocks", file),
+    path.join(www, "public/r/blocks", file),
+  );
+}
 await writeFile(
   path.join(www, "src/__registry__/blocks.ts"),
   `// Generated by scripts/build-registry.mjs. Do not edit.\n` +
@@ -195,12 +301,16 @@ const iconsSource = await read("icons.rs");
 const lucideBody = (body) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 const icons = [
-  ...[...iconsSource.matchAll(/^\s+([A-Z0-9_]+) => r#"(.*)"#,$/gm)].map(([, name, body]) => ({ name, kind: "lucide", svg: lucideBody(body) })),
-  ...[...iconsSource.matchAll(/^\s+([A-Z0-9_]+) => "([^"]*)",$/gm)].map(([, name, d]) => ({
-    name,
-    kind: "brand",
-    svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="${d}"/></svg>`,
-  })),
+  ...[...iconsSource.matchAll(/^\s+([A-Z0-9_]+) => r#"(.*)"#,$/gm)].map(
+    ([, name, body]) => ({ name, kind: "lucide", svg: lucideBody(body) }),
+  ),
+  ...[...iconsSource.matchAll(/^\s+([A-Z0-9_]+) => "([^"]*)",$/gm)].map(
+    ([, name, d]) => ({
+      name,
+      kind: "brand",
+      svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="${d}"/></svg>`,
+    }),
+  ),
 ];
 await writeFile(
   path.join(www, "src/__registry__/icons.ts"),
@@ -210,21 +320,29 @@ await writeFile(
 
 // The agent skill. The template's {{components}} and {{zed_rev}} come from the registry and the CLI,
 // so the published skill never lists a component that doesn't exist or a GPUI rev nobody tests.
-const zedRev = (await readFile(path.resolve(www, "../../crates/hyuskui/src/project.rs"), "utf8")).match(
-  /TESTED_ZED_REV: &str = "([0-9a-f]+)"/,
-)[1];
+const zedRev = (
+  await readFile(
+    path.resolve(www, "../../crates/hyuskui/src/project.rs"),
+    "utf8",
+  )
+).match(/TESTED_ZED_REV: &str = "([0-9a-f]+)"/)[1];
 const componentList = manifest.items
   .filter((item) => item.type === "registry:ui")
   .map((item) => `- \`${item.name}\`: ${item.description}`)
   .join("\n");
-const skill = (await readFile(path.resolve(www, "../../skills/hyuskui/SKILL.md"), "utf8"))
+const skill = (
+  await readFile(path.resolve(www, "../../skills/hyuskui/SKILL.md"), "utf8")
+)
   .replaceAll("{{zed_rev}}", zedRev)
   .replace("{{components}}", componentList);
 await mkdir(path.join(www, "public/skills/hyuskui"), { recursive: true });
 await writeFile(path.join(www, "public/skills/hyuskui/SKILL.md"), skill);
 await writeFile(
   path.join(www, "src/__registry__/skill.ts"),
-  `// Generated by scripts/build-registry.mjs. Do not edit.\n` + `export const skill = ${JSON.stringify(skill)};\n`,
+  `// Generated by scripts/build-registry.mjs. Do not edit.\n` +
+    `export const skill = ${JSON.stringify(skill)};\n`,
 );
 
-console.log(`registry: ${items.length} items, ${charts.length} chart examples, ${blocks.length} blocks, ${icons.length} icons`);
+console.log(
+  `registry: ${items.length} items, ${charts.length} chart examples, ${blocks.length} blocks, ${icons.length} icons`,
+);
