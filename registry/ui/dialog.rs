@@ -106,7 +106,6 @@ impl RenderOnce for Modal {
             });
         }
 
-        let theme = cx.theme();
         let on_open_change = self.on_open_change;
 
         let trigger = self.trigger.map(|trigger| {
@@ -149,7 +148,8 @@ impl RenderOnce for Modal {
                 .absolute()
                 .inset_0()
                 .occlude()
-                .bg(theme.background.opacity(0.8))
+                // Black at 50% (shadcn's bg-black/50) dims both themes; a theme color would vanish over a light page.
+                .bg(gpui::black().opacity(0.5))
                 .with_animation(
                     "modal-scrim-fade",
                     Animation::new(FADE).with_easing(ease_out_quint()),
