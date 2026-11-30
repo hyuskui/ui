@@ -39,6 +39,7 @@ pub struct Slider {
     step: f32,
     disabled: bool,
     orientation: SliderOrientation,
+    focus_handle: Option<FocusHandle>,
     on_change: Option<ChangeHandler>,
     on_values_change: Option<ValuesChangeHandler>,
 }
@@ -129,6 +130,7 @@ impl Slider {
             step: 1.0,
             disabled: false,
             orientation: SliderOrientation::default(),
+            focus_handle: None,
             on_change: None,
             on_values_change: None,
         }
@@ -174,6 +176,13 @@ impl Slider {
 
     /// Receives the next value, already snapped and clamped. Only called when it changes.
     /// With several thumbs it receives the value of the thumb that moved.
+    /// Focus the slider through this handle, such as `form.focus_handle(..)` or one from
+    /// `cx.focus_handle()`, to move focus to it from code. Without one it keeps its own.
+    pub fn focus_handle(mut self, handle: FocusHandle) -> Self {
+        self.focus_handle = Some(handle);
+        self
+    }
+
     pub fn on_change(mut self, handler: impl Fn(&f32, &mut Window, &mut App) + 'static) -> Self {
         self.on_change = Some(Rc::new(handler));
         self
@@ -211,6 +220,7 @@ impl RenderOnce for Slider {
             let state = state.read(cx);
             (state.focus.clone(), state.active.min(values.len() - 1), state.hovered)
         };
+        let focus = self.focus_handle.unwrap_or(focus).tab_stop(!disabled);
         let keyboard_focused = focus.is_focused(window) && window.last_input_was_keyboard();
 
         let theme = cx.theme();

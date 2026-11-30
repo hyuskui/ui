@@ -41,6 +41,7 @@ enum SelectEntry {
 }
 
 /// A trigger showing the chosen value and a list to pick from. The parent owns `value` and `open`.
+/// The trigger is a tab stop; Enter, Space or the arrow keys open the list.
 #[derive(IntoElement)]
 pub struct Select {
     id: ElementId,
@@ -51,6 +52,7 @@ pub struct Select {
     width: Pixels,
     disabled: bool,
     invalid: bool,
+    focus_handle: Option<FocusHandle>,
     on_change: Option<ChangeHandler>,
     on_open_change: Option<OpenChangeHandler>,
 }
@@ -77,6 +79,7 @@ impl Select {
             width: px(180.0),
             disabled: false,
             invalid: false,
+            focus_handle: None,
             on_change: None,
             on_open_change: None,
         }
@@ -118,6 +121,13 @@ impl Select {
     /// Draws a destructive border and ring, like `aria-invalid` on shadcn/ui's trigger.
     pub fn invalid(mut self, invalid: bool) -> Self {
         self.invalid = invalid;
+        self
+    }
+
+    /// Focus the trigger through this handle, such as `form.focus_handle(..)` or one from
+    /// `cx.focus_handle()`, to move focus to it from code. Without one it keeps its own.
+    pub fn focus_handle(mut self, handle: FocusHandle) -> Self {
+        self.focus_handle = Some(handle);
         self
     }
 
@@ -184,6 +194,7 @@ impl RenderOnce for Select {
                 just_opened,
             )
         });
+        let trigger_focus = self.focus_handle.unwrap_or(trigger_focus).tab_stop(!disabled);
         if just_opened {
             // The popover focuses its own panel once mounted; the list waits one frame longer
             // so the arrow keys reach it.
@@ -219,7 +230,7 @@ impl RenderOnce for Select {
         let trigger_focused = trigger_focus.is_focused(window) && window.last_input_was_keyboard();
         let trigger = div()
             .id("select-trigger")
-            .track_focus(&trigger_focus)
+            .when(!disabled, |this| this.track_focus(&trigger_focus))
             .flex()
             .items_center()
             .justify_between()

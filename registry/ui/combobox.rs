@@ -1,6 +1,9 @@
-use std::rc::Rc;
+use std::{rc::Rc, sync::Arc};
 
-use gpui::{div, prelude::*, px, svg, App, ElementId, FontWeight, Pixels, SharedString, Window};
+use gpui::{
+    div, point, prelude::*, px, svg, App, BoxShadow, ElementId, FocusHandle, FontWeight,
+    KeyDownEvent, Pixels, SharedString, Window,
+};
 
 use crate::theme::ActiveTheme;
 use crate::ui::command::{Command, CommandGroup, CommandItem};
@@ -11,7 +14,8 @@ type ChangeHandler = Rc<dyn Fn(&SharedString, &mut Window, &mut App) + 'static>;
 type OpenChangeHandler = Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
 
 /// A select whose list has a search box: a [`Popover`] holding a [`Command`].
-/// The parent owns both `value` and `open`.
+/// The parent owns both `value` and `open`. The trigger is a tab stop; Enter, Space or the
+/// down arrow open the list, and picking an option hands focus back to the trigger.
 #[derive(IntoElement)]
 pub struct Combobox {
     id: ElementId,
@@ -23,6 +27,8 @@ pub struct Combobox {
     empty: SharedString,
     width: Pixels,
     disabled: bool,
+    invalid: bool,
+    focus_handle: Option<FocusHandle>,
     on_change: Option<ChangeHandler>,
     on_open_change: Option<OpenChangeHandler>,
 }
@@ -39,6 +45,8 @@ impl Combobox {
             empty: "No results found.".into(),
             width: px(200.0),
             disabled: false,
+            invalid: false,
+            focus_handle: None,
             on_change: None,
             on_open_change: None,
         }
@@ -78,6 +86,19 @@ impl Combobox {
         self
     }
 
+    /// Draws a destructive border and ring, like `aria-invalid` on shadcn/ui's trigger.
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.invalid = invalid;
+        self
+    }
+
+    /// Focus the trigger through this handle, such as `form.focus_handle(..)` or one from
+    /// `cx.focus_handle()`, to move focus to it from code. Without one it keeps its own.
+    pub fn focus_handle(mut self, handle: FocusHandle) -> Self {
+        self.focus_handle = Some(handle);
+        self
+    }
+
     /// Receives the chosen option's value.
     pub fn on_change(
         mut self,
@@ -98,16 +119,36 @@ impl Combobox {
 }
 
 impl RenderOnce for Combobox {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.theme();
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let disabled = self.disabled;
+        let open = self.open && !disabled;
+        // A RenderOnce combobox is rebuilt every frame, but focus has to stay on the same
+        // handle, so it keeps its own under its id unless the caller passes one.
+        let focus = self
+            .focus_handle
+            .unwrap_or_else(|| {
+                let key = ElementId::NamedChild(Arc::new(self.id.clone()), "focus".into());
+                window.use_keyed_state(key, cx, |_, cx| cx.focus_handle()).read(cx).clone()
+            })
+            .tab_stop(!disabled);
+        // Like CSS `:focus-visible`: the ring shows for keyboard use, not after a click.
+        let focus_visible = focus.is_focused(window) && window.last_input_was_keyboard();
+        let theme = cx.theme();
         let current = self
             .value
             .as_ref()
             .and_then(|value| self.options.iter().find(|(v, _)| v == value))
             .map(|(_, label)| label.clone());
 
+        let (on_change, on_open_change) = (self.on_change, self.on_open_change);
+        let ring = if self.invalid {
+            Some(theme.destructive.opacity(0.2))
+        } else {
+            focus_visible.then(|| theme.ring.opacity(0.5))
+        };
         let trigger = div()
+            .id("combobox-trigger")
+            .when(!disabled, |this| this.track_focus(&focus))
             .flex()
             .items_center()
             .justify_between()
@@ -117,16 +158,43 @@ impl RenderOnce for Combobox {
             .px_3()
             .rounded(theme.radius)
             .border_1()
-            .border_color(theme.input)
+            .border_color(match (self.invalid, focus_visible) {
+                (true, _) => theme.destructive,
+                (false, true) => theme.ring,
+                (false, false) => theme.input,
+            })
             .bg(theme.background)
-            .shadow_xs()
+            // GPUI shadows fill the element's whole shape; the opaque background keeps the
+            // focus ring to the outside of the border.
+            .map(|this| match ring {
+                Some(color) => this.shadow(vec![BoxShadow {
+                    color,
+                    offset: point(px(0.), px(0.)),
+                    blur_radius: px(0.),
+                    spread_radius: px(3.),
+                    inset: false,
+                }]),
+                None => this.shadow_xs(),
+            })
             .text_sm()
             .font_weight(FontWeight::MEDIUM)
             .text_color(theme.foreground)
             .when(disabled, |this| this.opacity(0.5).cursor_not_allowed())
             .when(!disabled, |this| {
                 let hover_bg = theme.accent;
-                this.cursor_pointer().hover(move |style| style.bg(hover_bg))
+                let open_handler = on_open_change.clone();
+                this.cursor_pointer()
+                    .hover(move |style| style.bg(hover_bg))
+                    .on_key_down(move |event: &KeyDownEvent, window, cx| {
+                        // Opening moves focus into the search box, so the key's release can't
+                        // also click the trigger and close the list again.
+                        if !open && matches!(event.keystroke.key.as_str(), "down" | "enter" | "space") {
+                            if let Some(handler) = &open_handler {
+                                handler(&true, window, cx);
+                            }
+                            cx.stop_propagation();
+                        }
+                    })
             })
             .child(div().truncate().child(current.unwrap_or(self.placeholder)))
             .child(
@@ -138,9 +206,8 @@ impl RenderOnce for Combobox {
                     .opacity(0.5),
             );
 
-        let (on_change, on_open_change) = (self.on_change, self.on_open_change);
         let items = self.options.into_iter().map(|(value, label)| {
-            let (on_change, on_open_change) = (on_change.clone(), on_open_change.clone());
+            let (on_change, on_open_change, focus) = (on_change.clone(), on_open_change.clone(), focus.clone());
             CommandItem::new(label)
                 .checked(self.value.as_ref() == Some(&value))
                 .value(value)
@@ -151,6 +218,8 @@ impl RenderOnce for Combobox {
                     if let Some(on_open_change) = &on_open_change {
                         on_open_change(&false, window, cx);
                     }
+                    // Back to the trigger, so the keyboard can reopen the list.
+                    window.focus(&focus, cx);
                 })
         });
         let command = Command::new("combobox-command")
@@ -159,7 +228,7 @@ impl RenderOnce for Combobox {
             .auto_focus(true)
             .group(CommandGroup::untitled().items(items));
 
-        Popover::new(self.id, self.open && !disabled)
+        Popover::new(self.id, open)
             .side(Side::Bottom)
             .align(Align::Start)
             .width(self.width)

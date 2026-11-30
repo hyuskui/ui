@@ -1,8 +1,9 @@
 use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use gpui::{
-    div, prelude::*, px, AnimationExt, AnyElement, App, ElementId, Entity, FontWeight, Hsla,
-    Interpolate, Pixels, SpringAnimation, SpringAnimationElement, SpringConfig, Window,
+    div, point, prelude::*, px, AnimationExt, AnyElement, App, BoxShadow, ElementId, Entity,
+    FocusHandle, FontWeight, Hsla, Interpolate, KeyDownEvent, Pixels, SpringAnimation,
+    SpringAnimationElement, SpringConfig, Window,
 };
 
 use crate::theme::ActiveTheme;
@@ -31,6 +32,9 @@ pub enum ToggleGroupOrientation {
 
 /// A row of joined toggles. The parent view owns `selected` (item indices) and updates
 /// it in `on_change`, which receives the next selection in item order.
+///
+/// The group is one tab stop, like Radix's roving focus: the arrow keys (and Home/End) move
+/// between items and Space or Enter toggles the one with the focus ring.
 #[derive(IntoElement)]
 pub struct ToggleGroup {
     id: ElementId,
@@ -42,7 +46,15 @@ pub struct ToggleGroup {
     orientation: ToggleGroupOrientation,
     spacing: Pixels,
     items: Vec<AnyElement>,
+    focus_handle: Option<FocusHandle>,
     on_change: Option<ChangeHandler>,
+}
+
+/// The group's focus handle and which item the keyboard is on. A RenderOnce group is rebuilt
+/// every frame, so both live in keyed state; the handle has to stay the same for focus to stick.
+struct Roving {
+    focus: FocusHandle,
+    active: Option<usize>,
 }
 
 impl ToggleGroup {
@@ -57,6 +69,7 @@ impl ToggleGroup {
             orientation: ToggleGroupOrientation::default(),
             spacing: px(0.0),
             items: Vec::new(),
+            focus_handle: None,
             on_change: None,
         }
     }
@@ -99,6 +112,13 @@ impl ToggleGroup {
         self
     }
 
+    /// Focus the group through this handle, such as `form.focus_handle(..)` or one from
+    /// `cx.focus_handle()`, to move focus to it from code. Without one it keeps its own.
+    pub fn focus_handle(mut self, handle: FocusHandle) -> Self {
+        self.focus_handle = Some(handle);
+        self
+    }
+
     pub fn on_change(
         mut self,
         handler: impl Fn(&Vec<usize>, &mut Window, &mut App) + 'static,
@@ -127,6 +147,26 @@ impl RenderOnce for ToggleGroup {
         let padding_x = self.size.padding_x();
         let vertical = self.orientation == ToggleGroupOrientation::Vertical;
         let joined = self.spacing <= px(0.0);
+        let count = self.items.len();
+
+        let roving_key = ElementId::NamedChild(Arc::new(self.id.clone()), "roving".into());
+        let roving = window.use_keyed_state(roving_key, cx, |_, cx| Roving {
+            focus: cx.focus_handle(),
+            active: None,
+        });
+        let focus = self
+            .focus_handle
+            .unwrap_or_else(|| roving.read(cx).focus.clone())
+            .tab_stop(!disabled && count > 0);
+        // Like CSS `:focus-visible`: the ring shows for keyboard use, not after a click.
+        let focus_visible = focus.is_focused(window) && window.last_input_was_keyboard();
+        // Focus lands on the first pressed item, else the first, as in Radix.
+        let active = roving
+            .read(cx)
+            .active
+            .filter(|&ix| ix < count)
+            .or_else(|| selected.first().copied())
+            .unwrap_or(0);
 
         let mut items: Vec<AnyElement> = Vec::new();
         for (ix, content) in self.items.into_iter().enumerate() {
@@ -134,6 +174,7 @@ impl RenderOnce for ToggleGroup {
             let handler = self.on_change.clone().filter(|_| !disabled);
             let selected = selected.clone();
             let (first, end) = (ix == 0, ix == last);
+            let ringed = focus_visible && ix == active;
 
             let key = ElementId::NamedChild(Arc::new(self.id.clone()), format!("item-{ix}").into());
             let ease = ease_state(key.clone(), window, cx);
@@ -150,9 +191,14 @@ impl RenderOnce for ToggleGroup {
                 (clear, theme.foreground)
             };
             let target = Paint {
-                bg,
+                // GPUI paints a shadow's whole shape, so a ringed item needs an opaque fill.
+                bg: if ringed && bg.a == 0.0 { theme.background } else { bg },
                 fg,
-                border: if outline { theme.input } else { clear },
+                border: match (outline, ringed) {
+                    (true, true) => theme.ring,
+                    (true, false) => theme.input,
+                    (false, _) => clear,
+                },
             };
 
             let item = div()
@@ -188,25 +234,23 @@ impl RenderOnce for ToggleGroup {
                         this.border_y_1().border_r_1().when(first, |this| this.border_l_1())
                     }
                 })
+                .when(ringed, |this| {
+                    this.shadow(vec![BoxShadow {
+                        color: theme.ring.opacity(0.5),
+                        offset: point(px(0.), px(0.)),
+                        blur_radius: px(0.),
+                        spread_radius: px(3.),
+                        inset: false,
+                    }])
+                })
                 // Tracks hover even while disabled, so the flag is right once enabled.
                 .on_hover(track_hover(&ease))
                 .when(!disabled, |this| this.cursor_pointer())
                 .when_some(handler, |this, handler| {
+                    let roving = roving.clone();
                     this.on_click(move |_, window, cx| {
-                        let next = match mode {
-                            ToggleGroupMode::Single if pressed => Vec::new(),
-                            ToggleGroupMode::Single => vec![ix],
-                            ToggleGroupMode::Multiple => {
-                                let mut next: Vec<usize> =
-                                    selected.iter().copied().filter(|&i| i != ix).collect();
-                                if !pressed {
-                                    next.push(ix);
-                                    next.sort_unstable();
-                                }
-                                next
-                            }
-                        };
-                        handler(&next, window, cx);
+                        roving.update(cx, |roving, _| roving.active = Some(ix));
+                        handler(&toggled(mode, &selected, ix), window, cx);
                     })
                 })
                 .child(content);
@@ -218,8 +262,33 @@ impl RenderOnce for ToggleGroup {
             );
         }
 
+        let keys = self.on_change.clone().filter(|_| !disabled && count > 0).map(|handler| {
+            let roving = roving.clone();
+            move |event: &KeyDownEvent, window: &mut Window, cx: &mut App| {
+                let next = match event.keystroke.key.as_str() {
+                    "left" | "up" => active.checked_sub(1).unwrap_or(count - 1),
+                    "right" | "down" => (active + 1) % count,
+                    "home" => 0,
+                    "end" => count - 1,
+                    "space" | "enter" => {
+                        cx.stop_propagation();
+                        handler(&toggled(mode, &selected, active), window, cx);
+                        return;
+                    }
+                    _ => return,
+                };
+                cx.stop_propagation();
+                roving.update(cx, |roving, cx| {
+                    roving.active = Some(next);
+                    cx.notify();
+                });
+            }
+        });
+
         div()
             .id(self.id)
+            .when(!disabled, |this| this.track_focus(&focus))
+            .when_some(keys, |this, keys| this.on_key_down(keys))
             .flex()
             .when(vertical, |this| this.flex_col().items_stretch())
             .when(!vertical, |this| this.items_center())
@@ -229,6 +298,23 @@ impl RenderOnce for ToggleGroup {
             .when(outline && joined, |this| this.shadow_xs())
             .when(disabled, |this| this.opacity(0.5).cursor_not_allowed())
             .children(items)
+    }
+}
+
+/// The selection after toggling item `ix`.
+fn toggled(mode: ToggleGroupMode, selected: &[usize], ix: usize) -> Vec<usize> {
+    let pressed = selected.contains(&ix);
+    match mode {
+        ToggleGroupMode::Single if pressed => Vec::new(),
+        ToggleGroupMode::Single => vec![ix],
+        ToggleGroupMode::Multiple => {
+            let mut next: Vec<usize> = selected.iter().copied().filter(|&i| i != ix).collect();
+            if !pressed {
+                next.push(ix);
+                next.sort_unstable();
+            }
+            next
+        }
     }
 }
 

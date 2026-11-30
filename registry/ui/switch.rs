@@ -1,6 +1,9 @@
+use std::sync::Arc;
+
 use gpui::{
-    div, point, prelude::*, px, AnimationExt, App, BoxShadow, ElementId, FontWeight, Hsla,
-    Interpolate, SharedString, SpringAnimation, SpringConfig, Window,
+    div, point, prelude::*, px, AnimationExt, App, BoxShadow, ClickEvent, ElementId, FocusHandle,
+    FontWeight, Hsla, Interpolate, KeyboardButton, SharedString, SpringAnimation, SpringConfig,
+    Window,
 };
 
 use crate::theme::ActiveTheme;
@@ -20,6 +23,8 @@ pub enum SwitchSize {
     Default,
 }
 
+/// A controlled on/off switch: the parent view owns `on` and updates it in `on_toggle`.
+/// It is a tab stop; Space toggles it once focused, and a focus ring shows for keyboard use.
 #[derive(IntoElement)]
 pub struct Switch {
     id: ElementId,
@@ -29,6 +34,7 @@ pub struct Switch {
     disabled: bool,
     invalid: bool,
     size: SwitchSize,
+    focus_handle: Option<FocusHandle>,
     on_toggle: Option<ToggleHandler>,
 }
 
@@ -42,6 +48,7 @@ impl Switch {
             disabled: false,
             invalid: false,
             size: SwitchSize::default(),
+            focus_handle: None,
             on_toggle: None,
         }
     }
@@ -75,6 +82,14 @@ impl Switch {
         self
     }
 
+    /// Focus the switch through this handle, such as `form.focus_handle(..)` or one from
+    /// `cx.focus_handle()`, to move focus to it from code. Without one it keeps its own.
+    pub fn focus_handle(mut self, handle: FocusHandle) -> Self {
+        self.focus_handle = Some(handle);
+        self
+    }
+
+    /// Receives the *next* on value.
     pub fn on_toggle(mut self, handler: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {
         self.on_toggle = Some(Box::new(handler));
         self
@@ -82,11 +97,14 @@ impl Switch {
 }
 
 impl RenderOnce for Switch {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.theme();
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let on = self.on;
         let disabled = self.disabled;
         let invalid = self.invalid;
+        let focus = control_focus(&self.id, self.focus_handle, disabled, window, cx);
+        // Like CSS `:focus-visible`: the ring shows for keyboard use, not after a click.
+        let focus_visible = focus.is_focused(window) && window.last_input_was_keyboard();
+        let theme = cx.theme();
         let (width, height, thumb) = match self.size {
             SwitchSize::Sm => (px(24.0), px(14.0), px(10.0)),
             SwitchSize::Default => (px(32.0), px(18.0), px(14.0)),
@@ -115,6 +133,15 @@ impl RenderOnce for Switch {
                     inset: false,
                 }])
             })
+            .when(focus_visible && !invalid, |this| {
+                this.shadow(vec![BoxShadow {
+                    color: theme.ring.opacity(0.5),
+                    offset: point(px(0.), px(0.)),
+                    blur_radius: px(0.),
+                    spread_radius: px(3.),
+                    inset: false,
+                }])
+            })
             // The thumb slides and the track fades together, like shadcn's switch.
             .with_spring("switch-on", SpringAnimation::new(SLIDE).to(on), move |this, phase| {
                 let t = phase.interpolate_clamped(0.0, 1.0);
@@ -135,6 +162,7 @@ impl RenderOnce for Switch {
 
         div()
             .id(self.id)
+            .when(!disabled, |this| this.track_focus(&focus))
             .flex()
             .items_center()
             .gap_2()
@@ -157,7 +185,37 @@ impl RenderOnce for Switch {
                 None => this.child(track).children(label),
             })
             .when_some(self.on_toggle.filter(|_| !disabled), |this, handler| {
-                this.on_click(move |_, window, cx| handler(&!on, window, cx))
+                this.on_click(move |event, window, cx| {
+                    // GPUI clicks a focused element on Space and Enter; a switch, like a
+                    // checkbox, only toggles on Space.
+                    if !is_enter(event) {
+                        handler(&!on, window, cx)
+                    }
+                })
             })
     }
+}
+
+/// The handle the caller gave, or one kept across frames under the control's id: a RenderOnce
+/// control is rebuilt every frame, but focus has to stay on the same handle. Disabled controls
+/// drop out of the Tab order.
+fn control_focus(
+    id: &ElementId,
+    handle: Option<FocusHandle>,
+    disabled: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> FocusHandle {
+    let handle = handle.unwrap_or_else(|| {
+        let key = ElementId::NamedChild(Arc::new(id.clone()), "focus".into());
+        window
+            .use_keyed_state(key, cx, |_, cx| cx.focus_handle())
+            .read(cx)
+            .clone()
+    });
+    handle.tab_stop(!disabled)
+}
+
+fn is_enter(event: &ClickEvent) -> bool {
+    matches!(event, ClickEvent::Keyboard(key) if key.button == KeyboardButton::Enter)
 }

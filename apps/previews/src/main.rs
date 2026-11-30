@@ -5,8 +5,8 @@ include!(concat!(env!("OUT_DIR"), "/registry.rs"));
 use std::{borrow::Cow, cell::Cell, rc::Rc};
 
 use gpui::{
-    AnyElement, AnyView, App, Bounds, Context, Pixels, Render, Window, WindowBackgroundAppearance, WindowBounds,
-    WindowOptions, canvas, div, prelude::*, px, size,
+    AnyElement, AnyView, App, Bounds, Context, FocusHandle, KeyDownEvent, Pixels, Render, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowOptions, canvas, div, prelude::*, px, size,
 };
 
 use theme::{ActiveTheme, OverlayCount, Theme};
@@ -34,6 +34,9 @@ struct Preview {
     stage: Option<Bounds<Pixels>>,
     /// Whether the page was last told an overlay is up.
     overlay_reported: Rc<Cell<bool>>,
+    /// Focused before anything else, so key events reach the root's Tab handler even before
+    /// the user has focused a control. It isn't a tab stop itself.
+    focus: FocusHandle,
 }
 
 impl Preview {
@@ -44,6 +47,7 @@ impl Preview {
             name,
             stage: None,
             overlay_reported: Rc::new(Cell::new(false)),
+            focus: cx.focus_handle(),
         }
     }
 }
@@ -71,6 +75,21 @@ impl Render for Preview {
         let reported = self.overlay_reported.clone();
 
         div()
+            .track_focus(&self.focus)
+            // GPUI leaves Tab to the app, like a keymap entry. Stopping propagation also keeps
+            // the browser from moving its own focus out of the canvas.
+            .on_key_down(|event: &KeyDownEvent, window, cx| {
+                let keystroke = &event.keystroke;
+                if keystroke.key != "tab" || keystroke.modifiers.control || keystroke.modifiers.alt {
+                    return;
+                }
+                if keystroke.modifiers.shift {
+                    window.focus_prev(cx);
+                } else {
+                    window.focus_next(cx);
+                }
+                cx.stop_propagation();
+            })
             .size_full()
             .relative()
             .text_color(theme.foreground)
@@ -159,7 +178,10 @@ fn run(app: gpui::Application) {
                 // Transparent so the docs page shows around the demo while an overlay covers it.
                 window.set_background_appearance(WindowBackgroundAppearance::Transparent);
                 let demo = demo(&name, cx);
-                cx.new(|cx| Preview::new(demo, name, cx))
+                let preview = cx.new(|cx| Preview::new(demo, name, cx));
+                let focus = preview.read(cx).focus.clone();
+                window.focus(&focus, cx);
+                preview
             },
         )
         .unwrap();

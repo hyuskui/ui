@@ -1,9 +1,9 @@
 use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use gpui::{
-    div, prelude::*, px, AnimationExt, AnyElement, App, ClickEvent, ElementId, Entity,
-    FontWeight, Hsla, Interpolate, SharedString, SpringAnimation, SpringAnimationElement,
-    SpringConfig, Window,
+    div, point, prelude::*, px, AnimationExt, AnyElement, App, BoxShadow, ClickEvent, ElementId,
+    Entity, FocusHandle, FontWeight, Hsla, Interpolate, SharedString, SpringAnimation,
+    SpringAnimationElement, SpringConfig, Window,
 };
 
 use crate::theme::ActiveTheme;
@@ -43,6 +43,7 @@ pub struct Button {
     rounded_full: bool,
     leading: Option<AnyElement>,
     trailing: Option<AnyElement>,
+    focus_handle: Option<FocusHandle>,
     on_click: Option<ClickHandler>,
 }
 
@@ -58,6 +59,7 @@ impl Button {
             rounded_full: false,
             leading: None,
             trailing: None,
+            focus_handle: None,
             on_click: None,
         }
     }
@@ -100,6 +102,14 @@ impl Button {
     /// Fully rounded ends, for a pill-shaped button.
     pub fn rounded_full(mut self) -> Self {
         self.rounded_full = true;
+        self
+    }
+
+    /// Focus the button through this handle, from `cx.focus_handle()`, to move focus to it from
+    /// code. Without one it keeps its own. A button with an `on_click` is a tab stop, and Enter
+    /// or Space clicks it once focused.
+    pub fn focus_handle(mut self, handle: FocusHandle) -> Self {
+        self.focus_handle = Some(handle);
         self
     }
 
@@ -166,14 +176,36 @@ impl RenderOnce for Button {
         let key = ElementId::NamedChild(Arc::new(self.id.clone()), "ease".into());
         let ease = ease_state(key.clone(), window, cx);
         let hovered = ease.read(cx).hovered && !disabled;
+        // Only a button that does something belongs in the Tab order; one used as a trigger
+        // for another component leaves the keyboard to that component.
+        let focusable = !disabled && self.on_click.is_some();
+        let focus = self.focus_handle.unwrap_or_else(|| ease.read(cx).focus.clone()).tab_stop(focusable);
+        // Like CSS `:focus-visible`: the ring shows for keyboard use, not after a click.
+        let focus_visible = focusable && focus.is_focused(window) && window.last_input_was_keyboard();
+        let bg = if hovered { hover_bg } else { bg };
         let target = Paint {
-            bg: if hovered { hover_bg } else { bg },
+            // GPUI paints a shadow's whole shape, so a ringed button needs an opaque fill.
+            bg: if focus_visible && bg.a == 0.0 { theme.background } else { bg },
             fg: if hovered { hover_fg } else { fg },
-            border: border.unwrap_or(clear),
+            border: match border {
+                Some(_) if focus_visible => theme.ring,
+                Some(border) => border,
+                None => clear,
+            },
         };
 
         let button = div()
             .id(self.id)
+            .when(focusable, |this| this.track_focus(&focus))
+            .when(focus_visible, |this| {
+                this.shadow(vec![BoxShadow {
+                    color: theme.ring.opacity(0.5),
+                    offset: point(px(0.), px(0.)),
+                    blur_radius: px(0.),
+                    spread_radius: px(3.),
+                    inset: false,
+                }])
+            })
             .relative()
             .flex()
             .items_center()
@@ -246,10 +278,11 @@ fn mix(from: Hsla, to: Hsla, t: f32) -> Hsla {
     Hsla::interpolate(from, to, t)
 }
 
-/// One control's hover flag and color transition, kept across frames.
-#[derive(Default)]
+/// One control's hover flag, color transition and focus handle, kept across frames: a
+/// RenderOnce control is rebuilt every frame, but focus has to stay on the same handle.
 struct Ease {
     hovered: bool,
+    focus: FocusHandle,
     /// The colors eased from and to; `None` before the first render.
     from_to: Option<(Paint, Paint)>,
     /// Every new target moves the spring on by one, so an interrupted transition keeps its
@@ -261,7 +294,14 @@ struct Ease {
 }
 
 fn ease_state(key: ElementId, window: &mut Window, cx: &mut App) -> Entity<Ease> {
-    window.use_keyed_state(key, cx, |_, _| Ease::default())
+    window.use_keyed_state(key, cx, |_, cx| Ease {
+        hovered: false,
+        focus: cx.focus_handle(),
+        from_to: None,
+        start: 0.0,
+        run: 0.0,
+        shown: Rc::default(),
+    })
 }
 
 /// An `on_hover` listener that records hover in `ease`, re-rendering only on a change.

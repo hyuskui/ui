@@ -1,8 +1,9 @@
 use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use gpui::{
-    div, prelude::*, px, AnimationExt, AnyElement, App, ElementId, Entity, FontWeight, Hsla,
-    Interpolate, Pixels, SpringAnimation, SpringAnimationElement, SpringConfig, Window,
+    div, point, prelude::*, px, AnimationExt, AnyElement, App, BoxShadow, ElementId, Entity,
+    FocusHandle, FontWeight, Hsla, Interpolate, Pixels, SpringAnimation, SpringAnimationElement,
+    SpringConfig, Window,
 };
 
 use crate::theme::ActiveTheme;
@@ -45,6 +46,7 @@ type ToggleHandler = Box<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
 
 /// A two-state button. The parent view owns `pressed` and updates it in `on_toggle`.
 /// Content is whatever children you give it: a glyph, an icon, a label, or several.
+/// It is a tab stop; Space or Enter toggles it once focused.
 #[derive(IntoElement)]
 pub struct Toggle {
     id: ElementId,
@@ -53,6 +55,7 @@ pub struct Toggle {
     size: ToggleSize,
     disabled: bool,
     children: Vec<AnyElement>,
+    focus_handle: Option<FocusHandle>,
     on_toggle: Option<ToggleHandler>,
 }
 
@@ -65,6 +68,7 @@ impl Toggle {
             size: ToggleSize::default(),
             disabled: false,
             children: Vec::new(),
+            focus_handle: None,
             on_toggle: None,
         }
     }
@@ -81,6 +85,13 @@ impl Toggle {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Focus the toggle through this handle, such as `form.focus_handle(..)` or one from
+    /// `cx.focus_handle()`, to move focus to it from code. Without one it keeps its own.
+    pub fn focus_handle(mut self, handle: FocusHandle) -> Self {
+        self.focus_handle = Some(handle);
         self
     }
 
@@ -112,6 +123,9 @@ impl RenderOnce for Toggle {
         let key = ElementId::NamedChild(Arc::new(self.id.clone()), "ease".into());
         let ease = ease_state(key.clone(), window, cx);
         let hovered = ease.read(cx).hovered && !disabled;
+        let focus = self.focus_handle.unwrap_or_else(|| ease.read(cx).focus.clone()).tab_stop(!disabled);
+        // Like CSS `:focus-visible`: the ring shows for keyboard use, not after a click.
+        let focus_visible = focus.is_focused(window) && window.last_input_was_keyboard();
         // Hover wins over pressed, as before; the colors ease between all three states.
         let (bg, fg) = if hovered {
             (hover_bg, hover_fg)
@@ -125,13 +139,21 @@ impl RenderOnce for Toggle {
             (gpui::transparent_black(), theme.foreground)
         };
         let target = Paint {
-            bg,
+            // GPUI paints a shadow's whole shape, so a ringed toggle needs an opaque fill.
+            bg: if focus_visible && bg.a == 0.0 { theme.background } else { bg },
             fg,
-            border: if outline { theme.input } else { gpui::transparent_black() },
+            border: if focus_visible {
+                theme.ring
+            } else if outline {
+                theme.input
+            } else {
+                gpui::transparent_black()
+            },
         };
 
         let toggle = div()
             .id(self.id)
+            .when(!disabled, |this| this.track_focus(&focus))
             .flex()
             .flex_none()
             .items_center()
@@ -143,7 +165,16 @@ impl RenderOnce for Toggle {
             .rounded(theme.radius)
             .text_sm()
             .font_weight(FontWeight::MEDIUM)
-            .when(outline, |this| this.border_1().shadow_xs())
+            .when(outline, |this| this.border_1())
+            .map(|this| {
+                if focus_visible {
+                    this.shadow(focus_ring(theme.ring.opacity(0.5)))
+                } else if outline {
+                    this.shadow_xs()
+                } else {
+                    this
+                }
+            })
             // Tracks hover even while disabled, so the flag is right once it is enabled.
             .on_hover(track_hover(&ease))
             .when(disabled, |this| this.opacity(0.5).cursor_not_allowed())
@@ -188,10 +219,22 @@ fn mix(from: Hsla, to: Hsla, t: f32) -> Hsla {
     Hsla::interpolate(from, to, t)
 }
 
-/// One control's hover flag and color transition, kept across frames.
-#[derive(Default)]
+/// shadcn's `focus-visible:ring-[3px]`.
+fn focus_ring(color: Hsla) -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        color,
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(3.),
+        inset: false,
+    }]
+}
+
+/// One control's hover flag, color transition and focus handle, kept across frames: a
+/// RenderOnce control is rebuilt every frame, but focus has to stay on the same handle.
 struct Ease {
     hovered: bool,
+    focus: FocusHandle,
     /// The colors eased from and to; `None` before the first render.
     from_to: Option<(Paint, Paint)>,
     /// Every new target moves the spring on by one, so an interrupted transition keeps its
@@ -203,7 +246,14 @@ struct Ease {
 }
 
 fn ease_state(key: ElementId, window: &mut Window, cx: &mut App) -> Entity<Ease> {
-    window.use_keyed_state(key, cx, |_, _| Ease::default())
+    window.use_keyed_state(key, cx, |_, cx| Ease {
+        hovered: false,
+        focus: cx.focus_handle(),
+        from_to: None,
+        start: 0.0,
+        run: 0.0,
+        shown: Rc::default(),
+    })
 }
 
 /// An `on_hover` listener that records hover in `ease`, re-rendering only on a change.

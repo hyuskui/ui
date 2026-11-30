@@ -1,8 +1,8 @@
 use std::{rc::Rc, sync::Arc};
 
 use gpui::{
-    div, point, prelude::*, px, AnimationExt, App, BoxShadow, ElementId, FontWeight, Hsla,
-    Interpolate, SharedString, SpringAnimation, SpringConfig, Window,
+    div, point, prelude::*, px, AnimationExt, App, BoxShadow, ElementId, FocusHandle, FontWeight,
+    Hsla, Interpolate, KeyDownEvent, SharedString, SpringAnimation, SpringConfig, Window,
 };
 
 use crate::theme::ActiveTheme;
@@ -20,6 +20,10 @@ struct RadioOption {
 
 /// A set of mutually exclusive options. The parent view owns `selected` (an option index,
 /// or `None` before the first pick) and updates it in `on_change`.
+///
+/// Like a native radio group, the group is one tab stop: focus shows on the checked option
+/// (or the first), the arrow keys move to the next option and select it, and Space selects
+/// the focused option when none is checked yet.
 #[derive(IntoElement)]
 pub struct RadioGroup {
     id: ElementId,
@@ -29,6 +33,7 @@ pub struct RadioGroup {
     disabled: bool,
     invalid: bool,
     cards: bool,
+    focus_handle: Option<FocusHandle>,
     on_change: Option<ChangeHandler>,
 }
 
@@ -42,6 +47,7 @@ impl RadioGroup {
             disabled: false,
             invalid: false,
             cards: false,
+            focus_handle: None,
             on_change: None,
         }
     }
@@ -102,6 +108,13 @@ impl RadioGroup {
         self
     }
 
+    /// Focus the group through this handle, such as `form.focus_handle(..)` or one from
+    /// `cx.focus_handle()`, to move focus to it from code. Without one it keeps its own.
+    pub fn focus_handle(mut self, handle: FocusHandle) -> Self {
+        self.focus_handle = Some(handle);
+        self
+    }
+
     pub fn on_change(mut self, handler: impl Fn(&usize, &mut Window, &mut App) + 'static) -> Self {
         self.on_change = Some(Rc::new(handler));
         self
@@ -116,9 +129,34 @@ impl RenderOnce for RadioGroup {
         let cards = self.cards;
         let group_id = Arc::new(self.id.clone());
 
+        // Options the keyboard can land on, in order.
+        let enabled: Vec<usize> = self
+            .options
+            .iter()
+            .enumerate()
+            .filter(|(_, option)| !group_disabled && !option.disabled)
+            .map(|(ix, _)| ix)
+            .collect();
+        // A RenderOnce group is rebuilt every frame, but focus has to stay on the same handle,
+        // so the group keeps its own under its id unless the caller passes one.
+        let focus = self
+            .focus_handle
+            .unwrap_or_else(|| {
+                let key = ElementId::NamedChild(group_id.clone(), "focus".into());
+                window.use_keyed_state(key, cx, |_, cx| cx.focus_handle()).read(cx).clone()
+            })
+            .tab_stop(!enabled.is_empty());
+        // Like CSS `:focus-visible`: the ring shows for keyboard use, not after a click.
+        let focus_visible = focus.is_focused(window) && window.last_input_was_keyboard();
+        let focused_option = self
+            .selected
+            .filter(|ix| enabled.contains(ix))
+            .or_else(|| enabled.first().copied());
+
         let mut options = Vec::with_capacity(self.options.len());
         for (ix, option) in self.options.into_iter().enumerate() {
             let checked = self.selected == Some(ix);
+            let ringed = focus_visible && focused_option == Some(ix);
             let disabled = group_disabled || option.disabled;
             let handler = self.on_change.clone().filter(|_| !disabled && !checked);
             let has_description = option.description.is_some();
@@ -129,6 +167,8 @@ impl RenderOnce for RadioGroup {
             let hovered = *hover.read(cx) && !disabled && !invalid;
             let (idle_border, hover_border) = if invalid {
                 (theme.destructive, theme.destructive)
+            } else if ringed {
+                (theme.ring, theme.ring)
             } else {
                 (theme.input, theme.muted_foreground)
             };
@@ -144,16 +184,20 @@ impl RenderOnce for RadioGroup {
                 .border_1()
                 .bg(theme.background)
                 .map(|this| {
-                    if invalid {
-                        this.shadow(vec![BoxShadow {
-                            color: theme.destructive.opacity(0.2),
+                    let ring = if invalid {
+                        Some(theme.destructive.opacity(0.2))
+                    } else {
+                        ringed.then(|| theme.ring.opacity(0.5))
+                    };
+                    match ring {
+                        Some(color) => this.shadow(vec![BoxShadow {
+                            color,
                             offset: point(px(0.), px(0.)),
                             blur_radius: px(0.),
                             spread_radius: px(3.),
                             inset: false,
-                        }])
-                    } else {
-                        this.shadow_xs()
+                        }]),
+                        None => this.shadow_xs(),
                     }
                 })
                 // Lines the circle up with the label's 20px line when it starts at the top.
@@ -244,8 +288,27 @@ impl RenderOnce for RadioGroup {
             ));
         }
 
+        let selected = self.selected;
+        let keys = self.on_change.clone().filter(|_| !enabled.is_empty()).map(|handler| {
+            move |event: &KeyDownEvent, window: &mut Window, cx: &mut App| {
+                let position = focused_option.and_then(|ix| enabled.iter().position(|&e| e == ix));
+                let next = match (event.keystroke.key.as_str(), position) {
+                    ("down" | "right", Some(pos)) => enabled[(pos + 1) % enabled.len()],
+                    ("up" | "left", Some(pos)) => enabled[pos.checked_sub(1).unwrap_or(enabled.len() - 1)],
+                    ("space", Some(pos)) => enabled[pos],
+                    _ => return,
+                };
+                cx.stop_propagation();
+                if selected != Some(next) {
+                    handler(&next, window, cx);
+                }
+            }
+        });
+
         div()
             .id(self.id)
+            .when(focused_option.is_some(), |this| this.track_focus(&focus))
+            .when_some(keys, |this, keys| this.on_key_down(keys))
             .flex()
             .when(self.horizontal, |this| this.flex_row().gap_6())
             .when(!self.horizontal, |this| this.flex_col().gap_3())
