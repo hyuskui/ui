@@ -25,9 +25,12 @@
       const hasGpu = "gpu" in navigator || !!document.createElement("canvas").getContext("webgl2");
       if (!hasGpu) { document.getElementById("boot").textContent = "This browser supports neither WebGPU nor WebGL2."; parent.postMessage({ hyuskuiPreview: "unsupported" }, "*"); }
       window.addEventListener("error", () => parent.postMessage({ hyuskuiPreview: "error" }, "*"));
-      // Pages made of many previews (the charts gallery) pass wheel=page, so the wheel scrolls
-      // the page instead of stopping at the canvas. The frame is same-origin, so it can.
-      if (new URLSearchParams(location.search).get("wheel") === "page") {
+      // The wheel scrolls the docs page, as it would over any other part of the page. Only
+      // demos that scroll inside themselves keep it (a list, a transcript, a scroll area);
+      // wheel=page forces page scrolling, for pages made of many previews. Same-origin frame.
+      const query = new URLSearchParams(location.search);
+      const scrollsInside = /^(scroll_area|message_scroller|command|combobox|select|sidebar|attachment|code_block)(\/|$)|scroll/;
+      if (query.get("wheel") === "page" || !scrollsInside.test(query.get("c") || "")) {
         addEventListener("wheel", (event) => {
           const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? innerHeight : 1;
           try { parent.scrollBy(event.deltaX * unit, event.deltaY * unit); } catch {}
