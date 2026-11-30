@@ -4,7 +4,7 @@
 //! keeps its input (and focus) when another is removed. `each` validates every item, and
 //! errors land on paths like `emails.1.address`.
 //! @order 8
-//! @height 500
+//! @height 760
 
 use gpui::{div, prelude::*, px, App, Window};
 

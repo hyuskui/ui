@@ -8,9 +8,10 @@
 //! #[derive(Clone, Default, Debug, PartialEq)]
 //! struct Profile { username: String }
 //!
+//! // `Schema::<Profile>` names the values type up front: `field!` needs it to read the field.
 //! let form = cx.new(|_| {
 //!     Form::new(Profile::default())
-//!         .schema(Schema::new().field(field!(username), string().min(3, "Too short.")))
+//!         .schema(Schema::<Profile>::new().field(field!(username), string().min(3, "Too short.")))
 //!         .on_success(|values, _, cx| toast(Toast::new("Saved").description(format!("{values:#?}")), cx))
 //! });
 //! let username = form.input(field!(username), window, cx, |input| input.placeholder("shadcn"));

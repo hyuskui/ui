@@ -146,6 +146,7 @@ pub struct FieldSet {
     legend: Option<SharedString>,
     description: Option<SharedString>,
     disabled: bool,
+    label_legend: bool,
     children: Vec<AnyElement>,
 }
 
@@ -156,6 +157,7 @@ impl FieldSet {
             legend: None,
             description: None,
             disabled: false,
+            label_legend: false,
             children: Vec::new(),
         }
     }
@@ -175,6 +177,13 @@ impl FieldSet {
     /// Dims the legend and description to match disabled controls.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Draws the legend at label size, like shadcn/ui's `FieldLegend variant="label"`, for a
+    /// group that sits among other fields rather than heading a section.
+    pub fn label_legend(mut self, label_legend: bool) -> Self {
+        self.label_legend = label_legend;
         self
     }
 
@@ -211,7 +220,8 @@ impl RenderOnce for FieldSet {
                         .when_some(self.legend, |this, legend| {
                             this.child(
                                 div()
-                                    .text_base()
+                                    .when(self.label_legend, |this| this.text_sm())
+                                    .when(!self.label_legend, |this| this.text_base())
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(theme.foreground)
                                     .child(legend),

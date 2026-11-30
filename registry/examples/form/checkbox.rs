@@ -3,7 +3,7 @@
 //! A group of checkboxes edits one `Vec` field: `on_change_with` adds or removes the box's
 //! id, and `array().min(...)` requires at least one.
 //! @order 4
-//! @height 500
+//! @height 560
 
 use gpui::{div, prelude::*, px, App, Window};
 
@@ -81,6 +81,7 @@ pub fn form_checkbox(window: &mut Window, cx: &mut App) -> impl IntoElement {
                         .child(
                             FieldSet::new()
                                 .legend("Responses")
+                                .label_legend(true)
                                 .description(
                                     "Get notified for requests that take time, like research or image generation.",
                                 )
@@ -95,6 +96,7 @@ pub fn form_checkbox(window: &mut Window, cx: &mut App) -> impl IntoElement {
                         .child(
                             FieldSet::new()
                                 .legend("Tasks")
+                                .label_legend(true)
                                 .description("Get notified when tasks you've created have updates.")
                                 .child(tasks)
                                 .when_some(f.error("tasks"), |set, error| set.child(Field::new().error(error))),

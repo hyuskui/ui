@@ -2,7 +2,7 @@
 //!
 //! A multi-line `TextInput` binds the same way; Enter adds a newline instead of submitting.
 //! @order 2
-//! @height 460
+//! @height 500
 
 use gpui::{div, prelude::*, px, App, Window};
 

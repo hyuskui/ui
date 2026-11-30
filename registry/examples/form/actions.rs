@@ -4,7 +4,7 @@
 //! form is pending: the button shows a spinner and further submits are ignored. It can return
 //! errors for a field or for the whole form. Try the name `acme`, or the EU West region.
 //! @order 9
-//! @height 520
+//! @height 600
 
 use std::time::Duration;
 

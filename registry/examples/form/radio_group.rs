@@ -2,7 +2,7 @@
 //!
 //! The field stores the plan id; `on_change_with` maps the picked option's index to it.
 //! @order 5
-//! @height 560
+//! @height 600
 
 use gpui::{div, prelude::*, px, App, Window};
 

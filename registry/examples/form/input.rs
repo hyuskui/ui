@@ -3,7 +3,7 @@
 //! Bind a `TextInput` to a `String` field with `form.input(...)`. The form owns the input,
 //! keeps its text in sync on reset, and marks it invalid when the field has an error.
 //! @order 1
-//! @height 400
+//! @height 420
 
 use gpui::{div, prelude::*, px, App, Window};
 

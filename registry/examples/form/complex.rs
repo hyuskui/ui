@@ -2,7 +2,7 @@
 //!
 //! Radio cards, a select, a checkbox list and a switch in one form, validated by one schema.
 //! @order 7
-//! @height 980
+//! @height 1080
 
 use gpui::{div, prelude::*, px, App, SharedString, Window};
 

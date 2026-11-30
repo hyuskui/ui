@@ -79,7 +79,9 @@ export default function FormPage() {
       <H3>Create a schema</H3>
       <P>
         Describe the values with a struct, then the rules for each field. <Code>field!(title)</Code> names a field
-        of the struct; errors are keyed by that name.
+        of the struct; errors are keyed by that name. Write <Code>Schema::&lt;BugReport&gt;::new()</Code> with the
+        type spelled out: <Code>field!</Code> reads the field through a closure, and Rust needs to know the struct
+        before it can check that the field exists.
       </P>
       <CodeBlock code={excerpt(demo, "#[derive", "pub fn form_demo")} />
 
