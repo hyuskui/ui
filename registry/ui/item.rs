@@ -15,6 +15,8 @@ pub enum ItemSize {
     #[default]
     Md,
     Sm,
+    /// The most compact row, for dense lists and menus.
+    Xs,
 }
 
 /// A list row: optional media on the left, a title and description, and actions on the right.
@@ -24,6 +26,7 @@ pub struct Item {
     description: Option<SharedString>,
     media: Option<AnyElement>,
     actions: Option<AnyElement>,
+    header: Option<AnyElement>,
     variant: ItemVariant,
     size: ItemSize,
 }
@@ -35,6 +38,7 @@ impl Item {
             description: None,
             media: None,
             actions: None,
+            header: None,
             variant: ItemVariant::default(),
             size: ItemSize::default(),
         }
@@ -57,6 +61,12 @@ impl Item {
         self
     }
 
+    /// Content spanning the full width above the row, such as a cover image.
+    pub fn header(mut self, header: impl IntoElement) -> Self {
+        self.header = Some(header.into_any_element());
+        self
+    }
+
     pub fn variant(mut self, variant: ItemVariant) -> Self {
         self.variant = variant;
         self
@@ -74,6 +84,7 @@ impl RenderOnce for Item {
         let (pad_x, pad_y, gap) = match self.size {
             ItemSize::Md => (px(16.0), px(16.0), px(16.0)),
             ItemSize::Sm => (px(16.0), px(12.0), px(10.0)),
+            ItemSize::Xs => (px(10.0), px(8.0), px(8.0)),
         };
 
         div()
@@ -88,6 +99,10 @@ impl RenderOnce for Item {
             .border_1()
             .border_color(gpui::transparent_black())
             .text_sm()
+            // A header wraps the row so it takes a line of its own above the rest.
+            .when_some(self.header, |this, header| {
+                this.flex_wrap().child(div().w_full().child(header))
+            })
             .map(|this| match self.variant {
                 ItemVariant::Default => this,
                 ItemVariant::Outline => this.border_color(theme.border),

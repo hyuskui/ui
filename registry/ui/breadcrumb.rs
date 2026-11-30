@@ -1,18 +1,21 @@
 use std::rc::Rc;
 
 use gpui::{
-    canvas, div, point, prelude::*, px, App, ElementId, Hsla, PathBuilder, SharedString, Window,
+    canvas, div, point, prelude::*, px, AnyElement, App, ElementId, Hsla, PathBuilder, SharedString,
+    Window,
 };
 
 use crate::theme::ActiveTheme;
 
 type SelectHandler = Rc<dyn Fn(&usize, &mut Window, &mut App) + 'static>;
+type SeparatorFactory = Box<dyn Fn() -> AnyElement + 'static>;
 
 const ELLIPSIS_GROUP: &str = "breadcrumb-ellipsis";
 
 enum Crumb {
     Link(SharedString),
     Ellipsis,
+    Element(AnyElement),
 }
 
 /// A trail of links to the current page. The last item is the current page and is not
@@ -22,6 +25,7 @@ pub struct Breadcrumb {
     id: ElementId,
     crumbs: Vec<Crumb>,
     on_select: Option<SelectHandler>,
+    separator: Option<SeparatorFactory>,
 }
 
 impl Breadcrumb {
@@ -30,6 +34,7 @@ impl Breadcrumb {
             id: id.into(),
             crumbs: Vec::new(),
             on_select: None,
+            separator: None,
         }
     }
 
@@ -41,6 +46,19 @@ impl Breadcrumb {
     /// Stands in for collapsed levels of a deep trail. It takes an index like a link does.
     pub fn ellipsis(mut self) -> Self {
         self.crumbs.push(Crumb::Ellipsis);
+        self
+    }
+
+    /// Any element as a crumb, such as a dropdown menu trigger. It takes an index like a link
+    /// does, but handles its own clicks: `on_select` is not called for it.
+    pub fn element(mut self, element: impl IntoElement) -> Self {
+        self.crumbs.push(Crumb::Element(element.into_any_element()));
+        self
+    }
+
+    /// Replaces the chevron between crumbs. The closure is called once per separator.
+    pub fn separator<E: IntoElement>(mut self, separator: impl Fn() -> E + 'static) -> Self {
+        self.separator = Some(Box::new(move || separator().into_any_element()));
         self
     }
 
@@ -67,27 +85,37 @@ impl RenderOnce for Breadcrumb {
 
         for (ix, crumb) in self.crumbs.into_iter().enumerate() {
             if ix > 0 {
-                row = row.child(chevron_right(muted));
+                row = match &self.separator {
+                    Some(separator) => row.child(separator()),
+                    None => row.child(chevron_right(muted)),
+                };
             }
             let current = ix == last;
             let handler = self.on_select.clone().filter(|_| !current);
-            let item = div()
-                .id(ix)
-                .flex()
-                .items_center()
-                .when(!current, |this| {
-                    this.cursor_pointer().hover(move |style| style.text_color(fg))
-                })
-                .when_some(handler, |this, handler| {
-                    this.on_click(move |_, window, cx| handler(&ix, window, cx))
-                });
+            let item = move || {
+                div()
+                    .id(ix)
+                    .flex()
+                    .items_center()
+                    .when(!current, |this| {
+                        this.cursor_pointer().hover(move |style| style.text_color(fg))
+                    })
+                    .when_some(handler, |this, handler| {
+                        this.on_click(move |_, window, cx| handler(&ix, window, cx))
+                    })
+            };
             row = row.child(match crumb {
-                Crumb::Link(label) => item.when(current, |this| this.text_color(fg)).child(label),
-                Crumb::Ellipsis => item
+                Crumb::Link(label) => item()
+                    .when(current, |this| this.text_color(fg))
+                    .child(label)
+                    .into_any_element(),
+                Crumb::Ellipsis => item()
                     .group(ELLIPSIS_GROUP)
                     .size(px(20.0))
                     .justify_center()
-                    .child(dots(muted, fg)),
+                    .child(dots(muted, fg))
+                    .into_any_element(),
+                Crumb::Element(element) => element,
             });
         }
         row
