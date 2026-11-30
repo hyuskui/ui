@@ -1,0 +1,17 @@
+{
+  "name": "hyuskui",
+  "homepage": "https://github.com/hyuskui",
+  "items": [
+    { "name": "theme", "type": "registry:lib", "title": "Theme", "description": "Design tokens and the ActiveTheme trait every component reads from.", "dependencies": [], "files": ["theme.rs"] },
+    { "name": "button", "type": "registry:ui", "title": "Button", "description": "A clickable control with five variants and three sizes.", "dependencies": ["theme"], "files": ["ui/button.rs"], "example": "examples/button_demo.rs" },
+    { "name": "badge", "type": "registry:ui", "title": "Badge", "description": "A small status label.", "dependencies": ["theme"], "files": ["ui/badge.rs"], "example": "examples/badge_demo.rs" },
+    { "name": "card", "type": "registry:ui", "title": "Card", "description": "A bordered surface with an optional header and footer.", "dependencies": ["theme"], "files": ["ui/card.rs"], "example": "examples/card_demo.rs" },
+    { "name": "alert", "type": "registry:ui", "title": "Alert", "description": "A callout that draws attention to a message.", "dependencies": ["theme"], "files": ["ui/alert.rs"], "example": "examples/alert_demo.rs" },
+    { "name": "checkbox", "type": "registry:ui", "title": "Checkbox", "description": "A controlled checkbox with an optional label.", "dependencies": ["theme"], "files": ["ui/checkbox.rs"], "example": "examples/checkbox_demo.rs" },
+    { "name": "switch", "type": "registry:ui", "title": "Switch", "description": "An on/off toggle.", "dependencies": ["theme"], "files": ["ui/switch.rs"], "example": "examples/switch_demo.rs" },
+    { "name": "tabs", "type": "registry:ui", "title": "Tabs", "description": "A segmented list for switching between panels.", "dependencies": ["theme"], "files": ["ui/tabs.rs"], "example": "examples/tabs_demo.rs" },
+    { "name": "avatar", "type": "registry:ui", "title": "Avatar", "description": "A round image that falls back to initials.", "dependencies": ["theme"], "files": ["ui/avatar.rs"], "example": "examples/avatar_demo.rs" },
+    { "name": "separator", "type": "registry:ui", "title": "Separator", "description": "A thin horizontal or vertical rule.", "dependencies": ["theme"], "files": ["ui/separator.rs"], "example": "examples/separator_demo.rs" },
+    { "name": "kbd", "type": "registry:ui", "title": "Kbd", "description": "A keyboard shortcut hint.", "dependencies": ["theme"], "files": ["ui/kbd.rs"], "example": "examples/kbd_demo.rs" }
+  ]
+}
