@@ -37,6 +37,7 @@ impl ScrollAxis {
 pub struct ScrollArea {
     id: ElementId,
     axis: ScrollAxis,
+    handle: Option<ScrollHandle>,
     style: StyleRefinement,
     children: Vec<AnyElement>,
 }
@@ -70,6 +71,7 @@ impl ScrollArea {
         Self {
             id: id.into(),
             axis: ScrollAxis::default(),
+            handle: None,
             style: StyleRefinement::default(),
             children: Vec::new(),
         }
@@ -77,6 +79,13 @@ impl ScrollArea {
 
     pub fn axis(mut self, axis: ScrollAxis) -> Self {
         self.axis = axis;
+        self
+    }
+
+    /// Scrolls with your own handle, so you can read the offset or call `scroll_to_bottom()`.
+    /// Pass the same handle every frame: the area adopts it the first time it renders.
+    pub fn track_scroll(mut self, handle: &ScrollHandle) -> Self {
+        self.handle = Some(handle.clone());
         self
     }
 }
@@ -95,8 +104,9 @@ impl ParentElement for ScrollArea {
 
 impl RenderOnce for ScrollArea {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let own_handle = self.handle;
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| ScrollAreaState {
-            handle: ScrollHandle::new(),
+            handle: own_handle.unwrap_or_else(ScrollHandle::new),
             viewport: Bounds::default(),
             max: Point::default(),
             grab: px(0.0),
