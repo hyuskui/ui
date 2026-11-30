@@ -1,4 +1,4 @@
-use gpui::{div, prelude::*, px, App, ElementId, SharedString, Window};
+use gpui::{div, point, prelude::*, px, App, BoxShadow, ElementId, FontWeight, SharedString, Window};
 
 use crate::theme::ActiveTheme;
 
@@ -10,7 +10,9 @@ pub struct Checkbox {
     id: ElementId,
     checked: bool,
     label: Option<SharedString>,
+    description: Option<SharedString>,
     disabled: bool,
+    invalid: bool,
     on_toggle: Option<ToggleHandler>,
 }
 
@@ -20,7 +22,9 @@ impl Checkbox {
             id: id.into(),
             checked,
             label: None,
+            description: None,
             disabled: false,
+            invalid: false,
             on_toggle: None,
         }
     }
@@ -30,8 +34,20 @@ impl Checkbox {
         self
     }
 
+    /// Muted helper text under the label. Clicking it toggles the checkbox too.
+    pub fn description(mut self, description: impl Into<SharedString>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Draws a destructive border, ring and label, like `aria-invalid` in shadcn/ui.
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.invalid = invalid;
         self
     }
 
@@ -47,33 +63,73 @@ impl RenderOnce for Checkbox {
         let theme = cx.theme();
         let checked = self.checked;
         let disabled = self.disabled;
+        let invalid = self.invalid;
+        let has_description = self.description.is_some();
+
+        let border = if invalid {
+            theme.destructive
+        } else if checked {
+            theme.primary
+        } else {
+            theme.input
+        };
 
         let box_el = div()
             .size(px(16.0))
             .flex()
+            .flex_none()
             .items_center()
             .justify_center()
             .rounded(px(4.0))
             .border_1()
-            .border_color(if checked { theme.primary } else { theme.input })
+            .border_color(border)
+            // Keeps the box 16px tall next to the label's 20px line when it starts at the top.
+            .when(has_description, |this| this.mt(px(2.0)))
+            .when(invalid, |this| {
+                this.shadow(vec![BoxShadow {
+                    color: theme.destructive.opacity(0.2),
+                    offset: point(px(0.), px(0.)),
+                    blur_radius: px(0.),
+                    spread_radius: px(3.),
+                    inset: false,
+                }])
+            })
             .when(checked, |this| {
-                this.bg(theme.primary)
+                this.bg(if invalid { theme.destructive } else { theme.primary })
                     .text_color(theme.primary_foreground)
                     .text_xs()
                     .child("✓")
             });
 
+        let label = self.label.map(|label| {
+            div()
+                .when(has_description, |this| this.font_weight(FontWeight::MEDIUM))
+                .when(invalid, |this| this.text_color(theme.destructive))
+                .child(label)
+        });
+
         div()
             .id(self.id)
             .flex()
-            .items_center()
-            .gap_2()
+            .when(has_description, |this| this.items_start().gap_3())
+            .when(!has_description, |this| this.items_center().gap_2())
             .text_sm()
             .text_color(theme.foreground)
             .when(disabled, |this| this.opacity(0.5).cursor_not_allowed())
             .when(!disabled, |this| this.cursor_pointer())
             .child(box_el)
-            .when_some(self.label, |this, label| this.child(label))
+            .map(|this| match self.description {
+                Some(description) => this.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .line_height(px(20.0))
+                        .children(label)
+                        .child(div().text_color(theme.muted_foreground).child(description)),
+                ),
+                None => this.children(label),
+            })
             .when_some(self.on_toggle.filter(|_| !disabled), |this, handler| {
                 this.on_click(move |_, window, cx| handler(&!checked, window, cx))
             })

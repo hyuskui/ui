@@ -1,15 +1,28 @@
-use gpui::{div, prelude::*, px, App, ElementId, SharedString, Window};
+use gpui::{div, point, prelude::*, px, App, BoxShadow, ElementId, FontWeight, SharedString, Window};
 
 use crate::theme::ActiveTheme;
 
 type ToggleHandler = Box<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
+
+/// The track and thumb dimensions, like shadcn/ui's `size` prop.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum SwitchSize {
+    /// A 24x14 track, for dense lists and toolbars.
+    Sm,
+    /// A 32x18 track.
+    #[default]
+    Default,
+}
 
 #[derive(IntoElement)]
 pub struct Switch {
     id: ElementId,
     on: bool,
     label: Option<SharedString>,
+    description: Option<SharedString>,
     disabled: bool,
+    invalid: bool,
+    size: SwitchSize,
     on_toggle: Option<ToggleHandler>,
 }
 
@@ -19,7 +32,10 @@ impl Switch {
             id: id.into(),
             on,
             label: None,
+            description: None,
             disabled: false,
+            invalid: false,
+            size: SwitchSize::default(),
             on_toggle: None,
         }
     }
@@ -29,8 +45,27 @@ impl Switch {
         self
     }
 
+    /// Muted helper text under the label. With a description the switch moves to the end of
+    /// the row, like a settings item.
+    pub fn description(mut self, description: impl Into<SharedString>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Draws a destructive ring and label, like `aria-invalid` in shadcn/ui.
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.invalid = invalid;
+        self
+    }
+
+    /// Sets the track and thumb size; see `SwitchSize`.
+    pub fn size(mut self, size: SwitchSize) -> Self {
+        self.size = size;
         self
     }
 
@@ -45,23 +80,42 @@ impl RenderOnce for Switch {
         let theme = cx.theme();
         let on = self.on;
         let disabled = self.disabled;
+        let invalid = self.invalid;
+        let (width, height, thumb) = match self.size {
+            SwitchSize::Sm => (px(24.0), px(14.0), px(10.0)),
+            SwitchSize::Default => (px(32.0), px(18.0), px(14.0)),
+        };
 
         let track = div()
-            .w(px(32.0))
-            .h(px(18.0))
+            .w(width)
+            .h(height)
             .flex()
+            .flex_none()
             .items_center()
             .px(px(2.0))
             .rounded_full()
             .bg(if on { theme.primary } else { theme.input })
+            .when(invalid, |this| {
+                this.border_1().border_color(theme.destructive).shadow(vec![BoxShadow {
+                    color: theme.destructive.opacity(0.2),
+                    offset: point(px(0.), px(0.)),
+                    blur_radius: px(0.),
+                    spread_radius: px(3.),
+                    inset: false,
+                }])
+            })
             .when(on, |this| this.justify_end())
             .child(
                 div()
-                    .size(px(14.0))
+                    .size(thumb)
                     .rounded_full()
                     .bg(if on { theme.primary_foreground } else { theme.background })
                     .shadow_sm(),
             );
+
+        let label = self
+            .label
+            .map(|label| div().when(invalid, |this| this.text_color(theme.destructive)).child(label));
 
         div()
             .id(self.id)
@@ -72,8 +126,20 @@ impl RenderOnce for Switch {
             .text_color(theme.foreground)
             .when(disabled, |this| this.opacity(0.5).cursor_not_allowed())
             .when(!disabled, |this| this.cursor_pointer())
-            .child(track)
-            .when_some(self.label, |this, label| this.child(label))
+            .map(|this| match self.description {
+                Some(description) => this.w_full().gap_4().child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .line_height(px(20.0))
+                        .children(label.map(|label| label.font_weight(FontWeight::MEDIUM)))
+                        .child(div().text_color(theme.muted_foreground).child(description)),
+                )
+                .child(track),
+                None => this.child(track).children(label),
+            })
             .when_some(self.on_toggle.filter(|_| !disabled), |this, handler| {
                 this.on_click(move |_, window, cx| handler(&!on, window, cx))
             })
