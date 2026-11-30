@@ -1,19 +1,19 @@
 //! Array Fields
 //!
-//! `append` and `remove` edit a `Vec` field. `keys` gives each row a stable key, so a row
-//! keeps its input (and focus) when another is removed. `each` validates every item, and
-//! errors land on paths like `emails.1.address`.
+//! `append`, `insert`, `swap` and `remove` edit a `Vec` field. `keys` gives each row a
+//! stable key, so a row keeps its input (and focus) when others move. `each` validates every
+//! item; errors land on paths like `emails.1.address` and move with their rows.
 //! @order 8
 //! @height 760
 
 use gpui::{div, prelude::*, px, App, Window};
 
-use crate::icons::{icon, X};
+use crate::icons::{icon, ARROW_UP, X};
 use crate::theme::ActiveTheme;
 use crate::ui::button::{Button, ButtonSize, ButtonVariant};
 use crate::ui::card::Card;
 use crate::ui::field::{Field, FieldSet};
-use crate::ui::form::{array, field, string, Form, FormExt, Schema};
+use crate::ui::form::{array, debug_json, field, string, Form, FormExt, Schema};
 use crate::ui::input_group::InputGroup;
 use crate::ui::toast::{toast, Toast, Toaster};
 
@@ -48,7 +48,7 @@ pub fn form_array(window: &mut Window, cx: &mut App) -> impl IntoElement {
         .schema(contact_schema())
         .on_success(|values, _, cx| {
             toast(
-                Toast::new("You submitted the following values:").description(format!("{values:#?}")),
+                Toast::new("You submitted the following values:").code(debug_json(values)),
                 cx,
             )
         })
@@ -61,26 +61,45 @@ pub fn form_array(window: &mut Window, cx: &mut App) -> impl IntoElement {
         let input = form.item_input(key, field!(emails[ix].address), window, cx, |input| {
             input.bare().placeholder("name@example.com")
         });
-        let remove = form.downgrade();
+        let (remove, raise) = (form.downgrade(), form.downgrade());
         let group = InputGroup::new(input).when(count > 1, |group| {
             group.trailing(
-                Button::new(("form-array-remove", key), "")
-                    .variant(ButtonVariant::Ghost)
-                    .size(ButtonSize::Xs)
-                    .icon_only()
-                    .leading(icon(X).text_color(muted))
-                    .on_click(move |_, _, cx| {
-                        remove
-                            .update(cx, |form, cx| form.remove(&field!(emails), ix, cx))
-                            .ok();
-                    }),
+                div()
+                    .flex()
+                    // The first row has nowhere to move up to.
+                    .when(ix > 0, |this| {
+                        this.child(
+                            Button::new(("form-array-up", key), "")
+                                .variant(ButtonVariant::Ghost)
+                                .size(ButtonSize::Xs)
+                                .icon_only()
+                                .leading(icon(ARROW_UP).text_color(muted))
+                                .on_click(move |_, _, cx| {
+                                    raise
+                                        .update(cx, |form, cx| form.swap(&field!(emails), ix, ix - 1, cx))
+                                        .ok();
+                                }),
+                        )
+                    })
+                    .child(
+                        Button::new(("form-array-remove", key), "")
+                            .variant(ButtonVariant::Ghost)
+                            .size(ButtonSize::Xs)
+                            .icon_only()
+                            .leading(icon(X).text_color(muted))
+                            .on_click(move |_, _, cx| {
+                                remove
+                                    .update(cx, |form, cx| form.remove(&field!(emails), ix, cx))
+                                    .ok();
+                            }),
+                    ),
             )
         });
         form.read(cx).field(&format!("emails.{ix}.address")).child(group)
     });
     let rows: Vec<_> = rows.collect();
     let f = form.read(cx);
-    let add = form.downgrade();
+    let (add, insert) = (form.downgrade(), form.downgrade());
 
     div()
         .w(px(448.))
@@ -97,18 +116,34 @@ pub fn form_array(window: &mut Window, cx: &mut App) -> impl IntoElement {
                         .child(div().flex().flex_col().gap_4().children(rows))
                         .when_some(f.error("emails"), |set, error| set.child(Field::new().error(error)))
                         .child(
-                            div().flex().child(
-                                Button::new("form-array-add", "Add Email Address")
-                                    .variant(ButtonVariant::Outline)
-                                    .size(ButtonSize::Sm)
-                                    .disabled(count >= MAX_EMAILS)
-                                    .on_click(move |_, _, cx| {
-                                        add.update(cx, |form, cx| {
-                                            form.append(&field!(emails), Email::default(), cx)
-                                        })
-                                        .ok();
-                                    }),
-                            ),
+                            div()
+                                .flex()
+                                .gap_2()
+                                .child(
+                                    Button::new("form-array-add", "Add Email Address")
+                                        .variant(ButtonVariant::Outline)
+                                        .size(ButtonSize::Sm)
+                                        .disabled(count >= MAX_EMAILS)
+                                        .on_click(move |_, _, cx| {
+                                            add.update(cx, |form, cx| {
+                                                form.append(&field!(emails), Email::default(), cx)
+                                            })
+                                            .ok();
+                                        }),
+                                )
+                                .child(
+                                    Button::new("form-array-insert", "Insert at Top")
+                                        .variant(ButtonVariant::Ghost)
+                                        .size(ButtonSize::Sm)
+                                        .disabled(count >= MAX_EMAILS)
+                                        .on_click(move |_, _, cx| {
+                                            insert
+                                                .update(cx, |form, cx| {
+                                                    form.insert(&field!(emails), 0, Email::default(), cx)
+                                                })
+                                                .ok();
+                                        }),
+                                ),
                         ),
                 )
                 .footer(

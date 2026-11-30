@@ -8,7 +8,7 @@ use gpui::{div, prelude::*, px, App, Window};
 
 use crate::ui::button::{Button, ButtonVariant};
 use crate::ui::card::Card;
-use crate::ui::form::{field, string, Form, FormExt, Schema};
+use crate::ui::form::{debug_json, field, string, Form, FormExt, Schema};
 use crate::ui::toast::{toast, Toast, Toaster};
 
 #[derive(Clone, Default, Debug, PartialEq)]
@@ -31,7 +31,7 @@ pub fn form_textarea(window: &mut Window, cx: &mut App) -> impl IntoElement {
             .schema(personalization_schema())
             .on_success(|values, _, cx| {
                 toast(
-                    Toast::new("You submitted the following values:").description(format!("{values:#?}")),
+                    Toast::new("You submitted the following values:").code(debug_json(values)),
                     cx,
                 )
             })

@@ -1,7 +1,8 @@
 //! Checkbox
 //!
 //! A group of checkboxes edits one `Vec` field: `on_change_with` adds or removes the box's
-//! id, and `array().min(...)` requires at least one.
+//! id, and `array().min(...)` requires at least one. Each box gets a focus handle from
+//! `focus_handle_at`, so an empty submit focuses the first one.
 //! @order 4
 //! @height 560
 
@@ -11,7 +12,7 @@ use crate::ui::button::{Button, ButtonVariant};
 use crate::ui::card::Card;
 use crate::ui::checkbox::Checkbox;
 use crate::ui::field::{Field, FieldSet};
-use crate::ui::form::{array, field, Form, FormExt, Schema};
+use crate::ui::form::{array, debug_json, field, Form, FormExt, Schema};
 use crate::ui::separator::Separator;
 use crate::ui::toast::{toast, Toast, Toaster};
 
@@ -39,11 +40,15 @@ pub fn form_checkbox(window: &mut Window, cx: &mut App) -> impl IntoElement {
         .schema(notifications_schema())
         .on_success(|values, _, cx| {
             toast(
-                Toast::new("You submitted the following values:").description(format!("{values:#?}")),
+                Toast::new("You submitted the following values:").code(debug_json(values)),
                 cx,
             )
         })
     });
+    // Handles come before `form.read(cx)`, which borrows the form.
+    let focus: Vec<_> = (0..TASKS.len())
+        .map(|ix| form.focus_handle_at(&field!(tasks), ix, window, cx))
+        .collect();
     let f = form.read(cx);
     let invalid = f.invalid("tasks");
 
@@ -54,6 +59,7 @@ pub fn form_checkbox(window: &mut Window, cx: &mut App) -> impl IntoElement {
             list.child(
                 Checkbox::new(("form-checkbox-task", ix), checked)
                     .label(*label)
+                    .focus_handle(focus[ix].clone())
                     .invalid(invalid)
                     .on_toggle(form.on_change_with(field!(tasks), move |tasks: &mut Vec<String>, on: &bool| {
                         tasks.retain(|task| task != id);

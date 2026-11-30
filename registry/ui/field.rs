@@ -11,7 +11,7 @@ use crate::theme::ActiveTheme;
 pub struct Field {
     label: Option<SharedString>,
     description: Option<SharedString>,
-    error: Option<SharedString>,
+    errors: Vec<SharedString>,
     disabled: bool,
     required: bool,
     horizontal: bool,
@@ -23,7 +23,7 @@ impl Field {
         Self {
             label: None,
             description: None,
-            error: None,
+            errors: Vec::new(),
             disabled: false,
             required: false,
             horizontal: false,
@@ -43,7 +43,14 @@ impl Field {
 
     /// Shown under the control; pair with `.when(...)` to show it conditionally.
     pub fn error(mut self, error: impl Into<SharedString>) -> Self {
-        self.error = Some(error.into());
+        self.errors = vec![error.into()];
+        self
+    }
+
+    /// Several errors at once, such as every rule a password fails. More than one shows as a
+    /// bulleted list, like shadcn/ui's FieldError with an `errors` array.
+    pub fn errors(mut self, errors: impl IntoIterator<Item = impl Into<SharedString>>) -> Self {
+        self.errors = errors.into_iter().map(Into::into).collect();
         self
     }
 
@@ -81,7 +88,7 @@ impl Default for Field {
 impl RenderOnce for Field {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
-        let invalid = self.error.is_some();
+        let invalid = !self.errors.is_empty();
         let label_color = if invalid { theme.destructive } else { theme.foreground };
         let text = |content: SharedString| div().text_sm().line_height(px(20.)).child(content);
 
@@ -103,7 +110,23 @@ impl RenderOnce for Field {
                 .text_color(theme.muted_foreground)
                 .when(self.disabled, |this| this.opacity(0.5))
         });
-        let error = self.error.map(|error| text(error).text_color(theme.destructive));
+        let destructive = theme.destructive;
+        let error = match self.errors.len() {
+            0 => None,
+            1 => self.errors.into_iter().next().map(|error| text(error).text_color(destructive)),
+            _ => Some(self.errors.into_iter().fold(div().flex().flex_col().gap_1(), |list, error| {
+                list.child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap_2()
+                        .text_color(destructive)
+                        // A drawn bullet, centered on the first 20px line.
+                        .child(div().mt(px(8.)).ml_1().size(px(4.)).flex_none().rounded_full().bg(destructive))
+                        .child(text(error)),
+                )
+            })),
+        };
 
         if self.horizontal {
             return div()

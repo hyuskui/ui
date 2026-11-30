@@ -1,6 +1,7 @@
 //! Radio Group
 //!
-//! The field stores the plan id; `on_change_with` maps the picked option's index to it.
+//! The field stores the plan id; `on_change_with` maps the picked option's index to it. The
+//! group's focus handle comes from the form, so an empty submit focuses it.
 //! @order 5
 //! @height 600
 
@@ -9,7 +10,7 @@ use gpui::{div, prelude::*, px, App, Window};
 use crate::ui::button::{Button, ButtonVariant};
 use crate::ui::card::Card;
 use crate::ui::field::{Field, FieldSet};
-use crate::ui::form::{field, string, Form, FormExt, Schema};
+use crate::ui::form::{debug_json, field, string, Form, FormExt, Schema};
 use crate::ui::radio_group::RadioGroup;
 use crate::ui::toast::{toast, Toast, Toaster};
 
@@ -37,17 +38,19 @@ pub fn form_radio_group(window: &mut Window, cx: &mut App) -> impl IntoElement {
             .schema(subscription_schema())
             .on_success(|values, _, cx| {
                 toast(
-                    Toast::new("You submitted the following values:").description(format!("{values:#?}")),
+                    Toast::new("You submitted the following values:").code(debug_json(values)),
                     cx,
                 )
             })
     });
+    let focus = form.focus_handle(&field!(plan), window, cx);
     let f = form.read(cx);
     let selected = PLANS.iter().position(|(id, _, _)| *id == f.values().plan);
 
     let plans = PLANS.iter().fold(
         RadioGroup::new("form-radio-group-plan", selected)
             .cards(true)
+            .focus_handle(focus)
             .invalid(f.invalid("plan")),
         |group, (_, title, description)| group.option_with_description(*title, *description),
     );

@@ -973,12 +973,10 @@ impl<T: Clone + PartialEq + 'static> Form<T> {
             .map(Error::issue)
     }
 
-    /// A `Field` for `name` that shows its error and turns its label destructive.
+    /// A `Field` for `name` that shows its error (every failed rule with
+    /// `CriteriaMode::All`) and turns its label destructive.
     pub fn field(&self, name: &str) -> Field {
-        match self.error(name) {
-            Some(error) => Field::new().error(error),
-            None => Field::new(),
-        }
+        Field::new().errors(self.error_messages(name))
     }
 
     /// The error an action reported for the whole form.

@@ -1,7 +1,8 @@
 //! Select
 //!
 //! Controls that don't hold text read their value from `values()` and report changes through
-//! `form.on_change_with(...)`. Pass `f.invalid(...)` to show the error state.
+//! `form.on_change_with(...)`. Pass `f.invalid(...)` to show the error state, and a handle
+//! from `form.focus_handle(...)` so the form can focus the trigger.
 //! @order 3
 //! @height 360
 
@@ -9,7 +10,7 @@ use gpui::{div, prelude::*, px, App, SharedString, Window};
 
 use crate::ui::button::{Button, ButtonVariant};
 use crate::ui::card::Card;
-use crate::ui::form::{field, string, Form, FormExt, Schema};
+use crate::ui::form::{debug_json, field, string, Form, FormExt, Schema};
 use crate::ui::select::{Select, SelectOption};
 use crate::ui::toast::{toast, Toast, Toaster};
 
@@ -44,12 +45,13 @@ pub fn form_select(window: &mut Window, cx: &mut App) -> impl IntoElement {
             .schema(language_schema())
             .on_success(|values, _, cx| {
                 toast(
-                    Toast::new("You submitted the following values:").description(format!("{values:#?}")),
+                    Toast::new("You submitted the following values:").code(debug_json(values)),
                     cx,
                 )
             })
     });
     let open = window.use_keyed_state("form-select-open", cx, |_, _| false);
+    let focus = form.focus_handle(&field!(language), window, cx);
     let f = form.read(cx);
     let language = &f.values().language;
 
@@ -60,6 +62,7 @@ pub fn form_select(window: &mut Window, cx: &mut App) -> impl IntoElement {
     )
     .placeholder("Select")
     .width(px(120.))
+    .focus_handle(focus)
     .invalid(f.invalid("language"))
     .option(SelectOption::new("auto", "Auto"))
     .separator();

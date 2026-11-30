@@ -1,6 +1,8 @@
 //! Complex Forms
 //!
 //! Radio cards, a select, a checkbox list and a switch in one form, validated by one schema.
+//! Every control has a focus handle from the form, so Tab walks them in order and an empty
+//! submit focuses the first invalid one, whatever kind of control it is.
 //! @order 7
 //! @height 1080
 
@@ -10,7 +12,7 @@ use crate::ui::button::{Button, ButtonVariant};
 use crate::ui::card::Card;
 use crate::ui::checkbox::Checkbox;
 use crate::ui::field::{Field, FieldSet};
-use crate::ui::form::{array, field, string, Form, FormExt, Schema};
+use crate::ui::form::{array, debug_json, field, string, Form, FormExt, Schema};
 use crate::ui::radio_group::RadioGroup;
 use crate::ui::select::{Select, SelectOption};
 use crate::ui::separator::Separator;
@@ -71,12 +73,18 @@ pub fn form_complex(window: &mut Window, cx: &mut App) -> impl IntoElement {
             .schema(preferences_schema())
             .on_success(|values, _, cx| {
                 toast(
-                    Toast::new("You submitted the following values:").description(format!("{values:#?}")),
+                    Toast::new("You submitted the following values:").code(debug_json(values)),
                     cx,
                 )
             })
     });
     let billing_open = window.use_keyed_state("form-complex-billing-open", cx, |_, _| false);
+    let plan_focus = form.focus_handle(&field!(plan), window, cx);
+    let billing_focus = form.focus_handle(&field!(billing_period), window, cx);
+    let addon_focus: Vec<_> = (0..ADDONS.len())
+        .map(|ix| form.focus_handle_at(&field!(addons), ix, window, cx))
+        .collect();
+    let email_focus = form.focus_handle(&field!(email_notifications), window, cx);
     let f = form.read(cx);
     let values = f.values();
 
@@ -88,6 +96,7 @@ pub fn form_complex(window: &mut Window, cx: &mut App) -> impl IntoElement {
                 PLANS.iter().position(|(id, _, _)| *id == values.plan),
             )
             .cards(true)
+            .focus_handle(plan_focus)
             .invalid(f.invalid("plan")),
             |group, (_, title, description)| group.option_with_description(*title, *description),
         )
@@ -104,6 +113,7 @@ pub fn form_complex(window: &mut Window, cx: &mut App) -> impl IntoElement {
     )
     .placeholder("Select")
     .width(px(398.))
+    .focus_handle(billing_focus)
     .invalid(f.invalid("billing_period"))
     .option(SelectOption::new("monthly", "Monthly"))
     .option(SelectOption::new("yearly", "Yearly"))
@@ -127,6 +137,7 @@ pub fn form_complex(window: &mut Window, cx: &mut App) -> impl IntoElement {
                 Checkbox::new(("form-complex-addon", ix), checked)
                     .label(*title)
                     .description(*description)
+                    .focus_handle(addon_focus[ix].clone())
                     .invalid(addons_invalid)
                     .on_toggle(form.on_change_with(field!(addons), move |addons: &mut Vec<String>, on: &bool| {
                         addons.retain(|addon| addon != id);
@@ -181,6 +192,7 @@ pub fn form_complex(window: &mut Window, cx: &mut App) -> impl IntoElement {
                                 .description("Receive email updates about your subscription")
                                 .child(
                                     Switch::new("form-complex-email", values.email_notifications)
+                                        .focus_handle(email_focus)
                                         .on_toggle(form.on_change(field!(email_notifications))),
                                 ),
                         ),

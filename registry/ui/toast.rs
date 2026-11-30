@@ -16,6 +16,8 @@ use crate::theme::ActiveTheme;
 use crate::ui::button::{Button, ButtonSize};
 use crate::icons::{CIRCLE_CHECK, INFO, LOADER_CIRCLE, OCTAGON_X, TRIANGLE_ALERT};
 
+const MONO: &str = "Geist Mono";
+
 /// Sonner's default lifetime.
 const DURATION: Duration = Duration::from_secs(4);
 /// Older toasts are dropped from view once this many are on screen.
@@ -168,6 +170,7 @@ impl ToastKind {
 pub struct Toast {
     title: SharedString,
     description: Option<SharedString>,
+    code: Option<SharedString>,
     action: Option<(SharedString, ActionHandler)>,
     kind: ToastKind,
 }
@@ -177,6 +180,7 @@ impl Toast {
         Self {
             title: title.into(),
             description: None,
+            code: None,
             action: None,
             kind: ToastKind::default(),
         }
@@ -190,6 +194,13 @@ impl Toast {
 
     pub fn description(mut self, description: impl Into<SharedString>) -> Self {
         self.description = Some(description.into());
+        self
+    }
+
+    /// A block of monospaced text under the description, with its line breaks and
+    /// indentation kept, like shadcn's form demos showing the submitted values as JSON.
+    pub fn code(mut self, code: impl Into<SharedString>) -> Self {
+        self.code = Some(code.into());
         self
     }
 
@@ -418,6 +429,21 @@ impl RenderOnce for Toaster {
                             .child(div().font_weight(FontWeight::SEMIBOLD).child(toast.title))
                             .when_some(toast.description, |this, description| {
                                 this.child(div().text_color(theme.muted_foreground).child(description))
+                            })
+                            .when_some(toast.code, |this, code| {
+                                this.child(
+                                    div()
+                                        .mt_1()
+                                        .w_full()
+                                        .p_3()
+                                        .rounded(theme.radius)
+                                        .bg(theme.muted)
+                                        .font_family(MONO)
+                                        .text_xs()
+                                        .line_height(px(18.))
+                                        .text_color(theme.foreground)
+                                        .child(code),
+                                )
                             }),
                     )
                     .children(action)
