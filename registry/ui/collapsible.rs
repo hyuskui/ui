@@ -1,10 +1,20 @@
-use gpui::{div, prelude::*, AnyElement, App, ElementId, Window};
+use std::sync::Arc;
+
+use gpui::{
+    div, prelude::*, px, AnimationExt, AnyElement, App, ElementId, Pixels, SpringAnimation,
+    SpringConfig, Window,
+};
+
+/// Stands in for Radix's `collapsible-down/up` (200ms ease-out): critically damped (damping =
+/// 2 * sqrt(stiffness)), so the content grows and shrinks without bouncing, and a toggle
+/// mid-animation turns around smoothly.
+const HEIGHT_SPRING: SpringConfig = SpringConfig::new(625.0, 50.0, 1.0);
 
 type OpenChangeHandler = Box<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
 
 /// A section that shows or hides its content. The parent view owns `open` and updates it in
 /// `on_open_change`. Children added with `.child(...)` stay visible; `.content(...)` is only
-/// shown while open.
+/// shown while open; it slides open and closed by animating its height.
 #[derive(IntoElement)]
 pub struct Collapsible {
     id: ElementId,
@@ -56,9 +66,45 @@ impl ParentElement for Collapsible {
 }
 
 impl RenderOnce for Collapsible {
-    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let open = self.open;
         let handler = self.on_open_change;
+
+        // The content stays laid out while closed, clipped to no height, so its natural height
+        // is known before it opens and the panel can grow from 0 to it.
+        let panel = (!self.content.is_empty()).then(|| {
+            let child_id =
+                |name: &str| ElementId::NamedChild(Arc::new(self.id.clone()), name.into());
+            let height =
+                window.use_keyed_state(child_id("content-height"), cx, |_, _| None::<Pixels>);
+            let measured = *height.read(cx);
+            div()
+                .flex()
+                .flex_col()
+                .overflow_hidden()
+                .on_children_prepainted(move |bounds, _, cx| {
+                    let natural = bounds.first().map(|b| b.size.height);
+                    height.update(cx, |height, cx| {
+                        if *height != natural {
+                            *height = natural;
+                            cx.notify();
+                        }
+                    });
+                })
+                .child(div().flex_none().flex().flex_col().children(self.content))
+                .with_spring(
+                    child_id("content-spring"),
+                    SpringAnimation::new(HEIGHT_SPRING).to(open),
+                    move |this, phase| match measured {
+                        // Fully open, the height is left to layout so content that grows (such
+                        // as a nested collapsible opening) isn't clipped to last frame's size.
+                        Some(_) if phase.0 >= 1.0 => this,
+                        Some(full) => this.h(phase.interpolate_clamped(px(0.0), full)),
+                        None if open => this,
+                        None => this.h(px(0.0)),
+                    },
+                )
+        });
 
         div()
             .flex()
@@ -75,6 +121,6 @@ impl RenderOnce for Collapsible {
                 )
             })
             .children(self.children)
-            .when(open, |this| this.children(self.content))
+            .children(panel)
     }
 }

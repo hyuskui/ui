@@ -1,6 +1,9 @@
+use std::{sync::Arc, time::Duration};
+
 use gpui::{
-    div, prelude::*, px, Along, AnyElement, App, Axis, Bounds, ElementId, EmptyView,
-    MouseButton, Pixels, Point, Refineable, ScrollHandle, StyleRefinement, Window,
+    div, prelude::*, px, Along, AnimationExt, AnyElement, App, Axis, Bounds, ElementId,
+    EmptyView, Entity, MouseButton, Pixels, Point, Refineable, ScrollHandle, SpringAnimation,
+    SpringConfig, StyleRefinement, Task, Window,
 };
 
 use crate::theme::ActiveTheme;
@@ -11,6 +14,11 @@ const BAR: Pixels = px(10.0);
 const PAD: Pixels = px(1.0);
 /// Radix keeps the thumb grabbable however long the content gets.
 const MIN_THUMB: Pixels = px(18.0);
+/// Radix's `scrollHideDelay`: how long the bars stay after the pointer leaves or scrolling stops.
+const HIDE_DELAY: Duration = Duration::from_millis(600);
+/// Fades the bars in and out over ~150ms. Critically damped (damping = 2 * sqrt(stiffness)),
+/// so a quick re-entry turns the fade around without flicker.
+const FADE_SPRING: SpringConfig = SpringConfig::new(900.0, 60.0, 1.0);
 
 /// Which directions the area scrolls in.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -31,7 +39,9 @@ impl ScrollAxis {
     }
 }
 
-/// A scrolling region with thin overlay scrollbars in place of the platform ones.
+/// A scrolling region with thin overlay scrollbars in place of the platform ones. Like Radix's
+/// default `type="hover"`, the bars fade in while the pointer is over the area or it scrolls,
+/// and fade out shortly after.
 /// Size it like any div: `ScrollArea::new("tags").h(px(288.0)).w(px(192.0))`.
 #[derive(IntoElement)]
 pub struct ScrollArea {
@@ -51,6 +61,31 @@ struct ScrollAreaState {
     max: Point<Pixels>,
     /// Where on the thumb the pointer went down, so the thumb doesn't jump under it.
     grab: Pixels,
+    hovered: bool,
+    /// The offset last rendered, to notice scrolling, which shows the bars too.
+    last_offset: Point<Pixels>,
+    /// True from the last scroll or pointer exit until `HIDE_DELAY` has passed.
+    lingering: bool,
+    /// Clears `lingering`; replacing it cancels the previous countdown.
+    hide: Option<Task<()>>,
+}
+
+/// Keeps the bars up for `HIDE_DELAY`, restarting the countdown if one is running.
+fn linger(state: &Entity<ScrollAreaState>, cx: &mut App) {
+    let weak = state.downgrade();
+    let hide = cx.spawn(async move |cx| {
+        cx.background_executor().timer(HIDE_DELAY).await;
+        weak.update(cx, |state, cx| {
+            state.lingering = false;
+            state.hide = None;
+            cx.notify();
+        })
+        .ok();
+    });
+    state.update(cx, |state, _| {
+        state.lingering = true;
+        state.hide = Some(hide);
+    });
 }
 
 /// Drag payload. `on_drag_move` fires for every listener of this type, so the id and axis
@@ -100,12 +135,27 @@ impl RenderOnce for ScrollArea {
             viewport: Bounds::default(),
             max: Point::default(),
             grab: px(0.0),
+            hovered: false,
+            last_offset: Point::default(),
+            lingering: false,
+            hide: None,
         });
-        let (handle, viewport, max) = {
+        let (handle, viewport, max, last_offset) = {
             let state = state.read(cx);
-            (state.handle.clone(), state.viewport, state.max)
+            (state.handle.clone(), state.viewport, state.max, state.last_offset)
         };
         let offset = handle.offset();
+        if offset != last_offset {
+            state.update(cx, |state, _| state.last_offset = offset);
+            linger(&state, cx);
+        }
+        // A drag that leaves the area keeps the bars up until it ends.
+        let visible = {
+            let state = state.read(cx);
+            state.hovered || state.lingering || cx.has_active_drag()
+        };
+        let child_id =
+            |name: &str| ElementId::NamedChild(Arc::new(self.id.clone()), name.into());
         let thumb_color = cx.theme().border;
         let axis = self.axis;
         let both = axis == ScrollAxis::Both && max.x > px(0.0) && max.y > px(0.0);
@@ -186,7 +236,16 @@ impl RenderOnce for ScrollArea {
                             }
                         });
                     })
-                    .child(thumb),
+                    .child(thumb)
+                    // A freshly mounted spring starts at its target, so the bars start hidden.
+                    .with_spring(
+                        child_id(match scroll_axis {
+                            Axis::Vertical => "bar-y",
+                            Axis::Horizontal => "bar-x",
+                        }),
+                        SpringAnimation::new(FADE_SPRING).to(visible),
+                        |this, phase| this.opacity(phase.interpolate_clamped(0.0, 1.0)),
+                    ),
             )
         };
         let vertical = bar(Axis::Vertical);
@@ -206,6 +265,7 @@ impl RenderOnce for ScrollArea {
             // axes, which is what GPUI measures the overflow from (Radix wraps content too).
             .child(div().flex_none().children(self.children));
 
+        let hover_state = state.clone();
         let mut root = div().relative().overflow_hidden();
         root.style().refine(&self.style);
         root.on_children_prepainted(move |bounds, _, cx| {
@@ -218,6 +278,16 @@ impl RenderOnce for ScrollArea {
                     cx.notify();
                 }
             });
+        })
+        .id(child_id("root"))
+        .on_hover(move |hovered, _, cx| {
+            hover_state.update(cx, |state, cx| {
+                state.hovered = *hovered;
+                cx.notify();
+            });
+            if !*hovered {
+                linger(&hover_state, cx);
+            }
         })
         .child(viewport_div)
         .children(vertical)
