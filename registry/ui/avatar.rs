@@ -36,8 +36,10 @@ impl RenderOnce for Avatar {
         let (bg, fg) = (theme.muted, theme.muted_foreground);
         let initials = self.fallback;
         let fallback = move || {
+            // GPUI's overflow_hidden does not clip to rounded corners, so round the fill too.
             div()
                 .size_full()
+                .rounded_full()
                 .flex()
                 .items_center()
                 .justify_center()
@@ -55,7 +57,7 @@ impl RenderOnce for Avatar {
             .rounded_full()
             .overflow_hidden()
             .map(|this| match self.src {
-                Some(src) => this.child(img(src).size_full().with_fallback(fallback)),
+                Some(src) => this.child(img(src).size_full().rounded_full().with_fallback(fallback)),
                 None => this.child(fallback()),
             })
     }
