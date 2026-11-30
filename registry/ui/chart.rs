@@ -8,14 +8,14 @@
 //! - [`Chart`], [`PieChart`], [`RadarChart`] and [`RadialChart`]: ready-made charts with
 //!   axes, tooltips and legends.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::f32::consts::TAU;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnimationExt, App, Background, BorderStyle, Bounds, Corners, ElementId, FontWeight, Hsla, LineCap, LineJoin, PaintQuad,
+    Animation, AnimationExt, App, Background, BorderStyle, Bounds, ContentMask, Corners, ElementId, FontWeight, Hsla, LineCap, LineJoin, PaintQuad,
     PathBuilder, PathStyle, Pixels, SharedString, StrokeOptions, TextAlign, TextRun, Window, canvas, div, fill, hsla,
     linear_color_stop, linear_gradient, point, prelude::*, px, relative, svg,
 };
@@ -115,7 +115,19 @@ impl ChartSeries {
 struct ChartState {
     hover: Option<usize>,
     hidden: Vec<bool>,
+    /// The data fingerprint the current draw-in animation runs toward.
+    key: Option<u64>,
+    /// Where each line or area series stood when the data last changed, which the new points
+    /// grow out of. Empty on first show, so every series reveals instead.
+    from: Rc<Vec<SeriesPoints>>,
+    /// Where each series was last painted, updated every frame, so a change made mid-animation
+    /// starts from what is on screen.
+    painted: Rc<RefCell<Vec<SeriesPoints>>>,
 }
+
+/// One series' points as fractions of the plot: x, the value's y and the floor's y. `None`
+/// for a hidden series, and per point for a missing value.
+type SeriesPoints = Option<Vec<Option<[f32; 3]>>>;
 
 #[derive(IntoElement)]
 pub struct Chart {
@@ -320,20 +332,46 @@ impl Chart {
     }
 }
 
-/// How long a chart takes to draw itself in, as Recharts does when a chart mounts.
-const GROW: Duration = Duration::from_millis(900);
+/// How long a chart takes to draw itself in: Recharts' 1500ms for lines, areas, pies, radars
+/// and radial bars, and its 400ms for bars.
+const GROW: Duration = Duration::from_millis(1500);
+const BAR_GROW: Duration = Duration::from_millis(400);
 
-fn ease_out_cubic(t: f32) -> f32 {
-    1.0 - (1.0 - t).powi(3)
+/// CSS `ease`, `cubic-bezier(0.25, 0.1, 0.25, 1)`, which Recharts animates with.
+fn css_ease(t: f32) -> f32 {
+    cubic_bezier(0.25, 0.1, 0.25, 1.0, t)
 }
 
-/// Draws `plot` in over [`GROW`]: each frame stores how far along it is (0 to 1, eased) in
+/// A CSS cubic-bézier timing function: solves the curve's x for `t` by Newton's method, then
+/// returns its y there.
+fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32, t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    let at = |a: f32, b: f32, s: f32| 3.0 * a * s * (1.0 - s).powi(2) + 3.0 * b * s * s * (1.0 - s) + s.powi(3);
+    let slope = |a: f32, b: f32, s: f32| 3.0 * a * (1.0 - s).powi(2) + 6.0 * (b - a) * s * (1.0 - s) + 3.0 * (1.0 - b) * s * s;
+    let mut s = t;
+    for _ in 0..8 {
+        let dx = slope(x1, x2, s);
+        if dx.abs() < 1e-6 {
+            break;
+        }
+        s = (s - (at(x1, x2, s) - t) / dx).clamp(0.0, 1.0);
+    }
+    at(y1, y2, s)
+}
+
+/// Draws `plot` in over `duration`: each frame stores how far along it is (0 to 1, eased) in
 /// `progress`, which the plot's canvas reads as it paints. The animation is keyed by `data`, so
 /// it plays when the chart first shows and again whenever its data changes, but not on hover.
-fn grow_in(wrapper: gpui::Div, plot: impl IntoElement, progress: Rc<Cell<f32>>, data: u64) -> impl IntoElement {
+fn grow_in(
+    wrapper: gpui::Div,
+    plot: impl IntoElement,
+    progress: Rc<Cell<f32>>,
+    data: u64,
+    duration: Duration,
+) -> impl IntoElement {
     wrapper.child(plot).with_animation(
         ("chart-grow", data as usize),
-        Animation::new(GROW).with_easing(ease_out_cubic),
+        Animation::new(duration).with_easing(css_ease),
         move |this, t| {
             progress.set(t);
             this
@@ -390,19 +428,6 @@ fn layout(values: &[Vec<Option<f64>>], visible: &[bool], stacked: bool, expanded
         }
     }
     spans
-}
-
-/// Splits a series into runs of consecutive present points, so a gap breaks the line.
-fn runs(spans: &[Option<Span>]) -> Vec<Vec<(usize, Span)>> {
-    let mut runs = vec![Vec::new()];
-    for (ix, span) in spans.iter().enumerate() {
-        match span {
-            Some(span) => runs.last_mut().map_or((), |run| run.push((ix, *span))),
-            None => runs.push(Vec::new()),
-        }
-    }
-    runs.retain(|run| !run.is_empty());
-    runs
 }
 
 fn default_value_text(value: f64) -> SharedString {
@@ -489,6 +514,14 @@ impl RenderOnce for Chart {
 
         let progress = Rc::new(Cell::new(1.0f32));
         let grow_key = data_key(values.iter().flatten().flatten(), (&visible, self.kind as u8, self.stacked, self.expanded));
+        // A new fingerprint starts a new animation, from wherever the series were last painted.
+        let (from, painted) = state.update(cx, |state, _| {
+            if state.key != Some(grow_key) {
+                state.from = Rc::new(if state.key.is_some() { state.painted.borrow().clone() } else { Vec::new() });
+                state.key = Some(grow_key);
+            }
+            (state.from.clone(), state.painted.clone())
+        });
         let plot = {
             let progress = progress.clone();
             let (spans, colors, base_colors, visible, ticks, theme) =
@@ -512,13 +545,17 @@ impl RenderOnce for Chart {
                 |_, _, _| {},
                 move |bounds, _, window, cx| {
                     if count > 0 {
-                        // Bars and areas grow out of the zero line and lines rise to their
-                        // values. Value labels wait for the end, as in Recharts.
+                        // As in Recharts: bars grow out of the zero line, areas are wiped in
+                        // from the left, lines draw along their length, and on a data change
+                        // lines and areas move from their old points. Value labels wait for
+                        // the end.
                         let t = progress.get();
                         let mut style = style;
-                        let grown;
-                        let spans = if t < 1.0 {
+                        if t < 1.0 {
                             style.labels = false;
+                        }
+                        let grown;
+                        let spans = if t < 1.0 && style.kind == ChartKind::Bar {
                             let t = f64::from(t);
                             grown = spans
                                 .iter()
@@ -536,7 +573,8 @@ impl RenderOnce for Chart {
                             ticks: &ticks,
                             categories: &categories,
                         };
-                        paint_plot(window, cx, bounds, style, scale, hovered, data, &*value_text, &theme);
+                        let motion = Motion { t, from: &from, painted: &painted };
+                        paint_plot(window, cx, bounds, style, scale, hovered, data, motion, &*value_text, &theme);
                     }
                 },
             )
@@ -738,7 +776,7 @@ impl RenderOnce for Chart {
                             .relative()
                             .flex_1()
                             .h(height)
-                            .child(grow_in(div().absolute().size_full(), plot, progress, grow_key))
+                            .child(grow_in(div().absolute().size_full(), plot, progress, grow_key, if self.kind == ChartKind::Bar { BAR_GROW } else { GROW }))
                             .child(bands)
                             .children(tooltip),
                     ),
@@ -761,6 +799,13 @@ struct PlotStyle {
     inside_labels: bool,
     active: Option<usize>,
     bar_radius: Pixels,
+}
+
+/// How far a chart's draw-in has run, and the points it runs from.
+struct Motion<'a> {
+    t: f32,
+    from: &'a [SeriesPoints],
+    painted: &'a RefCell<Vec<SeriesPoints>>,
 }
 
 struct PlotData<'a> {
@@ -817,6 +862,7 @@ fn paint_plot(
     scale: LinearScale,
     hovered: Option<usize>,
     data: PlotData,
+    motion: Motion,
     value_text: &dyn Fn(f64) -> SharedString,
     theme: &Theme,
 ) {
@@ -933,20 +979,70 @@ fn paint_plot(
                 true if span.at == span.hi => span.lo,
                 true => span.hi,
             };
-            let curves: Vec<(usize, Vec<Vec<(usize, (f32, f32), (f32, f32))>>)> = shown
+            let Motion { t, from, painted } = motion;
+            let animating = t < 1.0;
+            // Each series' points this frame. A series that was on screen before the data
+            // changed moves from its old points, matched by index the way Recharts matches
+            // them when the count changes; any other series is revealed by a clip below.
+            let frame: Vec<(usize, Vec<Option<[f32; 3]>>, bool)> = shown
                 .iter()
                 .map(|&s| {
-                    let runs = runs(&spans[s])
-                        .into_iter()
-                        .map(|run| run.into_iter().map(|(ix, span)| (ix, (x(ix), y(span.at)), (x(ix), y(floor(span))))).collect())
+                    let prev = from.get(s).and_then(Option::as_ref).filter(|prev| animating && !prev.is_empty());
+                    let points = (0..count)
+                        .map(|ix| {
+                            let span = spans[s][ix]?;
+                            let next = [x(ix), y(span.at), y(floor(span))];
+                            let old = prev.and_then(|prev| prev[ix * prev.len() / count]);
+                            Some(match old {
+                                Some([fx, fy, ff]) => {
+                                    let old = [ox + fx * width, oy + fy * height, oy + ff * height];
+                                    [0, 1, 2].map(|k| old[k] + (next[k] - old[k]) * t)
+                                }
+                                None => next,
+                            })
+                        })
                         .collect();
-                    (s, runs)
+                    (s, points, animating && prev.is_none())
                 })
                 .collect();
+            {
+                let mut painted = painted.borrow_mut();
+                painted.clear();
+                painted.resize(spans.len(), None);
+                for (s, points, _) in &frame {
+                    let normal = |p: [f32; 3]| [(p[0] - ox) / width, (p[1] - oy) / height, (p[2] - oy) / height];
+                    painted[*s] = Some(points.iter().map(|p| p.map(normal)).collect());
+                }
+            }
+            let curves: Vec<(usize, Vec<Vec<(usize, (f32, f32), (f32, f32))>>, Option<Bounds<Pixels>>)> = frame
+                .iter()
+                .map(|(s, points, reveal)| {
+                    let mut runs = vec![Vec::new()];
+                    for (ix, point) in points.iter().enumerate() {
+                        match point {
+                            Some([px_, at, fl]) => runs.last_mut().map_or((), |run| run.push((ix, (*px_, *at), (*px_, *fl)))),
+                            None => runs.push(Vec::new()),
+                        }
+                    }
+                    runs.retain(|run| !run.is_empty());
+                    let clip = reveal.then(|| {
+                        let tops: Vec<Vec<(f32, f32)>> = runs.iter().map(|run| run.iter().map(|(_, at, _)| *at).collect()).collect();
+                        let first = tops.first().and_then(|run| run.first()).map_or(ox, |p| p.0);
+                        let last = tops.last().and_then(|run| run.last()).map_or(ox + width, |p| p.0);
+                        let edge = if kind == ChartKind::Area { first + (last - first) * t } else { drawn_to(&tops, t) };
+                        rect(first, oy - DOT_SIZE, edge, oy + height + DOT_SIZE)
+                    });
+                    (*s, runs, clip)
+                })
+                .collect();
+            let clipped = |window: &mut Window, clip: Option<Bounds<Pixels>>, paint: &mut dyn FnMut(&mut Window)| match clip {
+                Some(bounds) => window.with_content_mask(Some(ContentMask { bounds }), |window| paint(window)),
+                None => paint(window),
+            };
 
             // Every fill goes down before any line, so no area covers another series' line.
             if kind == ChartKind::Area {
-                for (s, runs) in &curves {
+                for (s, runs, clip) in &curves {
                     for run in runs {
                         let upper: Vec<(f32, f32)> = run.iter().map(|(_, at, _)| *at).collect();
                         let mut lower: Vec<(f32, f32)> = run.iter().map(|(_, _, floor)| *floor).collect();
@@ -965,13 +1061,13 @@ fn paint_plot(
                             } else {
                                 color.opacity(AREA_OPACITY).into()
                             };
-                            window.paint_path(path, background);
+                            clipped(window, *clip, &mut |window| window.paint_path(path.clone(), background));
                         }
                     }
                 }
             }
 
-            for (s, runs) in &curves {
+            for (s, runs, clip) in &curves {
                 for run in runs {
                     let upper: Vec<(f32, f32)> = run.iter().map(|(_, at, _)| *at).collect();
                     let Some(first) = upper.first() else { continue };
@@ -984,11 +1080,13 @@ fn paint_plot(
                     builder.move_to(point(px(first.0), px(first.1)));
                     trace(&mut builder, &upper, curve);
                     if let Ok(path) = builder.build() {
-                        window.paint_path(path, base_colors[*s]);
+                        clipped(window, *clip, &mut |window| window.paint_path(path.clone(), base_colors[*s]));
                     }
+                    // Recharts clips an area's dots with its fill but shows a line's at once.
+                    let dot_clip = if kind == ChartKind::Area { *clip } else { None };
                     for &(ix, (cx_, cy), _) in run {
                         if dots {
-                            paint_dot(window, cx_, cy, SMALL_DOT, colors[*s][ix], None);
+                            clipped(window, dot_clip, &mut |window| paint_dot(window, cx_, cy, SMALL_DOT, colors[*s][ix], None));
                         }
                         if labels {
                             let text = if category_labels {
@@ -1010,6 +1108,24 @@ fn paint_plot(
             }
         }
     }
+}
+
+/// How far right a line is drawn once `t` of its length is: Recharts draws lines in with a
+/// growing dash, so steep stretches take longer than flat ones. Measured along the points.
+fn drawn_to(runs: &[Vec<(f32, f32)>], t: f32) -> f32 {
+    let segments: Vec<((f32, f32), (f32, f32))> = runs.iter().flat_map(|run| run.windows(2).map(|w| (w[0], w[1]))).collect();
+    let length = |(a, b): &((f32, f32), (f32, f32))| (b.0 - a.0).hypot(b.1 - a.1);
+    let total: f32 = segments.iter().map(length).sum();
+    let mut left = total * t;
+    for segment in &segments {
+        let piece = length(segment);
+        if left <= piece {
+            let (a, b) = segment;
+            return a.0 + (b.0 - a.0) * if piece > 0.0 { left / piece } else { 1.0 };
+        }
+        left -= piece;
+    }
+    segments.last().map_or(f32::MAX, |(_, b)| b.0)
 }
 
 /// A round dot; with `ring`, outlined in the background color so it stands off the line.
@@ -1351,7 +1467,7 @@ impl RenderOnce for PieChart {
                             });
                         }
                     })
-                    .child(grow_in(div().size_full(), plot, progress, grow_key))
+                    .child(grow_in(div().size_full(), plot, progress, grow_key, GROW))
                     .children(center),
             )
             .children(legend)
@@ -1707,7 +1823,7 @@ impl RenderOnce for RadarChart {
                                     });
                                 }
                             })
-                            .child(grow_in(div().size_full(), plot, progress, grow_key)),
+                            .child(grow_in(div().size_full(), plot, progress, grow_key, GROW)),
                     )
                     .children(tooltip),
             )
@@ -1908,7 +2024,7 @@ impl RenderOnce for RadialChart {
             .w_full()
             .flex()
             .justify_center()
-            .child(div().relative().size(self.size).child(grow_in(div().size_full(), plot, progress, grow_key)).children(center))
+            .child(div().relative().size(self.size).child(grow_in(div().size_full(), plot, progress, grow_key, GROW)).children(center))
     }
 }
 
