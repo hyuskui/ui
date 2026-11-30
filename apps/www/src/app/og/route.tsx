@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { ImageResponse } from "next/og";
 
+import { STAR_PATH } from "@/components/logo";
 import { headline, tagline } from "@/lib/metadata";
 
 const fonts = Promise.all([
@@ -46,14 +47,8 @@ export async function GET(request: Request) {
           </div>
         </div>
 
-        <svg
-          width="52"
-          height="52"
-          viewBox="0 0 32 32"
-          style={{ position: "absolute", right: 104, bottom: 100 }}
-        >
-          <path d="M16 2.5 27.7 9.25v13.5L16 29.5 4.3 22.75V9.25Z" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinejoin="round" />
-          <path d="M16 10.5 20.8 13.25v5.5L16 21.5l-4.8-2.75v-5.5Z" fill="#ef6a2e" />
+        <svg width="56" height="56" viewBox="136 136 982 982" style={{ position: "absolute", right: 100, bottom: 98 }}>
+          <path d={STAR_PATH} fill="#fff" />
         </svg>
       </div>
     ),
