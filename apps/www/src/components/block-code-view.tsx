@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronRight, File, Folder } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { CopyButton } from "@/components/copy-button";
 import { cn } from "@/lib/utils";
@@ -38,9 +38,35 @@ function buildTree(files: HighlightedFile[]): TreeNode[] {
 
 /**
  * The code half of a block, as on ui.shadcn.com/blocks: a "Files" tree on the left and the
- * selected file on the right, with its path, a copy button and line numbers.
+ * selected file on the right, with its path, a copy button and line numbers. The files load
+ * from /blocks/code/<name> when the Code tab first opens.
  */
-export function BlockCodeView({ files, height }: { files: HighlightedFile[]; height: number }) {
+export function BlockCodeView({ name, height }: { name: string; height: number }) {
+  const [files, setFiles] = useState<HighlightedFile[] | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    fetch(`/blocks/code/${encodeURIComponent(name)}`)
+      .then((res) => (res.ok ? res.json() : Promise.reject(res.status)))
+      .then((data: { files: HighlightedFile[] }) => live && setFiles(data.files))
+      .catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+  }, [name]);
+
+  if (!files) {
+    return (
+      <div className="flex items-center justify-center bg-code text-sm text-muted-foreground" style={{ height }}>
+        {failed ? "Couldn't load the code." : "Loading code…"}
+      </div>
+    );
+  }
+  return <FileView files={files} height={height} />;
+}
+
+function FileView({ files, height }: { files: HighlightedFile[]; height: number }) {
   const tree = useMemo(() => buildTree(files), [files]);
   const [selected, setSelected] = useState(files[0]?.path);
   const [closed, setClosed] = useState<Set<string>>(new Set());

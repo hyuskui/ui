@@ -5,8 +5,6 @@ import { notFound } from "next/navigation";
 import { blocks } from "@/__registry__/blocks";
 import { BlockCodeView } from "@/components/block-code-view";
 import { BlockDisplay } from "@/components/block-display";
-import { highlight } from "@/lib/highlight";
-import { blockFiles } from "@/lib/block-files";
 import { blockTypes } from "@/lib/blocks";
 import { pageMetadata } from "@/lib/metadata";
 import { cn } from "@/lib/utils";
@@ -42,14 +40,7 @@ export default async function BlocksPage({ params }: PageProps<"/blocks/[type]">
   const { type } = await params;
   const blockType = available.find((t) => t.slug === type);
   if (!blockType) notFound();
-  const shown = await Promise.all(
-    blocksFor(type).map(async (block) => ({
-      block,
-      files: await Promise.all(
-        blockFiles(block).map(async (file) => ({ ...file, html: await highlight(file.code.trimEnd(), "rust") })),
-      ),
-    })),
-  );
+  const shown = blocksFor(type);
 
   return (
     <main>
@@ -93,8 +84,8 @@ export default async function BlocksPage({ params }: PageProps<"/blocks/[type]">
         </nav>
 
         <div className="flex flex-col gap-16">
-          {shown.map(({ block, files }) => (
-            <BlockDisplay key={block.name} block={block} code={<BlockCodeView files={files} height={PREVIEW_HEIGHT} />} />
+          {shown.map((block) => (
+            <BlockDisplay key={block.name} block={block} code={<BlockCodeView name={block.name} height={PREVIEW_HEIGHT} />} />
           ))}
         </div>
         {type === "featured" && (
