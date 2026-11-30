@@ -401,6 +401,9 @@ impl RenderOnce for Toaster {
                 let own_height = height_of(height);
                 let content = div()
                     .flex_1()
+                    // Without a zero minimum width, a long description widens the toast
+                    // instead of wrapping.
+                    .min_w_0()
                     .flex()
                     .items_center()
                     .gap_4()
@@ -408,6 +411,7 @@ impl RenderOnce for Toaster {
                     .child(
                         div()
                             .flex_1()
+                            .min_w_0()
                             .flex()
                             .flex_col()
                             .gap_1()

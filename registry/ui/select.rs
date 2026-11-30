@@ -50,6 +50,7 @@ pub struct Select {
     placeholder: SharedString,
     width: Pixels,
     disabled: bool,
+    invalid: bool,
     on_change: Option<ChangeHandler>,
     on_open_change: Option<OpenChangeHandler>,
 }
@@ -75,6 +76,7 @@ impl Select {
             placeholder: "Select an option".into(),
             width: px(180.0),
             disabled: false,
+            invalid: false,
             on_change: None,
             on_open_change: None,
         }
@@ -110,6 +112,12 @@ impl Select {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Draws a destructive border and ring, like `aria-invalid` on shadcn/ui's trigger.
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.invalid = invalid;
         self
     }
 
@@ -221,15 +229,20 @@ impl RenderOnce for Select {
             .px_3()
             .rounded(theme.radius)
             .border_1()
-            .border_color(if trigger_focused { theme.ring } else { theme.input })
+            .border_color(match (self.invalid, trigger_focused) {
+                (true, _) => theme.destructive,
+                (false, true) => theme.ring,
+                (false, false) => theme.input,
+            })
             .bg(theme.background)
             .text_sm()
             .map(|this| {
                 // GPUI shadows fill the element's whole shape; the opaque background keeps
                 // the focus ring to the outside of the border.
                 if trigger_focused {
+                    let ring = if self.invalid { theme.destructive.opacity(0.2) } else { theme.ring.opacity(0.5) };
                     this.shadow(vec![BoxShadow {
-                        color: theme.ring.opacity(0.5),
+                        color: ring,
                         offset: point(px(0.), px(0.)),
                         blur_radius: px(0.),
                         spread_radius: px(3.),

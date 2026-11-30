@@ -115,6 +115,8 @@ impl RenderOnce for Field {
                 .child(
                     div()
                         .flex_1()
+                        // Lets long helper text wrap instead of pushing the control out.
+                        .min_w_0()
                         .flex()
                         .flex_col()
                         .gap_1()
