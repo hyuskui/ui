@@ -26,7 +26,7 @@ impl Render for ProgressControlled {
             .flex_col()
             .gap_6()
             .w(px(384.0))
-            .child(Progress::new(self.value).label("Progress").show_value(true))
+            .child(Progress::new(self.value).id("progress-controlled").label("Progress").show_value(true))
             .child(
                 Slider::new("progress-controlled", self.value).on_change(cx.listener(
                     |this, value: &f32, _, cx| {

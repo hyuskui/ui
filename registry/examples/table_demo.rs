@@ -10,7 +10,7 @@ const INVOICES: [[&str; 4]; 4] = [
 ];
 
 pub fn table_demo() -> impl IntoElement {
-    let table = Table::new()
+    let table = Table::new().id("table-demo")
         .column(TableColumn::new("Invoice").width(px(100.0)))
         .column(TableColumn::new("Status"))
         .column(TableColumn::new("Method"))

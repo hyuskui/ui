@@ -15,7 +15,7 @@ const INVOICES: [[&str; 4]; 3] = [
 ];
 
 pub fn table_footer() -> impl IntoElement {
-    let table = Table::new()
+    let table = Table::new().id("table-footer")
         .column(TableColumn::new("Invoice").width(px(100.0)))
         .column(TableColumn::new("Status"))
         .column(TableColumn::new("Method"))

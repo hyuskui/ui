@@ -30,7 +30,7 @@ impl Render for TableActions {
         let theme = cx.theme().clone();
         let accent = theme.accent;
 
-        let mut table = Table::new()
+        let mut table = Table::new().id("table-actions")
             .column(TableColumn::new("Product"))
             .column(TableColumn::new("Price").width(px(110.0)).align_end())
             .column(TableColumn::new("").width(px(52.0)).align_end());

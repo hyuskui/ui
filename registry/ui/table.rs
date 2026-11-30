@@ -112,9 +112,9 @@ impl Table {
 
 impl RenderOnce for Table {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let (border, row_hover, fg, muted_fg) = {
+        let (border, row_hover, selected_bg, fg, muted_fg) = {
             let theme = cx.theme();
-            (theme.border, theme.muted.opacity(0.5), theme.foreground, theme.muted_foreground)
+            (theme.border, theme.muted.opacity(0.5), theme.muted, theme.foreground, theme.muted_foreground)
         };
         let columns = self.columns;
 
@@ -153,7 +153,6 @@ impl RenderOnce for Table {
         // The last body row only keeps its rule when a footer follows it.
         let last = self.rows.len().saturating_sub(1);
         let has_footer = self.footer.is_some();
-        let selected_bg = theme.muted;
         let id = self.id;
         let rows: Vec<AnyElement> = self
             .rows
