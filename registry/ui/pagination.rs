@@ -31,6 +31,9 @@ pub struct Pagination {
     page: usize,
     total_pages: usize,
     on_change: Option<ChangeHandler>,
+    controls: bool,
+    page_numbers: bool,
+    icon_only: bool,
 }
 
 impl Pagination {
@@ -40,7 +43,29 @@ impl Pagination {
             page,
             total_pages,
             on_change: None,
+            controls: true,
+            page_numbers: true,
+            icon_only: false,
         }
+    }
+
+    /// Shows the Previous and Next links. On by default; turn off for a bare row of page numbers.
+    pub fn controls(mut self, controls: bool) -> Self {
+        self.controls = controls;
+        self
+    }
+
+    /// Shows the numbered page links. On by default; turn off to page with Previous and Next
+    /// alone, as in data tables.
+    pub fn page_numbers(mut self, page_numbers: bool) -> Self {
+        self.page_numbers = page_numbers;
+        self
+    }
+
+    /// Draws Previous and Next as square chevron buttons without their labels.
+    pub fn icon_only(mut self, icon_only: bool) -> Self {
+        self.icon_only = icon_only;
+        self
     }
 
     pub fn on_change(mut self, handler: impl Fn(&usize, &mut Window, &mut App) + 'static) -> Self {
@@ -114,42 +139,53 @@ impl RenderOnce for Pagination {
                 })
         };
 
+        let icon_only = self.icon_only;
         let mut children: Vec<AnyElement> = Vec::new();
-        children.push(
-            item("previous".into(), (page > 1).then(|| page - 1), false)
-                .pl(px(10.0))
-                .pr(px(12.0))
-                .child(icon(CHEVRON_LEFT))
-                .child("Previous")
-                .into_any_element(),
-        );
-        for (ix, slot) in slots(page, total).into_iter().enumerate() {
-            children.push(match slot {
-                Slot::Page(number) => {
-                    let active = number == page;
-                    item(format!("page-{number}").into(), (!active).then_some(number), active)
-                        .child(number.to_string())
-                        .into_any_element()
+        if self.controls {
+            let previous = item("previous".into(), (page > 1).then(|| page - 1), false)
+                .child(icon(CHEVRON_LEFT));
+            children.push(
+                if icon_only {
+                    previous
+                } else {
+                    previous.pl(px(10.0)).pr(px(12.0)).child("Previous")
                 }
-                Slot::Gap => div()
-                    .id(("gap", ix))
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .size(ITEM)
-                    .child(icon(ELLIPSIS))
-                    .into_any_element(),
-            });
+                .into_any_element(),
+            );
         }
-        children.push(
-            item("next".into(), (page < total).then(|| page + 1), false)
-                .pl(px(12.0))
-                .pr(px(10.0))
-                .child("Next")
+        if self.page_numbers {
+            for (ix, slot) in slots(page, total).into_iter().enumerate() {
+                children.push(match slot {
+                    Slot::Page(number) => {
+                        let active = number == page;
+                        item(format!("page-{number}").into(), (!active).then_some(number), active)
+                            .child(number.to_string())
+                            .into_any_element()
+                    }
+                    Slot::Gap => div()
+                        .id(("gap", ix))
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .size(ITEM)
+                        .child(icon(ELLIPSIS))
+                        .into_any_element(),
+                });
+            }
+        }
+        if self.controls {
+            let next = item("next".into(), (page < total).then(|| page + 1), false);
+            children.push(
+                if icon_only {
+                    next
+                } else {
+                    next.pl(px(12.0)).pr(px(10.0)).child("Next")
+                }
                 .child(icon(CHEVRON_RIGHT))
                 .into_any_element(),
-        );
+            );
+        }
 
         div().id(self.id).flex().items_center().gap_1().children(children)
     }
