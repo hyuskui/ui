@@ -7,15 +7,15 @@ import { Code, DocsPage, H2, P } from "@/components/docs-page";
 
 export const metadata: Metadata = pageMetadata({
   title: "CLI",
-  description: "Add components to your project with cargo.",
+  description: "Add components to your project from the command line.",
   path: "/docs/cli",
 });
 
 const commands: [string, string][] = [
-  ["cargo hyuskui init", "Writes src/theme.rs, creates src/ui/mod.rs, and declares both modules in main.rs or lib.rs."],
-  ["cargo hyuskui add <component...>", "Copies components into src/ui/ and registers them in mod.rs. Runs init first if needed. --all adds everything; --overwrite replaces existing files."],
-  ["cargo hyuskui diff <component>", "Shows how your copy differs from the latest registry version."],
-  ["cargo hyuskui list", "Lists every component in the registry."],
+  ["hyuskui init", "Writes src/theme.rs, creates src/ui/mod.rs, and declares both modules in main.rs or lib.rs."],
+  ["hyuskui add <component...>", "Copies components into src/ui/ and registers them in mod.rs. Runs init first if needed. --all adds everything; --overwrite replaces existing files."],
+  ["hyuskui diff <component>", "Shows how your copy differs from the latest registry version."],
+  ["hyuskui list", "Lists every component in the registry."],
 ];
 
 export default function CliPage() {
@@ -23,13 +23,13 @@ export default function CliPage() {
     <DocsPage
       href="/docs/cli"
       title="CLI"
-      description="Add components to your project with cargo."
+      description="Add components to your project from the command line."
     >
       <P>
-        <Code>cargo-hyuskui</Code> is a cargo subcommand. Once installed, run it as <Code>cargo hyuskui</Code> from
+        Install the <Code>hyuskui</Code> command with cargo, then run it from
         anywhere inside your project. The components are bundled into the binary, so it works offline.
       </P>
-      <InlineCommand command="cargo install --git https://github.com/hyuskui/ui cargo-hyuskui" />
+      <InlineCommand command="cargo install --git https://github.com/hyuskui/ui hyuskui" />
 
       <H2>Commands</H2>
       <div className="overflow-hidden rounded-lg border">

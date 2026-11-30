@@ -5,7 +5,7 @@ import { DocsPage } from "@/components/docs-page";
 import { docsNav } from "@/lib/docs-nav";
 import { pageMetadata } from "@/lib/metadata";
 
-const description = "Every component in hyuskui. Add any of them with cargo hyuskui add.";
+const description = "Every component in hyuskui. Add any of them with hyuskui add.";
 
 export const metadata: Metadata = pageMetadata({ title: "Components", description, path: "/docs/components" });
 

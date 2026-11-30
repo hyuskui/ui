@@ -60,7 +60,7 @@ function AlertDemo() {
     <div className="flex w-full max-w-md flex-col gap-3">
       <HAlert
         title="Update available"
-        description="hyuskui 0.2 adds Tabs and Avatar. Run `cargo hyuskui diff` to see changes."
+        description="hyuskui 0.2 adds Tabs and Avatar. Run `hyuskui diff` to see changes."
       />
       <HAlert title="Build failed" description="The GPU process exited unexpectedly." variant="destructive" />
     </div>

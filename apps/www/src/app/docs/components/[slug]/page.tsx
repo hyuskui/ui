@@ -76,7 +76,7 @@ export default async function ComponentPage({ params }: PageProps<"/docs/compone
       <InstallTabs
         command={
           <>
-            <InlineCommand command={`cargo hyuskui add ${componentSlug(item.name)}`} />
+            <InlineCommand command={`hyuskui add ${componentSlug(item.name)}`} />
             <P>
               Copies <Code>src/ui/{item.name}.rs</Code> into your project, along with any components it depends on, and
               registers the module in <Code>src/ui/mod.rs</Code>.

@@ -4,7 +4,7 @@ export const siteUrl = "https://ui.hyuskui.com";
 export const siteName = "hyuskui/ui";
 export const headline = "Native components for GPUI";
 export const tagline =
-  "Well-designed components for GPUI, the GPU-accelerated Rust UI framework. Copy them into your app with cargo hyuskui and make them your own.";
+  "Well-designed components for GPUI, the GPU-accelerated Rust UI framework. Copy them into your app with hyuskui and make them your own.";
 
 /** The generated share image for a page, like ui.shadcn.com/og?title=…&description=…. */
 export function ogImageUrl(title: string, description: string) {

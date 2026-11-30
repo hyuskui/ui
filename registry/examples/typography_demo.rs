@@ -35,7 +35,7 @@ pub fn typography_demo() -> impl IntoElement {
                         .items_center()
                         .gap_2()
                         .child(Typography::small("Run"))
-                        .child(Typography::inline_code("cargo hyuskui init")),
+                        .child(Typography::inline_code("hyuskui init")),
                 )
                 .child(Typography::large("Are you absolutely sure?"))
                 .child(Typography::muted("Enter your email address.")),
