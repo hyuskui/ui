@@ -10,5 +10,5 @@ export const siteConfig = {
   description:
     "Beautifully crafted, copy-and-own components for GPUI, the GPU-accelerated Rust UI framework.",
   github: "https://github.com/hyuskui",
-  repo: "https://github.com/hyuskui/hyuskui",
+  repo: "https://github.com/hyuskui/ui",
 };
