@@ -1,11 +1,12 @@
-//! Bar, line, area and pie charts drawn natively. shadcn/ui wraps Recharts; GPUI has no
+//! Bar, line, area, pie, radar and radial charts drawn natively. shadcn/ui wraps Recharts; GPUI has no
 //! charting library, so this file scales the axes, paints shapes on a `canvas()` and lays text
 //! out as ordinary divs around it.
 //!
 //! The file has three layers. Use a lower one to draw a chart it doesn't ship:
 //! - [`scale`]: maps values to positions and picks round tick values.
 //! - [`shape`]: turns points into GPUI paths (curves, pie sectors).
-//! - [`Chart`] and [`PieChart`]: ready-made charts with axes, tooltip and legend.
+//! - [`Chart`], [`PieChart`], [`RadarChart`] and [`RadialChart`]: ready-made charts with
+//!   axes, tooltips and legends.
 
 use std::cell::Cell;
 use std::f32::consts::TAU;
@@ -1286,6 +1287,549 @@ impl RenderOnce for PieChart {
                     .children(center),
             )
             .children(legend)
+    }
+}
+
+/// The web behind a radar chart.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum RadarGrid {
+    /// Polygons through each tick, joined by spokes, as Recharts draws by default.
+    #[default]
+    Polygon,
+    /// Circles through each tick, joined by spokes.
+    Circle,
+    /// Only the spokes.
+    Spokes,
+    /// Nothing behind the data.
+    None,
+}
+
+/// Values around a circle, one spoke per category: good for comparing profiles.
+#[derive(IntoElement)]
+pub struct RadarChart {
+    id: ElementId,
+    categories: Vec<SharedString>,
+    series: Vec<ChartSeries>,
+    size: Pixels,
+    grid: RadarGrid,
+    grid_fill: bool,
+    fill: bool,
+    dots: bool,
+    labels: bool,
+    legend: bool,
+    format: Option<Formatter>,
+}
+
+impl RadarChart {
+    pub fn new(id: impl Into<ElementId>) -> Self {
+        Self {
+            id: id.into(),
+            categories: Vec::new(),
+            series: Vec::new(),
+            size: px(240.0),
+            grid: RadarGrid::Polygon,
+            grid_fill: false,
+            fill: true,
+            dots: false,
+            labels: false,
+            legend: true,
+            format: None,
+        }
+    }
+
+    pub fn categories<S: Into<SharedString>>(mut self, categories: impl IntoIterator<Item = S>) -> Self {
+        self.categories = categories.into_iter().map(Into::into).collect();
+        self
+    }
+
+    pub fn series(mut self, series: ChartSeries) -> Self {
+        self.series.push(series);
+        self
+    }
+
+    pub fn size(mut self, size: Pixels) -> Self {
+        self.size = size;
+        self
+    }
+
+    pub fn grid(mut self, grid: RadarGrid) -> Self {
+        self.grid = grid;
+        self
+    }
+
+    /// Shades the grid's rings in alternating tints.
+    pub fn grid_fill(mut self, grid_fill: bool) -> Self {
+        self.grid_fill = grid_fill;
+        self
+    }
+
+    /// Whether each series' shape is filled. Off draws only its outline.
+    pub fn fill(mut self, fill: bool) -> Self {
+        self.fill = fill;
+        self
+    }
+
+    pub fn dots(mut self, dots: bool) -> Self {
+        self.dots = dots;
+        self
+    }
+
+    /// Writes each category's values beside its spoke label.
+    pub fn labels(mut self, labels: bool) -> Self {
+        self.labels = labels;
+        self
+    }
+
+    pub fn legend(mut self, legend: bool) -> Self {
+        self.legend = legend;
+        self
+    }
+
+    pub fn format(mut self, format: impl Fn(f64) -> SharedString + 'static) -> Self {
+        self.format = Some(Rc::new(format));
+        self
+    }
+}
+
+/// Room around a radar chart for its spoke labels.
+const SPOKE_LABEL_ROOM: f32 = 34.0;
+
+impl RenderOnce for RadarChart {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let hover = window.use_keyed_state(self.id.clone(), cx, |_, _| None::<usize>);
+        let theme = cx.theme().clone();
+        let palette = chart_colors(&theme);
+        let count = self.categories.len();
+        let hovered = hover.read(cx).filter(|&ix| ix < count);
+        let colors: Vec<Hsla> =
+            self.series.iter().enumerate().map(|(s, series)| series.color.unwrap_or(palette[s % palette.len()])).collect();
+        let values: Vec<Vec<f64>> = self
+            .series
+            .iter()
+            .map(|series| (0..count).map(|ix| series.values.get(ix).copied().filter(|v| v.is_finite()).unwrap_or(0.0).max(0.0)).collect())
+            .collect();
+        let max = values.iter().flatten().fold(0.0f64, |max, &v| max.max(v));
+        let scale = LinearScale::nice(0.0, max, TICKS);
+        let value_text: Rc<dyn Fn(f64) -> SharedString> = {
+            let format = self.format.clone();
+            Rc::new(move |value: f64| format.as_ref().map_or_else(|| default_value_text(value), |format| format(value)))
+        };
+
+        // Spoke `ix` points straight up for the first category, then clockwise.
+        let angle = move |ix: usize| ix as f32 / count.max(1) as f32 * TAU;
+        let bounds = Rc::new(Cell::new(None::<Bounds<Pixels>>));
+        let plot = {
+            let bounds = bounds.clone();
+            let (categories, values, colors, value_text) = (self.categories.clone(), values.clone(), colors.clone(), value_text.clone());
+            let (grid, grid_fill, fill_shapes, dots, labels) = (self.grid, self.grid_fill, self.fill, self.dots, self.labels);
+            let (border, muted, foreground, muted_foreground, background) =
+                (theme.border, theme.muted, theme.foreground, theme.muted_foreground, theme.background);
+            canvas(
+                move |b, _, _| bounds.set(Some(b)),
+                move |b, _, window, cx| {
+                    if count < 3 {
+                        return;
+                    }
+                    let (cx_, cy) = (f32::from(b.center().x), f32::from(b.center().y));
+                    let radius = f32::from(b.size.width.min(b.size.height)) / 2.0 - SPOKE_LABEL_ROOM;
+                    let at = |r: f32, ix: usize| (cx_ + r * angle(ix).sin(), cy - r * angle(ix).cos());
+                    let ring = |r: f32| -> Vec<(f32, f32)> { (0..count).map(|ix| at(r, ix)).collect() };
+                    let polygon = |points: &[(f32, f32)], filled: bool| {
+                        let mut builder = if filled {
+                            PathBuilder::fill()
+                        } else {
+                            PathBuilder::fill().with_style(PathStyle::Stroke(StrokeOptions { line_width: 1.0, ..Default::default() }))
+                        };
+                        builder.move_to(point(px(points[0].0), px(points[0].1)));
+                        for p in &points[1..] {
+                            builder.line_to(point(px(p.0), px(p.1)));
+                        }
+                        builder.close();
+                        builder.build().ok()
+                    };
+                    let circle = |r: f32, filled: bool| {
+                        let mut builder = if filled {
+                            PathBuilder::fill()
+                        } else {
+                            PathBuilder::fill().with_style(PathStyle::Stroke(StrokeOptions { line_width: 1.0, ..Default::default() }))
+                        };
+                        builder.move_to(point(px(cx_), px(cy - r)));
+                        builder.arc_to(point(px(r), px(r)), px(0.0), false, true, point(px(cx_), px(cy + r)));
+                        builder.arc_to(point(px(r), px(r)), px(0.0), false, true, point(px(cx_), px(cy - r)));
+                        builder.close();
+                        builder.build().ok()
+                    };
+
+                    // Rings from the outside in, so inner fills sit on top of outer ones.
+                    let ticks: Vec<f64> = scale.ticks().into_iter().filter(|&t| t > 0.0).collect();
+                    for (k, &tick) in ticks.iter().enumerate().rev() {
+                        let r = radius * (1.0 - scale.ratio(tick));
+                        if grid_fill && grid != RadarGrid::None {
+                            let tint = if k % 2 == 0 { muted } else { background };
+                            let path = if grid == RadarGrid::Circle { circle(r, true) } else { polygon(&ring(r), true) };
+                            if let Some(path) = path {
+                                window.paint_path(path, tint);
+                            }
+                        }
+                        let outline = match grid {
+                            RadarGrid::Polygon => polygon(&ring(r), false),
+                            RadarGrid::Circle => circle(r, false),
+                            RadarGrid::Spokes | RadarGrid::None => None,
+                        };
+                        if let Some(path) = outline {
+                            window.paint_path(path, border);
+                        }
+                    }
+                    if grid != RadarGrid::None {
+                        for ix in 0..count {
+                            let (x, y) = at(radius, ix);
+                            let mut builder =
+                                PathBuilder::fill().with_style(PathStyle::Stroke(StrokeOptions { line_width: 1.0, ..Default::default() }));
+                            builder.move_to(point(px(cx_), px(cy)));
+                            builder.line_to(point(px(x), px(y)));
+                            if let Ok(path) = builder.build() {
+                                window.paint_path(path, border);
+                            }
+                        }
+                    }
+
+                    for (s, series) in values.iter().enumerate() {
+                        let points: Vec<(f32, f32)> =
+                            series.iter().enumerate().map(|(ix, &v)| at(radius * (1.0 - scale.ratio(v)), ix)).collect();
+                        if fill_shapes {
+                            if let Some(path) = polygon(&points, true) {
+                                window.paint_path(path, colors[s].opacity(0.6));
+                            }
+                        }
+                        let mut builder = PathBuilder::fill().with_style(PathStyle::Stroke(StrokeOptions {
+                            line_width: LINE_WIDTH,
+                            line_join: LineJoin::Round,
+                            ..Default::default()
+                        }));
+                        builder.move_to(point(px(points[0].0), px(points[0].1)));
+                        for p in &points[1..] {
+                            builder.line_to(point(px(p.0), px(p.1)));
+                        }
+                        builder.close();
+                        if let Ok(path) = builder.build() {
+                            window.paint_path(path, colors[s]);
+                        }
+                        for (ix, &(x, y)) in points.iter().enumerate() {
+                            if dots || hovered == Some(ix) {
+                                let ring = (hovered == Some(ix)).then_some(background);
+                                paint_dot(window, x, y, if ring.is_some() { DOT_SIZE } else { SMALL_DOT }, colors[s], ring);
+                            }
+                        }
+                    }
+
+                    // Spoke labels: the category, and with `labels`, its values under it.
+                    for ix in 0..count {
+                        let a = angle(ix);
+                        let (x, y) = at(radius + 10.0, ix);
+                        let anchor = match (a.sin(), a.cos()) {
+                            (s, _) if s > 0.3 => Anchor::Right,
+                            (s, _) if s < -0.3 => Anchor::Left,
+                            (_, c) if c > 0.0 => Anchor::Above,
+                            _ => Anchor::Below,
+                        };
+                        let color = if hovered == Some(ix) { foreground } else { muted_foreground };
+                        let text = if labels {
+                            let numbers: Vec<String> = values.iter().map(|series| value_text(series[ix]).to_string()).collect();
+                            SharedString::from(format!("{} {}", categories[ix], numbers.join(" / ")))
+                        } else {
+                            categories[ix].clone()
+                        };
+                        paint_text(window, cx, text, x, y, anchor, color);
+                    }
+                },
+            )
+            .size_full()
+        };
+
+        let pointer = {
+            let hover = hover.clone();
+            move |position: gpui::Point<Pixels>, cx: &mut App| {
+                let Some(b) = bounds.get() else { return };
+                let dx = f32::from(position.x - b.center().x);
+                let dy = f32::from(position.y - b.center().y);
+                // The nearest spoke to the pointer's angle.
+                let turn = dx.atan2(-dy).rem_euclid(TAU) / TAU;
+                let next = (count > 0).then(|| ((turn * count as f32).round() as usize) % count);
+                hover.update(cx, |hover, cx| {
+                    if *hover != next {
+                        *hover = next;
+                        cx.notify();
+                    }
+                });
+            }
+        };
+        let clear = hover.clone();
+
+        let tooltip = hovered.map(|ix| {
+            div()
+                .absolute()
+                .top_0()
+                .right_0()
+                .min_w(px(120.0))
+                .flex()
+                .flex_col()
+                .gap(px(6.0))
+                .px(px(10.0))
+                .py(px(8.0))
+                .rounded(theme.radius)
+                .border_1()
+                .border_color(theme.border)
+                .bg(theme.background)
+                .shadow_lg()
+                .child(div().font_weight(FontWeight::MEDIUM).text_color(theme.foreground).child(self.categories[ix].clone()))
+                .children(self.series.iter().enumerate().map(|(s, series)| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .children(swatch(Indicator::Dot, colors[s]))
+                        .child(div().flex_1().text_color(theme.muted_foreground).child(series.label.clone()))
+                        .child(div().pl_4().font_family(MONO).text_color(theme.foreground).child(value_text(values[s][ix])))
+                }))
+        });
+
+        let legend = self.legend.then(|| {
+            div().flex().flex_wrap().justify_center().gap_4().pt_3().children(self.series.iter().enumerate().map(|(s, series)| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .text_color(theme.foreground)
+                    .child(div().size(px(8.0)).flex_none().rounded(px(2.0)).bg(colors[s]))
+                    .child(series.label.clone())
+            }))
+        });
+
+        div()
+            .id(self.id)
+            .w_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .text_xs()
+            .line_height(px(16.0))
+            .text_color(theme.muted_foreground)
+            .child(
+                div()
+                    .relative()
+                    .w_full()
+                    .flex()
+                    .justify_center()
+                    .child(
+                        div()
+                            .id("radar-plot")
+                            .relative()
+                            .size(self.size)
+                            .on_mouse_move(move |event, _, cx| pointer(event.position, cx))
+                            .on_hover(move |hovered, _, cx| {
+                                if !*hovered {
+                                    clear.update(cx, |hover, cx| {
+                                        *hover = None;
+                                        cx.notify();
+                                    });
+                                }
+                            })
+                            .child(plot),
+                    )
+                    .children(tooltip),
+            )
+            .children(legend)
+    }
+}
+
+/// Bars bent into arcs: one ring per value, or the values stacked along a single arc.
+#[derive(IntoElement)]
+pub struct RadialChart {
+    id: ElementId,
+    bars: Vec<Slice>,
+    size: Pixels,
+    start: f32,
+    sweep: f32,
+    inner_radius: f32,
+    max: Option<f64>,
+    stacked: bool,
+    track: bool,
+    labels: bool,
+    center: Option<(SharedString, SharedString)>,
+    format: Option<Formatter>,
+}
+
+impl RadialChart {
+    pub fn new(id: impl Into<ElementId>) -> Self {
+        Self {
+            id: id.into(),
+            bars: Vec::new(),
+            size: px(240.0),
+            start: 0.0,
+            sweep: 360.0,
+            inner_radius: 0.3,
+            max: None,
+            stacked: false,
+            track: false,
+            labels: false,
+            center: None,
+            format: None,
+        }
+    }
+
+    pub fn bar(mut self, bar: Slice) -> Self {
+        self.bars.push(bar);
+        self
+    }
+
+    pub fn size(mut self, size: Pixels) -> Self {
+        self.size = size;
+        self
+    }
+
+    /// The arc the bars run along, in degrees clockwise from 12 o'clock. The default is a
+    /// full circle; `(-90.0, 180.0)` is a half circle opening downward.
+    pub fn arc(mut self, start_degrees: f32, sweep_degrees: f32) -> Self {
+        self.start = start_degrees;
+        self.sweep = sweep_degrees.clamp(1.0, 360.0);
+        self
+    }
+
+    /// Hole size as a share of the radius.
+    pub fn inner_radius(mut self, ratio: f32) -> Self {
+        self.inner_radius = ratio.clamp(0.0, 0.95);
+        self
+    }
+
+    /// The value a full arc stands for. Defaults to the largest bar, or the total when stacked.
+    pub fn max(mut self, max: f64) -> Self {
+        self.max = Some(max);
+        self
+    }
+
+    /// Puts every bar end to end along one arc instead of one ring each.
+    pub fn stacked(mut self, stacked: bool) -> Self {
+        self.stacked = stacked;
+        self
+    }
+
+    /// Draws each ring's full length in a muted tint behind its bar.
+    pub fn track(mut self, track: bool) -> Self {
+        self.track = track;
+        self
+    }
+
+    /// Writes each bar's name at its start.
+    pub fn labels(mut self, labels: bool) -> Self {
+        self.labels = labels;
+        self
+    }
+
+    /// A large value and a caption in the middle.
+    pub fn center(mut self, value: impl Into<SharedString>, caption: impl Into<SharedString>) -> Self {
+        self.center = Some((value.into(), caption.into()));
+        self
+    }
+
+    pub fn format(mut self, format: impl Fn(f64) -> SharedString + 'static) -> Self {
+        self.format = Some(Rc::new(format));
+        self
+    }
+}
+
+impl RenderOnce for RadialChart {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let palette = chart_colors(&theme);
+        let bars: Vec<(SharedString, f64, Hsla)> = self
+            .bars
+            .iter()
+            .enumerate()
+            .map(|(ix, bar)| (bar.label.clone(), if bar.value.is_finite() { bar.value.max(0.0) } else { 0.0 }, bar.color.unwrap_or(palette[ix % palette.len()])))
+            .collect();
+        let total: f64 = bars.iter().map(|bar| bar.1).sum();
+        let largest = bars.iter().fold(0.0f64, |max, bar| max.max(bar.1));
+        let max = self.max.unwrap_or(if self.stacked { total } else { largest }).max(f64::MIN_POSITIVE);
+        let (start, sweep) = (self.start.to_radians(), self.sweep.to_radians());
+        let (stacked, track, labels, inner_ratio) = (self.stacked, self.track, self.labels, self.inner_radius);
+        let muted = theme.muted;
+        let on_bar = hsla(0.0, 0.0, 1.0, 0.95);
+
+        let plot = canvas(
+            |_, _, _| {},
+            move |b, _, window, cx| {
+                let center = (f32::from(b.center().x), f32::from(b.center().y));
+                let outer = f32::from(b.size.width.min(b.size.height)) / 2.0 - 4.0;
+                let inner = outer * inner_ratio;
+                if stacked {
+                    // One band; each bar picks up where the previous one ended.
+                    let mut at = start;
+                    if track {
+                        if let Some(path) = sector(center, inner, outer, start, start + sweep) {
+                            window.paint_path(path, muted);
+                        }
+                    }
+                    for (_, value, color) in &bars {
+                        let end = at + sweep * (*value / max) as f32;
+                        if let Some(path) = sector(center, inner, outer, at, end) {
+                            window.paint_path(path, *color);
+                        }
+                        at = end;
+                    }
+                    return;
+                }
+                // One ring per bar, the first on the outside.
+                let n = bars.len().max(1) as f32;
+                let band = (outer - inner) / n;
+                for (ix, (label, value, color)) in bars.iter().enumerate() {
+                    let r_out = outer - band * ix as f32;
+                    let r_in = r_out - band * 0.8;
+                    if track {
+                        if let Some(path) = sector(center, r_in, r_out, start, start + sweep) {
+                            window.paint_path(path, muted);
+                        }
+                    }
+                    let end = start + sweep * (*value / max) as f32;
+                    if let Some(path) = sector(center, r_in, r_out, start, end) {
+                        window.paint_path(path, *color);
+                    }
+                    if labels {
+                        // Just past the bar's start, along the middle of its ring.
+                        let a = start + 0.08;
+                        let r = (r_in + r_out) / 2.0;
+                        let (x, y) = (center.0 + r * a.sin(), center.1 - r * a.cos());
+                        paint_text(window, cx, label.clone(), x, y, Anchor::Right, on_bar);
+                    }
+                }
+            },
+        )
+        .size_full();
+
+        let center = self.center.map(|(value, caption)| {
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .child(
+                    div()
+                        .text_size(px(28.0))
+                        .line_height(px(34.0))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(theme.foreground)
+                        .child(value),
+                )
+                .child(div().text_xs().text_color(theme.muted_foreground).child(caption))
+        });
+
+        div()
+            .id(self.id)
+            .w_full()
+            .flex()
+            .justify_center()
+            .child(div().relative().size(self.size).child(plot).children(center))
     }
 }
 
