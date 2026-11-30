@@ -1,0 +1,108 @@
+use gpui::{
+    anchored, deferred, div, prelude::*, px, AnyElement, App, Bounds, ElementId, Pixels,
+    SharedString, Window,
+};
+
+use crate::theme::ActiveTheme;
+use crate::ui::popover::{placement, Align, Side};
+
+/// A short label shown next to its trigger while the pointer is over it.
+///
+/// GPUI's built-in `.tooltip()` places the label at the cursor; this one sits on a fixed side of
+/// the trigger like shadcn's.
+#[derive(IntoElement)]
+pub struct Tooltip {
+    id: ElementId,
+    text: SharedString,
+    trigger: Option<AnyElement>,
+    side: Side,
+}
+
+/// Hover is pointer state the app has no reason to own (shadcn leaves tooltips uncontrolled
+/// too), and the trigger's bounds are only known after layout, so both live here.
+#[derive(Default)]
+struct TooltipState {
+    hovered: bool,
+    trigger_bounds: Option<Bounds<Pixels>>,
+}
+
+impl Tooltip {
+    pub fn new(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Self {
+        Self {
+            id: id.into(),
+            text: text.into(),
+            trigger: None,
+            side: Side::Top,
+        }
+    }
+
+    /// The element that shows the tooltip on hover.
+    pub fn trigger(mut self, trigger: impl IntoElement) -> Self {
+        self.trigger = Some(trigger.into_any_element());
+        self
+    }
+
+    pub fn side(mut self, side: Side) -> Self {
+        self.side = side;
+        self
+    }
+}
+
+impl RenderOnce for Tooltip {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let state = window.use_keyed_state(self.id.clone(), cx, |_, _| TooltipState::default());
+        let (hovered, trigger_bounds) = {
+            let state = state.read(cx);
+            (state.hovered, state.trigger_bounds)
+        };
+        let theme = cx.theme();
+
+        let label = trigger_bounds.filter(|_| hovered).map(|bounds| {
+            let (anchor, corner, offset) = placement(self.side, Align::Center);
+            deferred(
+                anchored()
+                    .attach(bounds, corner)
+                    .anchor(anchor)
+                    .offset(offset)
+                    .snap_to_window_with_margin(px(8.0))
+                    .child(
+                        div()
+                            .px_3()
+                            .py(px(6.0))
+                            .rounded(px(6.0))
+                            .bg(theme.primary)
+                            .text_color(theme.primary_foreground)
+                            .text_xs()
+                            .child(self.text),
+                    ),
+            )
+            .with_priority(3)
+        });
+
+        let hover_state = state.clone();
+        let trigger = div()
+            .id("tooltip-trigger")
+            .on_hover(move |hovered, _, cx| {
+                hover_state.update(cx, |state, cx| {
+                    state.hovered = *hovered;
+                    cx.notify();
+                });
+            })
+            .children(self.trigger);
+
+        div()
+            .flex()
+            .on_children_prepainted(move |bounds, _, cx| {
+                state.update(cx, |state, cx| {
+                    let first = bounds.first().copied();
+                    if state.trigger_bounds != first {
+                        state.trigger_bounds = first;
+                        cx.notify();
+                    }
+                });
+            })
+            .id(self.id)
+            .child(trigger)
+            .children(label)
+    }
+}
