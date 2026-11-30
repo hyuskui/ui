@@ -79,16 +79,19 @@ export default async function ChartsPage({ params }: PageProps<"/charts/[type]">
         </nav>
 
         <div className="grid gap-10 md:grid-cols-2 md:gap-6 lg:grid-cols-3 xl:gap-10">
-          {examples.map((example, ix) => (
-            <ChartDisplay
-              key={example.name}
-              example={example}
-              label={chartType.label}
-              // The first chart of a tab spans the row, as on shadcn's page.
-              height={ix === 0 ? WIDE_HEIGHT : CARD_HEIGHT}
-              className={ix === 0 ? "md:col-span-2 lg:col-span-3" : undefined}
-            />
-          ))}
+          {examples.map((example) => {
+            // An interactive chart spans the row, as on shadcn's page.
+            const wide = example.name.endsWith("_interactive");
+            return (
+              <ChartDisplay
+                key={example.name}
+                example={example}
+                label={chartType.label}
+                height={wide ? WIDE_HEIGHT : CARD_HEIGHT}
+                className={wide ? "md:col-span-2 lg:col-span-3" : undefined}
+              />
+            );
+          })}
         </div>
       </section>
     </main>

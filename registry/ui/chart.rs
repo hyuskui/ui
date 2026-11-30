@@ -130,6 +130,9 @@ pub struct Chart {
     category_labels: bool,
     inside_labels: bool,
     active: Option<usize>,
+    open_tooltip: Option<usize>,
+    tooltip_total: bool,
+    tooltip_title: Option<Rc<dyn Fn(&SharedString) -> SharedString>>,
     height: Pixels,
     y_axis: bool,
     x_axis: bool,
@@ -158,6 +161,9 @@ impl Chart {
             category_labels: false,
             inside_labels: false,
             active: None,
+            open_tooltip: None,
+            tooltip_total: false,
+            tooltip_title: None,
             height: px(220.0),
             y_axis: true,
             x_axis: true,
@@ -274,6 +280,25 @@ impl Chart {
         self
     }
 
+    /// Shows the tooltip for one category from the start, before the pointer arrives. The
+    /// pointer still moves it, and it returns to this category when the pointer leaves.
+    pub fn open_tooltip(mut self, index: usize) -> Self {
+        self.open_tooltip = Some(index);
+        self
+    }
+
+    /// Adds a last tooltip row with the sum of every shown series.
+    pub fn tooltip_total(mut self, total: bool) -> Self {
+        self.tooltip_total = total;
+        self
+    }
+
+    /// Rewrites the tooltip's title from the category, e.g. "Jan 1" to "January 1, 2024".
+    pub fn tooltip_title(mut self, title: impl Fn(&SharedString) -> SharedString + 'static) -> Self {
+        self.tooltip_title = Some(Rc::new(title));
+        self
+    }
+
     /// How the tooltip marks each series: a dot, a line, a dashed line or nothing.
     pub fn indicator(mut self, indicator: Indicator) -> Self {
         self.indicator = indicator;
@@ -373,7 +398,7 @@ impl RenderOnce for Chart {
         let (hovered, visible) = {
             let state = state.read(cx);
             (
-                state.hover.filter(|&ix| ix < count && self.tooltip),
+                state.hover.or(self.open_tooltip).filter(|&ix| ix < count && self.tooltip),
                 state.hidden.iter().map(|hidden| !hidden).collect::<Vec<_>>(),
             )
         };
@@ -494,7 +519,10 @@ impl RenderOnce for Chart {
                         .flex()
                         .items_center()
                         .gap_2()
-                        .children(swatch(self.indicator, colors[s][ix]))
+                        .children(match series.icon {
+                            Some(icon) => Some(svg().data(icon).flex_none().size(px(12.0)).text_color(theme.muted_foreground).into_any_element()),
+                            None => swatch(self.indicator, colors[s][ix]),
+                        })
                         .child(div().flex_1().text_color(theme.muted_foreground).child(series.label.clone()))
                         .child(div().pl_4().font_family(MONO).text_color(theme.foreground).child(value_text(value))),
                 )
@@ -513,9 +541,25 @@ impl RenderOnce for Chart {
                 .bg(theme.background)
                 .shadow_lg()
                 .when(self.tooltip_label, |this| {
-                    this.child(div().font_weight(FontWeight::MEDIUM).text_color(theme.foreground).child(self.categories[ix].clone()))
+                    let category = &self.categories[ix];
+                    let title = self.tooltip_title.as_ref().map_or_else(|| category.clone(), |title| title(category));
+                    this.child(div().font_weight(FontWeight::MEDIUM).text_color(theme.foreground).child(title))
                 })
-                .children(rows);
+                .children(rows)
+                .when(self.tooltip_total, |this| {
+                    let total: f64 = (0..series_count).filter(|&s| visible[s]).filter_map(|s| values[s][ix]).sum();
+                    this.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .pt(px(6.0))
+                            .border_t_1()
+                            .border_color(theme.border)
+                            .child(div().flex_1().font_weight(FontWeight::MEDIUM).text_color(theme.foreground).child("Total"))
+                            .child(div().pl_4().font_family(MONO).text_color(theme.foreground).child(value_text(total))),
+                    )
+                });
             if horizontal {
                 // Beside the row, at the right, so it never covers the bar being read.
                 div().absolute().right(px(8.0)).top(relative(center)).h(px(0.0)).child(card.right_0().top(px(-20.0)))
