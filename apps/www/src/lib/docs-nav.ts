@@ -1,4 +1,6 @@
 import { registry } from "@/__registry__";
+import { aiElements } from "@/__registry__/ai";
+import { aiElementHref } from "@/lib/ai-elements";
 import { componentHref } from "@/lib/registry-types";
 
 /** `soon` marks a page for work that has not shipped yet. */
@@ -34,6 +36,14 @@ export const docsNav: NavSection[] = [
       .filter((item) => item.type === "registry:ui")
       .map((item) => ({ title: item.title, href: componentHref(item.name) }))
       .sort((a, b) => a.title.localeCompare(b.title)),
+  },
+  {
+    // Patterns for agentic interfaces, composed from the components above.
+    title: "AI Elements",
+    items: [
+      { title: "Introduction", href: "/docs/ai-elements" },
+      ...aiElements.map((element) => ({ title: element.title, href: aiElementHref(element.slug) })),
+    ],
   },
   {
     // Desktop and web share the GPUI components above; mobile gets its own native sets.

@@ -24,7 +24,7 @@ const searchGroups = ([
   ...docsNav.map(
     (section): CommandGroup => ({
       heading: section.title,
-      icon: section.title === "Components" ? "component" : "page",
+      icon: section.title === "Components" ? "component" : section.title === "AI Elements" ? "ai" : "page",
       items: section.items.filter((item) => !item.soon).map(({ title, href }) => ({ title, href })),
     }),
   ),
