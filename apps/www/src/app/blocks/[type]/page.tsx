@@ -3,11 +3,16 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { blocks } from "@/__registry__/blocks";
+import { BlockCodeView } from "@/components/block-code-view";
 import { BlockDisplay } from "@/components/block-display";
-import { CodeBlock } from "@/components/code-block";
+import { highlight } from "@/lib/highlight";
+import { blockFiles } from "@/lib/block-files";
 import { blockTypes } from "@/lib/blocks";
 import { pageMetadata } from "@/lib/metadata";
 import { cn } from "@/lib/utils";
+
+/** Matches the preview frame, so Preview and Code swap without the page jumping. */
+const PREVIEW_HEIGHT = 800;
 
 /** The blocks on a tab: Featured collects blocks marked `@featured`; the others go by type. */
 function blocksFor(slug: string) {
@@ -37,7 +42,14 @@ export default async function BlocksPage({ params }: PageProps<"/blocks/[type]">
   const { type } = await params;
   const blockType = available.find((t) => t.slug === type);
   if (!blockType) notFound();
-  const shown = blocksFor(type);
+  const shown = await Promise.all(
+    blocksFor(type).map(async (block) => ({
+      block,
+      files: await Promise.all(
+        blockFiles(block).map(async (file) => ({ ...file, html: await highlight(file.code.trimEnd(), "rust") })),
+      ),
+    })),
+  );
 
   return (
     <main>
@@ -81,12 +93,8 @@ export default async function BlocksPage({ params }: PageProps<"/blocks/[type]">
         </nav>
 
         <div className="flex flex-col gap-16">
-          {shown.map((block) => (
-            <BlockDisplay
-              key={block.name}
-              block={block}
-              code={<CodeBlock code={block.code} title={`src/${block.name}.rs`} className="rounded-none border-0" />}
-            />
+          {shown.map(({ block, files }) => (
+            <BlockDisplay key={block.name} block={block} code={<BlockCodeView files={files} height={PREVIEW_HEIGHT} />} />
           ))}
         </div>
         {type === "featured" && (

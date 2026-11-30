@@ -81,7 +81,7 @@ export function BlockDisplay({ block, code }: { block: Block; code: React.ReactN
         <div className={view === "preview" ? "block" : "hidden"}>
           <GpuiPreview name={`blocks/${block.name}`} height={PREVIEW_HEIGHT} run={run} />
         </div>
-        {view === "code" && <div className="max-h-[800px] overflow-auto">{code}</div>}
+        {view === "code" && code}
       </div>
     </section>
   );
