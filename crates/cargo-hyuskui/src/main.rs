@@ -71,7 +71,7 @@ fn run(cli: Hyuskui) -> Result<()> {
         Command::List => {
             let width = registry::components().map(|item| item.name.len()).max().unwrap_or(0);
             for item in registry::components() {
-                println!("{:width$}  {}", item.name, item.description);
+                println!("{:width$}  {}", item.name.replace('_', "-"), item.description);
             }
             Ok(())
         }
@@ -100,7 +100,7 @@ fn run(cli: Hyuskui) -> Result<()> {
             let project = Project::locate(cli.path)?;
             project.init()?;
             for name in &names {
-                project.add(registry::find(name).unwrap(), overwrite)?;
+                project.add(registry::find(name).expect("checked above"), overwrite)?;
             }
             project.check_gpui();
             Ok(())

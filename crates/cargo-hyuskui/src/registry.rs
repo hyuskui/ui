@@ -15,7 +15,9 @@ pub struct Item {
 
 include!(concat!(env!("OUT_DIR"), "/registry.rs"));
 
+/// Accepts the docs spelling (`input-otp`) as well as the module name (`input_otp`).
 pub fn find(name: &str) -> Option<&'static Item> {
+    let name = name.replace('-', "_");
     ITEMS.iter().find(|item| item.name == name)
 }
 
