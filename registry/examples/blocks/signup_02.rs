@@ -3,14 +3,16 @@
 //! A two column signup page with a cover image.
 //! @order 2
 
-use gpui::{div, prelude::*, px, svg, App, Context, Div, Entity, FontWeight, Window};
+use std::sync::{Arc, LazyLock};
+
+use gpui::{div, img, prelude::*, px, svg, App, Context, Div, Entity, FontWeight, Image, ImageFormat, Img, ObjectFit, Window};
 
 use crate::theme::ActiveTheme;
 use crate::ui::button::{Button, ButtonVariant};
 use crate::ui::field::Field;
 use crate::ui::input::TextInput;
 use crate::ui::label::Label;
-use crate::icons::{GALLERY_VERTICAL_END, GITHUB, IMAGE};
+use crate::icons::{GALLERY_VERTICAL_END, GITHUB};
 
 /// A two column signup page with a cover image. Inputs live in keyed state; wire submit to your auth.
 #[derive(Default)]
@@ -59,7 +61,7 @@ impl Render for Signup02 {
                     .child(brand(cx))
                     .child(div().flex_1().flex().items_center().justify_center().child(form)),
             )
-            .child(div().flex_1().child(cover(cx)))
+            .child(div().flex_1().min_w_0().child(cover()))
     }
 }
 
@@ -136,16 +138,13 @@ fn terms(cx: &App) -> Div {
         .child(link("Privacy Policy."))
 }
 
-/// A stand-in for the cover photo: swap in your own `img()`.
-fn cover(cx: &App) -> Div {
-    let theme = cx.theme();
-    div()
-        .size_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(theme.muted)
-        .child(svg().data(IMAGE).size(px(64.0)).text_color(theme.muted_foreground.opacity(0.5)))
+/// The cover image, decoded once. A still from a MotionSites background: swap in your own.
+static COVER: LazyLock<Arc<Image>> =
+    LazyLock::new(|| Arc::new(Image::from_bytes(ImageFormat::Jpeg, include_bytes!("cover.jpg").to_vec())));
+
+/// The cover photo, filling its box and cropped to fit.
+fn cover() -> Img {
+    img(COVER.clone()).size_full().object_fit(ObjectFit::Cover)
 }
 
 /// An outline button with a brand mark; `label` empty for an icon-only button.

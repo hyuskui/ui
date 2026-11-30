@@ -10,7 +10,7 @@ use crate::ui::button::{Button, ButtonVariant};
 use crate::ui::field::Field;
 use crate::ui::input::TextInput;
 use crate::ui::label::Label;
-use crate::icons::{APPLE, GALLERY_VERTICAL_END, GOOGLE, IMAGE};
+use crate::icons::{APPLE, GALLERY_VERTICAL_END, GOOGLE};
 
 /// A simple email-only login page. Inputs live in keyed state; wire submit to your auth.
 #[derive(Default)]
@@ -141,18 +141,6 @@ fn terms(cx: &App) -> Div {
         .child(link("Terms of Service"))
         .child("and")
         .child(link("Privacy Policy."))
-}
-
-/// A stand-in for the cover photo: swap in your own `img()`.
-fn cover(cx: &App) -> Div {
-    let theme = cx.theme();
-    div()
-        .size_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(theme.muted)
-        .child(svg().data(IMAGE).size(px(64.0)).text_color(theme.muted_foreground.opacity(0.5)))
 }
 
 /// An outline button with a brand mark; `label` empty for an icon-only button.

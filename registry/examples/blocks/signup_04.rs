@@ -3,7 +3,9 @@
 //! A signup page with form and image.
 //! @order 4
 
-use gpui::{div, prelude::*, px, svg, App, Context, Div, Entity, FontWeight, Window};
+use std::sync::{Arc, LazyLock};
+
+use gpui::{div, img, prelude::*, px, svg, App, Context, Div, Entity, FontWeight, Image, ImageFormat, Img, ObjectFit, Window};
 
 use crate::theme::ActiveTheme;
 use crate::ui::card::Card;
@@ -11,7 +13,7 @@ use crate::ui::button::{Button, ButtonVariant};
 use crate::ui::field::Field;
 use crate::ui::input::TextInput;
 use crate::ui::label::Label;
-use crate::icons::{APPLE, GALLERY_VERTICAL_END, GOOGLE, IMAGE, META};
+use crate::icons::{APPLE, GALLERY_VERTICAL_END, GOOGLE, META};
 
 /// A signup page with form and image. Inputs live in keyed state; wire submit to your auth.
 #[derive(Default)]
@@ -26,6 +28,7 @@ impl Render for Signup04 {
         let radius = theme.radius * 1.5;
         let form = div()
             .flex_1()
+            .min_w_0()
             .flex()
             .flex_col()
             .gap_6()
@@ -63,7 +66,7 @@ impl Render for Signup04 {
         // One card, split: the form on the left, a cover image on the right.
         let card = Card::new()
             .spacing(px(0.0))
-            .child(div().flex().child(form).child(div().flex_1().overflow_hidden().rounded_r(radius).child(cover(cx))));
+            .child(div().flex().child(form).child(div().flex_1().min_w_0().child(cover().rounded_r(radius))));
         div()
             .size_full()
             .flex()
@@ -149,16 +152,13 @@ fn terms(cx: &App) -> Div {
         .child(link("Privacy Policy."))
 }
 
-/// A stand-in for the cover photo: swap in your own `img()`.
-fn cover(cx: &App) -> Div {
-    let theme = cx.theme();
-    div()
-        .size_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(theme.muted)
-        .child(svg().data(IMAGE).size(px(64.0)).text_color(theme.muted_foreground.opacity(0.5)))
+/// The cover image, decoded once. A still from a MotionSites background: swap in your own.
+static COVER: LazyLock<Arc<Image>> =
+    LazyLock::new(|| Arc::new(Image::from_bytes(ImageFormat::Jpeg, include_bytes!("cover.jpg").to_vec())));
+
+/// The cover photo, filling its box and cropped to fit.
+fn cover() -> Img {
+    img(COVER.clone()).size_full().object_fit(ObjectFit::Cover)
 }
 
 /// An outline button with a brand mark; `label` empty for an icon-only button.
