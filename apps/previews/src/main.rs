@@ -4,7 +4,10 @@ include!(concat!(env!("OUT_DIR"), "/registry.rs"));
 
 use std::{borrow::Cow, cell::Cell, rc::Rc};
 
-use gpui::{AnyElement, AnyView, App, Bounds, Context, Pixels, Render, Window, WindowBackgroundAppearance, WindowBounds, WindowOptions, canvas, div, prelude::*, px, size};
+use gpui::{
+    AnyElement, AnyView, App, Bounds, Context, Pixels, Render, Window, WindowBackgroundAppearance, WindowBounds,
+    WindowOptions, canvas, div, prelude::*, px, size,
+};
 
 use theme::{ActiveTheme, OverlayCount, Theme};
 
@@ -36,7 +39,12 @@ struct Preview {
 impl Preview {
     fn new(demo: Option<AnyView>, name: String, cx: &mut Context<Self>) -> Self {
         host::listen(cx);
-        Self { demo, name, stage: None, overlay_reported: Rc::new(Cell::new(false)) }
+        Self {
+            demo,
+            name,
+            stage: None,
+            overlay_reported: Rc::new(Cell::new(false)),
+        }
     }
 }
 
@@ -47,10 +55,19 @@ impl Render for Preview {
             Some(view) => view.clone().into_any_element(),
             None => div()
                 .text_color(theme.muted_foreground)
-                .child(format!("No preview named \"{}\". Available: {}", self.name, DEMOS.join(", ")))
+                .child(format!(
+                    "No preview named \"{}\". Available: {}",
+                    self.name,
+                    DEMOS.join(", ")
+                ))
                 .into_any_element(),
         };
-        let stage_box = div().flex().items_center().justify_center().p(px(24.0)).bg(theme.background);
+        let stage_box = div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .p(px(24.0))
+            .bg(theme.background);
         let reported = self.overlay_reported.clone();
 
         div()
@@ -106,15 +123,23 @@ fn load_fonts(cx: &App) {
 fn params() -> (String, bool) {
     #[cfg(target_family = "wasm")]
     {
-        let search = web_sys::window().and_then(|w| w.location().search().ok()).unwrap_or_default();
+        let search = web_sys::window()
+            .and_then(|w| w.location().search().ok())
+            .unwrap_or_default();
         let query = web_sys::UrlSearchParams::new_with_str(&search).ok();
         let get = |key: &str| query.as_ref().and_then(|q| q.get(key));
-        (get("c").unwrap_or_else(|| "button".into()), get("theme").as_deref() == Some("dark"))
+        (
+            get("c").unwrap_or_else(|| "button".into()),
+            get("theme").as_deref() == Some("dark"),
+        )
     }
     #[cfg(not(target_family = "wasm"))]
     {
         let mut args = std::env::args().skip(1);
-        (args.next().unwrap_or_else(|| "button".into()), args.next().as_deref() == Some("dark"))
+        (
+            args.next().unwrap_or_else(|| "button".into()),
+            args.next().as_deref() == Some("dark"),
+        )
     }
 }
 
@@ -126,7 +151,10 @@ fn run(app: gpui::Application) {
 
         let bounds = Bounds::centered(None, size(px(720.), px(360.)), cx);
         cx.open_window(
-            WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), ..Default::default() },
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                ..Default::default()
+            },
             |window, cx| {
                 // Transparent so the docs page shows around the demo while an overlay covers it.
                 window.set_background_appearance(WindowBackgroundAppearance::Transparent);
@@ -149,7 +177,10 @@ mod host {
     use super::Preview;
 
     fn number(data: &JsValue, key: &str) -> f32 {
-        js_sys::Reflect::get(data, &key.into()).ok().and_then(|v| v.as_f64()).unwrap_or(0.0) as f32
+        js_sys::Reflect::get(data, &key.into())
+            .ok()
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0) as f32
     }
 
     /// `{ hyuskuiHost: { expanded, x, y, w, h } }` from the page: where the demo box sits
@@ -157,11 +188,16 @@ mod host {
     pub fn listen(cx: &mut Context<Preview>) {
         let (tx, mut rx) = futures::channel::mpsc::unbounded();
         let on_message = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |event: web_sys::MessageEvent| {
-            let Ok(host) = js_sys::Reflect::get(&event.data(), &"hyuskuiHost".into()) else { return };
+            let Ok(host) = js_sys::Reflect::get(&event.data(), &"hyuskuiHost".into()) else {
+                return;
+            };
             if !host.is_object() {
                 return;
             }
-            let expanded = js_sys::Reflect::get(&host, &"expanded".into()).ok().and_then(|v| v.as_bool()).unwrap_or(false);
+            let expanded = js_sys::Reflect::get(&host, &"expanded".into())
+                .ok()
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             let stage = expanded.then(|| Bounds {
                 origin: point(px(number(&host, "x")), px(number(&host, "y"))),
                 size: size(px(number(&host, "w")), px(number(&host, "h"))),
@@ -177,10 +213,13 @@ mod host {
 
         cx.spawn(async move |this, cx| {
             while let Some(stage) = rx.next().await {
-                if this.update(cx, |preview, cx| {
-                    preview.stage = stage;
-                    cx.notify();
-                }).is_err() {
+                if this
+                    .update(cx, |preview, cx| {
+                        preview.stage = stage;
+                        cx.notify();
+                    })
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -190,7 +229,9 @@ mod host {
 
     /// Tells the page an overlay opened or closed: `{ hyuskuiPreview: "overlay", open }`.
     pub fn report_overlay(open: bool) {
-        let Some(parent) = web_sys::window().and_then(|w| w.parent().ok().flatten()) else { return };
+        let Some(parent) = web_sys::window().and_then(|w| w.parent().ok().flatten()) else {
+            return;
+        };
         let message = js_sys::Object::new();
         js_sys::Reflect::set(&message, &"hyuskuiPreview".into(), &"overlay".into()).ok();
         js_sys::Reflect::set(&message, &"open".into(), &open.into()).ok();
