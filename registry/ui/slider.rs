@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    div, prelude::*, px, relative, App, Bounds, ElementId, EmptyView, FocusHandle,
-    KeyDownEvent, MouseButton, Pixels, Point, Window,
+    div, prelude::*, px, relative, AnimationExt, App, Bounds, ElementId, EmptyView, FocusHandle,
+    KeyDownEvent, MouseButton, Pixels, Point, SpringAnimation, SpringConfig, SpringPlayback, Window,
 };
 
 use crate::theme::ActiveTheme;
@@ -13,7 +13,9 @@ type ValuesChangeHandler = Rc<dyn Fn(&Vec<f32>, &mut Window, &mut App) + 'static
 const THUMB: Pixels = px(16.0);
 const TRACK_HEIGHT: Pixels = px(6.0);
 const RING: Pixels = px(4.0);
-const THUMB_GROUP: &str = "slider-thumb";
+/// Critically damped and quick (~150ms), like shadcn's `transition-[color,box-shadow]`; also
+/// carries the thumb and fill to a clicked or keyed value.
+const EASE: SpringConfig = SpringConfig::new(900.0, 60.0, 1.0);
 
 /// The direction the track runs in.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -52,6 +54,8 @@ struct SliderState {
     focus: FocusHandle,
     /// The thumb that the last click or drag grabbed, and that the keyboard moves.
     active: usize,
+    /// The thumb under the pointer, which shows its ring.
+    hovered: Option<usize>,
 }
 
 #[derive(Clone, Copy)]
@@ -201,15 +205,25 @@ impl RenderOnce for Slider {
             track: Bounds::default(),
             focus: cx.focus_handle(),
             active: 0,
+            hovered: None,
         });
-        let (focus, active) = {
+        let (focus, active, hovered) = {
             let state = state.read(cx);
-            (state.focus.clone(), state.active.min(values.len() - 1))
+            (state.focus.clone(), state.active.min(values.len() - 1), state.hovered)
         };
         let keyboard_focused = focus.is_focused(window) && window.last_input_was_keyboard();
 
         let theme = cx.theme();
         let ring = theme.ring.opacity(0.5);
+        let primary = theme.primary;
+        // Clicks and keys glide the thumb and fill to the new value; a drag follows the pointer
+        // exactly.
+        let playback = if cx.has_active_drag() {
+            SpringPlayback::Completed
+        } else {
+            SpringPlayback::Running
+        };
+        let glide = move |to: f32| SpringAnimation::new(EASE).to(to).playback(playback);
 
         // A lone thumb fills from `min`; several fill between the outermost thumbs.
         let (fill_from, fill_to) = if values.len() == 1 {
@@ -246,26 +260,42 @@ impl RenderOnce for Slider {
         });
 
         // The ring is its own circle behind the thumb: a spread box shadow keeps the
-        // thumb's corner radius and comes out as a rounded square.
+        // thumb's corner radius and comes out as a rounded square. It grows in on hover or
+        // keyboard focus.
         let thumbs = values.iter().enumerate().map(|(ix, &value)| {
             let fraction = scale.fraction(value);
+            let ringed = !disabled && (hovered == Some(ix) || (keyboard_focused && ix == active));
+            let state = state.clone();
             div()
                 .id(("thumb", ix))
-                .group(THUMB_GROUP)
                 .absolute()
-                .when(vertical, |this| this.left_0().top(relative(1.0 - fraction)))
-                .when(!vertical, |this| this.top_0().left(relative(fraction)))
                 .size(THUMB)
-                .child(
-                    div()
-                        .absolute()
-                        .top(-RING)
-                        .left(-RING)
-                        .size(THUMB + RING * 2.0)
-                        .rounded_full()
-                        .when(keyboard_focused && ix == active, |this| this.bg(ring))
-                        .when(!disabled, |this| this.group_hover(THUMB_GROUP, |style| style.bg(ring))),
-                )
+                .on_hover(move |hovered, _, cx| {
+                    state.update(cx, |state, cx| {
+                        let next = match *hovered {
+                            true => Some(ix),
+                            false if state.hovered == Some(ix) => None,
+                            false => state.hovered,
+                        };
+                        if state.hovered != next {
+                            state.hovered = next;
+                            cx.notify();
+                        }
+                    })
+                })
+                .child(div().with_spring(
+                    "ring",
+                    SpringAnimation::new(EASE).to(ringed),
+                    move |this, phase| {
+                        let spread = RING * phase.interpolate_clamped(0.0, 1.0);
+                        this.absolute()
+                            .top(-spread)
+                            .left(-spread)
+                            .size(THUMB + spread * 2.0)
+                            .rounded_full()
+                            .bg(ring)
+                    },
+                ))
                 .child(
                     div()
                         .absolute()
@@ -274,28 +304,38 @@ impl RenderOnce for Slider {
                         .size(THUMB)
                         .rounded_full()
                         .border_1()
-                        .border_color(theme.primary)
+                        .border_color(primary)
                         .bg(theme.background)
                         .shadow_sm(),
                 )
+                .with_spring(("thumb-at", ix), glide(fraction), move |this, fraction| {
+                    if vertical {
+                        this.left_0().top(relative(1.0 - fraction))
+                    } else {
+                        this.top_0().left(relative(fraction))
+                    }
+                })
         });
 
-        let fill = div()
-            .absolute()
-            .rounded_full()
-            .bg(theme.primary)
-            .when(vertical, |this| {
-                this.left_0()
-                    .right_0()
-                    .bottom(relative(fill_from))
-                    .h(relative(fill_to - fill_from))
-            })
-            .when(!vertical, |this| {
-                this.top_0()
-                    .bottom_0()
-                    .left(relative(fill_from))
-                    .w(relative(fill_to - fill_from))
-            });
+        // Each end of the fill glides with its thumb.
+        let fill = div().absolute().top_0().left_0().size_full().with_spring(
+            "fill-from",
+            glide(fill_from),
+            move |this, from| {
+                this.child(div().absolute().rounded_full().bg(primary).with_spring(
+                    "fill-to",
+                    glide(fill_to),
+                    move |this, to| {
+                        let length = relative((to - from).max(0.0));
+                        if vertical {
+                            this.left_0().right_0().bottom(relative(from)).h(length)
+                        } else {
+                            this.top_0().bottom_0().left(relative(from)).w(length)
+                        }
+                    },
+                ))
+            },
+        );
 
         let track = div()
             .relative()

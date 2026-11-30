@@ -1,6 +1,9 @@
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc, sync::Arc};
 
-use gpui::{div, prelude::*, px, svg, App, ElementId, FontWeight, Pixels, SharedString, Window};
+use gpui::{
+    div, prelude::*, px, svg, AnimationExt, App, ElementId, Entity, FontWeight, Hsla, Interpolate,
+    Pixels, SharedString, SpringAnimation, SpringAnimationElement, SpringConfig, Window,
+};
 
 use crate::theme::ActiveTheme;
 
@@ -263,13 +266,24 @@ impl Calendar {
 }
 
 impl RenderOnce for Calendar {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.theme();
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = cx.theme().clone();
         let month = self.month;
+        let calendar_id = Arc::new(self.id.clone());
+        let clear = gpui::transparent_black();
 
-        let nav_button = |id: &'static str, icon: &'static [u8], target: CivilDate| {
+        // Ghost buttons, like shadcn's: the hover background eases in and out.
+        let mut nav_button = |id: &'static str, icon: &'static [u8], target: CivilDate| {
             let handler = self.on_month_change.clone();
-            div()
+            let key = ElementId::NamedChild(calendar_id.clone(), id.into());
+            let ease = ease_state(key.clone(), window, cx);
+            let hovered = ease.read(cx).hovered;
+            let paint = Paint {
+                bg: if hovered { theme.accent } else { clear },
+                fg: theme.foreground,
+                border: clear,
+            };
+            let button = div()
                 .id(id)
                 .flex()
                 .flex_none()
@@ -278,26 +292,29 @@ impl RenderOnce for Calendar {
                 .size(CELL)
                 .rounded(theme.radius)
                 .cursor_pointer()
-                .hover(|style| style.bg(theme.accent))
+                .on_hover(track_hover(&ease))
                 .when_some(handler, |this, handler| {
                     this.on_click(move |_, window, cx| handler(&target, window, cx))
                 })
-                .child(svg().data(icon).flex_none().size(px(16.0)).text_color(theme.foreground))
+                .child(svg().data(icon).flex_none().size(px(16.0)).text_color(theme.foreground));
+            ease_to(button, key, &ease, paint, cx, |this, paint| this.bg(paint.bg))
         };
 
+        let previous = nav_button("previous-month", CHEVRON_LEFT, month.add_months(-1));
+        let next = nav_button("next-month", CHEVRON_RIGHT, month.add_months(1));
         let header = div()
             .flex()
             .items_center()
             .justify_between()
             .h(CELL)
-            .child(nav_button("previous-month", CHEVRON_LEFT, month.add_months(-1)))
+            .child(previous)
             .child(
                 div()
                     .text_sm()
                     .font_weight(FontWeight::MEDIUM)
                     .child(SharedString::from(format!("{} {}", month.month_name(), month.year))),
             )
-            .child(nav_button("next-month", CHEVRON_RIGHT, month.add_months(1)));
+            .child(next);
 
         let weekdays = div().flex().children((0..7).map(|offset| {
             let weekday = Weekday::ALL[(self.week_starts_on.index() + offset) % 7];
@@ -319,7 +336,7 @@ impl RenderOnce for Calendar {
         let range = self.range;
         let complete_range = range.and_then(|r| r.start.zip(r.end));
 
-        let day_cell = |ix: usize| {
+        let mut day_cell = |ix: usize| {
             let day = first_cell.add_days(ix as i64);
             let outside = !day.same_month(month);
             let (is_start, is_end, in_range) = match range {
@@ -342,15 +359,62 @@ impl RenderOnce for Calendar {
             let on_range_change = self.on_range_change.clone();
             let on_month_change = self.on_month_change.clone();
 
+            // Keyed by date, so cells of a newly shown month mount fresh instead of fading.
+            let key = ElementId::NamedChild(
+                calendar_id.clone(),
+                format!("day-{}-{}-{}", day.year, day.month, day.day).into(),
+            );
+            let ease = ease_state(key.clone(), window, cx);
+            let hovered = ease.read(cx).hovered && !selected;
+            // Selection and hover ease like shadcn's day buttons (`transition-all`).
             let (bg, fg) = if selected {
-                (Some(theme.primary), theme.primary_foreground)
-            } else if band || is_today {
-                (Some(theme.accent), theme.accent_foreground)
+                (theme.primary, theme.primary_foreground)
+            } else if hovered {
+                (theme.accent, theme.accent_foreground)
+            } else if band {
+                // The band behind the cell already carries the accent.
+                (clear, theme.accent_foreground)
+            } else if is_today {
+                (theme.accent, theme.accent_foreground)
             } else if outside {
-                (None, theme.muted_foreground)
+                (clear, theme.muted_foreground)
             } else {
-                (None, theme.foreground)
+                (clear, theme.foreground)
             };
+            let paint = Paint { bg, fg, border: clear };
+
+            let day_button = div()
+                .id(("day", ix))
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(theme.radius)
+                .text_sm()
+                .when(is_today || selected, |this| this.font_weight(FontWeight::MEDIUM))
+                .cursor_pointer()
+                .on_hover(track_hover(&ease))
+                .on_click(move |_, window, cx| {
+                    match range {
+                        Some(range) => {
+                            if let Some(handler) = &on_range_change {
+                                handler(&range.extend(day), window, cx);
+                            }
+                        }
+                        None => {
+                            if let Some(handler) = &on_select {
+                                handler(&day, window, cx);
+                            }
+                        }
+                    }
+                    // Picking a neighbouring month's day brings that month into view.
+                    if outside {
+                        if let Some(handler) = &on_month_change {
+                            handler(&day.first_of_month(), window, cx);
+                        }
+                    }
+                })
+                .child(SharedString::from(day.day.to_string()));
 
             div()
                 .size(CELL)
@@ -360,47 +424,17 @@ impl RenderOnce for Calendar {
                         .when(is_start, |this| this.rounded_l(theme.radius))
                         .when(is_end, |this| this.rounded_r(theme.radius))
                 })
-                .child(
-                    div()
-                        .id(("day", ix))
-                        .size_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(theme.radius)
-                        .text_sm()
-                        .text_color(fg)
-                        .when_some(bg.filter(|_| !band || selected), |this, bg| this.bg(bg))
-                        .when(is_today || selected, |this| this.font_weight(FontWeight::MEDIUM))
-                        .cursor_pointer()
-                        .when(!selected, |this| this.hover(|style| style.bg(theme.accent)))
-                        .on_click(move |_, window, cx| {
-                            match range {
-                                Some(range) => {
-                                    if let Some(handler) = &on_range_change {
-                                        handler(&range.extend(day), window, cx);
-                                    }
-                                }
-                                None => {
-                                    if let Some(handler) = &on_select {
-                                        handler(&day, window, cx);
-                                    }
-                                }
-                            }
-                            // Picking a neighbouring month's day brings that month into view.
-                            if outside {
-                                if let Some(handler) = &on_month_change {
-                                    handler(&day.first_of_month(), window, cx);
-                                }
-                            }
-                        })
-                        .child(SharedString::from(day.day.to_string())),
-                )
+                .child(ease_to(day_button, key, &ease, paint, cx, |this, paint| {
+                    this.bg(paint.bg).text_color(paint.fg)
+                }))
         };
 
-        let grid = div().flex().flex_col().gap_2().children(
-            (0..weeks).map(|week| div().flex().children((0..7).map(|col| day_cell(week * 7 + col)))),
-        );
+        let mut rows = Vec::with_capacity(weeks);
+        for week in 0..weeks {
+            let cells: Vec<_> = (0..7).map(|col| day_cell(week * 7 + col)).collect();
+            rows.push(div().flex().children(cells));
+        }
+        let grid = div().flex().flex_col().gap_2().children(rows);
 
         div()
             .id(self.id)
@@ -413,4 +447,97 @@ impl RenderOnce for Calendar {
             .child(header)
             .child(div().flex().flex_col().gap_2().child(weekdays).child(grid))
     }
+}
+
+/// shadcn's `transition-colors` (150ms) as a critically damped spring: quick, no overshoot.
+const EASE: SpringConfig = SpringConfig::new(900.0, 60.0, 1.0);
+
+/// The colors a control eases between as it is hovered or changes state.
+#[derive(Clone, Copy, PartialEq)]
+struct Paint {
+    bg: Hsla,
+    fg: Hsla,
+    border: Hsla,
+}
+
+impl Paint {
+    fn mix(self, to: Self, t: f32) -> Self {
+        Self {
+            bg: mix(self.bg, to.bg, t),
+            fg: mix(self.fg, to.fg, t),
+            border: mix(self.border, to.border, t),
+        }
+    }
+}
+
+/// Blends like CSS: a transparent end only fades the other color in or out, rather than
+/// passing through a dark gray.
+fn mix(from: Hsla, to: Hsla, t: f32) -> Hsla {
+    let from = if from.a == 0.0 { to.opacity(0.0) } else { from };
+    let to = if to.a == 0.0 { from.opacity(0.0) } else { to };
+    Hsla::interpolate(from, to, t)
+}
+
+/// One control's hover flag and color transition, kept across frames.
+#[derive(Default)]
+struct Ease {
+    hovered: bool,
+    /// The colors eased from and to; `None` before the first render.
+    from_to: Option<(Paint, Paint)>,
+    /// Every new target moves the spring on by one, so an interrupted transition keeps its
+    /// velocity; `start` is where the current one began.
+    start: f32,
+    run: f32,
+    /// What the spring painted last and at which position, where the next transition starts.
+    shown: Rc<Cell<Option<(Paint, f32)>>>,
+}
+
+fn ease_state(key: ElementId, window: &mut Window, cx: &mut App) -> Entity<Ease> {
+    window.use_keyed_state(key, cx, |_, _| Ease::default())
+}
+
+/// An `on_hover` listener that records hover in `ease`, re-rendering only on a change.
+fn track_hover(ease: &Entity<Ease>) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
+    let ease = ease.clone();
+    move |hovered, _, cx| {
+        ease.update(cx, |ease, cx| {
+            if ease.hovered != *hovered {
+                ease.hovered = *hovered;
+                cx.notify();
+            }
+        })
+    }
+}
+
+/// Paints `element` with colors easing toward `target` from whatever was showing, like a CSS
+/// color transition. A newly mounted element starts at `target`, so nothing fades in on load.
+fn ease_to<E: IntoElement + 'static>(
+    element: E,
+    id: ElementId,
+    ease: &Entity<Ease>,
+    target: Paint,
+    cx: &mut App,
+    paint: impl FnOnce(E, Paint) -> E + 'static,
+) -> SpringAnimationElement<E> {
+    let (from, start, run, shown) = ease.update(cx, |ease, _| {
+        match ease.from_to {
+            Some((_, to)) if to == target => {}
+            Some((_, to)) => {
+                let (shown, position) = ease.shown.get().unwrap_or((to, ease.run));
+                ease.from_to = Some((shown, target));
+                ease.start = position;
+                ease.run += 1.0;
+            }
+            None => ease.from_to = Some((target, target)),
+        }
+        let from = ease.from_to.map_or(target, |(from, _)| from);
+        (from, ease.start, ease.run, ease.shown.clone())
+    });
+    element.with_spring(id, SpringAnimation::new(EASE).to(run), move |element, position| {
+        let span = run - start;
+        let t = if span > 0.0 { ((position - start) / span).clamp(0.0, 1.0) } else { 1.0 };
+        let now = from.mix(target, t);
+        shown.set(Some((now, position)));
+        paint(element, now)
+    })
 }

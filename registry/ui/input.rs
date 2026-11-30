@@ -14,18 +14,20 @@
 use std::{ops::Range, time::Duration};
 
 use gpui::{
-    div, fill, point, prelude::*, px, relative, size, App, AvailableSpace, Bounds, BoxShadow,
-    ClipboardItem, ContentMask, Context, CursorStyle, ElementId, ElementInputHandler, Entity,
-    EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, InspectorElementId,
-    KeyDownEvent, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad,
-    Pixels, Point, SharedString, Style, Task, TextAlign, TextRun, UTF16Selection, UnderlineStyle,
-    Window, WrappedLine,
+    div, fill, point, prelude::*, px, relative, size, AnimationExt, App, AvailableSpace, Bounds,
+    BoxShadow, ClipboardItem, ContentMask, Context, CursorStyle, ElementId, ElementInputHandler,
+    Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId,
+    InspectorElementId, KeyDownEvent, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, PaintQuad, Pixels, Point, SharedString, SpringAnimation, SpringConfig, Style,
+    Task, TextAlign, TextRun, UTF16Selection, UnderlineStyle, Window, WrappedLine,
 };
 
 use crate::theme::ActiveTheme;
 
 const BLINK_INTERVAL: Duration = Duration::from_millis(500);
 const CURSOR_WIDTH: Pixels = px(1.5);
+/// shadcn's 150ms `transition-[color,box-shadow]` as a critically damped spring.
+const FOCUS_SPRING: SpringConfig = SpringConfig::new(900.0, 60.0, 1.0);
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum InputEvent {
@@ -684,12 +686,10 @@ impl Render for TextInput {
         }
 
         let theme = cx.theme();
-        let border = if self.invalid {
-            theme.destructive
-        } else if focused {
-            theme.ring
+        let (idle_border, focus_border) = if self.invalid {
+            (theme.destructive, theme.destructive)
         } else {
-            theme.input
+            (theme.input, theme.ring)
         };
         let ring = if self.invalid {
             theme.destructive.opacity(0.2)
@@ -716,24 +716,7 @@ impl Render for TextInput {
             .when(chrome, |this| {
                 // GPUI shadows fill the element's whole shape, so the field needs an opaque
                 // background for the focus ring to show only around the border.
-                this.px_3()
-                    .bg(background)
-                    .rounded(radius)
-                    .border_1()
-                    .border_color(border)
-                    .map(|this| {
-                        if focused {
-                            this.shadow(vec![BoxShadow {
-                                color: ring,
-                                offset: point(px(0.), px(0.)),
-                                blur_radius: px(0.),
-                                spread_radius: px(3.),
-                                inset: false,
-                            }])
-                        } else {
-                            this.shadow_xs()
-                        }
-                    })
+                this.px_3().bg(background).rounded(radius).border_1()
             })
             .when(self.disabled, |this| this.opacity(0.5).cursor_not_allowed())
             .when(!self.disabled, |this| {
@@ -747,6 +730,29 @@ impl Render for TextInput {
             .child(TextElement {
                 input: cx.entity(),
             })
+            // The border color and focus ring ease in and out.
+            .with_spring(
+                "focus-ring",
+                SpringAnimation::new(FOCUS_SPRING).to(focused && !self.disabled),
+                move |this, phase| {
+                    if !chrome {
+                        return this;
+                    }
+                    let amount = phase.interpolate_clamped(0.0, 1.0);
+                    let border = phase.interpolate_clamped(idle_border, focus_border);
+                    let this = this.border_color(border);
+                    if amount <= 0.01 {
+                        return this.shadow_xs();
+                    }
+                    this.shadow(vec![BoxShadow {
+                        color: ring.opacity(amount),
+                        offset: point(px(0.), px(0.)),
+                        blur_radius: px(0.),
+                        spread_radius: px(3.) * amount,
+                        inset: false,
+                    }])
+                },
+            )
     }
 }
 

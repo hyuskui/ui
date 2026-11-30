@@ -1,8 +1,14 @@
-use gpui::{div, point, prelude::*, px, App, BoxShadow, ElementId, FontWeight, SharedString, Window};
+use gpui::{
+    div, point, prelude::*, px, AnimationExt, App, BoxShadow, ElementId, FontWeight, Hsla,
+    Interpolate, SharedString, SpringAnimation, SpringConfig, Window,
+};
 
 use crate::theme::ActiveTheme;
 
 type ToggleHandler = Box<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
+
+/// shadcn's 150ms `transition-transform` / `transition-all` as a critically damped spring.
+const SLIDE: SpringConfig = SpringConfig::new(900.0, 60.0, 1.0);
 
 /// The track and thumb dimensions, like shadcn/ui's `size` prop.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -86,6 +92,12 @@ impl RenderOnce for Switch {
             SwitchSize::Default => (px(32.0), px(18.0), px(14.0)),
         };
 
+        // The thumb slides across what's left of the track after its 2px padding and border.
+        let border = if invalid { px(2.0) } else { px(0.0) };
+        let travel = width - px(4.0) - border - thumb;
+        let (track_off, track_on) = (theme.input, theme.primary);
+        let (thumb_off, thumb_on) = (theme.background, theme.primary_foreground);
+
         let track = div()
             .w(width)
             .h(height)
@@ -94,7 +106,6 @@ impl RenderOnce for Switch {
             .items_center()
             .px(px(2.0))
             .rounded_full()
-            .bg(if on { theme.primary } else { theme.input })
             .when(invalid, |this| {
                 this.border_1().border_color(theme.destructive).shadow(vec![BoxShadow {
                     color: theme.destructive.opacity(0.2),
@@ -104,14 +115,19 @@ impl RenderOnce for Switch {
                     inset: false,
                 }])
             })
-            .when(on, |this| this.justify_end())
-            .child(
-                div()
-                    .size(thumb)
-                    .rounded_full()
-                    .bg(if on { theme.primary_foreground } else { theme.background })
-                    .shadow_sm(),
-            );
+            // The thumb slides and the track fades together, like shadcn's switch.
+            .with_spring("switch-on", SpringAnimation::new(SLIDE).to(on), move |this, phase| {
+                let t = phase.interpolate_clamped(0.0, 1.0);
+                this.bg(Hsla::interpolate(track_off, track_on, t)).child(
+                    div()
+                        .flex_none()
+                        .ml(travel * t)
+                        .size(thumb)
+                        .rounded_full()
+                        .bg(Hsla::interpolate(thumb_off, thumb_on, t))
+                        .shadow_sm(),
+                )
+            });
 
         let label = self
             .label
