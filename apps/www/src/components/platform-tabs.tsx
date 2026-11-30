@@ -24,9 +24,11 @@ export function PlatformTabs() {
         <Link
           key={p.href}
           href={p.href}
-          className="border-b-2 border-transparent pt-1 pb-0.5 text-base font-medium text-muted-foreground transition-colors hover:text-foreground"
+          title="Coming soon"
+          className="inline-flex items-start gap-1 border-b-2 border-transparent pt-1 pb-0.5 text-base font-medium text-muted-foreground transition-colors hover:text-foreground"
         >
           {p.label}
+          <span className="text-[10px] leading-4 font-normal tracking-wide uppercase">Soon</span>
         </Link>
       ))}
     </div>

@@ -27,6 +27,7 @@ export function DocsSidebar() {
                     )}
                   >
                     {item.title}
+                    {item.soon && <span className="ml-1.5 text-[10px] font-normal tracking-wide text-muted-foreground uppercase">Soon</span>}
                   </Link>
                 </li>
               );
