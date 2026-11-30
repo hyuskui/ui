@@ -36,7 +36,9 @@ impl TableColumn {
 #[derive(IntoElement)]
 pub struct Table {
     columns: Vec<TableColumn>,
-    rows: Vec<Vec<AnyElement>>,
+    header: Option<Vec<AnyElement>>,
+    /// Each row's cells and whether it is drawn selected.
+    rows: Vec<(Vec<AnyElement>, bool)>,
     footer: Option<Vec<AnyElement>>,
     caption: Option<SharedString>,
 }
@@ -45,6 +47,7 @@ impl Table {
     pub fn new() -> Self {
         Self {
             columns: Vec::new(),
+            header: None,
             rows: Vec::new(),
             footer: None,
             caption: None,
@@ -58,7 +61,20 @@ impl Table {
 
     /// One cell per column. Extra cells are dropped; missing ones are left blank.
     pub fn row<E: IntoElement>(mut self, cells: impl IntoIterator<Item = E>) -> Self {
-        self.rows.push(cells.into_iter().map(IntoElement::into_any_element).collect());
+        self.rows.push((cells.into_iter().map(IntoElement::into_any_element).collect(), false));
+        self
+    }
+
+    /// A row drawn with the muted background shadcn/ui gives selected rows.
+    pub fn selected_row<E: IntoElement>(mut self, cells: impl IntoIterator<Item = E>) -> Self {
+        self.rows.push((cells.into_iter().map(IntoElement::into_any_element).collect(), true));
+        self
+    }
+
+    /// Header cells to show instead of the column titles, e.g. sort buttons or a select-all
+    /// checkbox. Widths and alignment still come from the columns.
+    pub fn header<E: IntoElement>(mut self, cells: impl IntoIterator<Item = E>) -> Self {
+        self.header = Some(cells.into_iter().map(IntoElement::into_any_element).collect());
         self
     }
 
@@ -102,23 +118,26 @@ impl RenderOnce for Table {
                 .children((0..columns.len()).map(|ix| cell(ix).children(cells.next())))
         };
 
-        let header = div()
-            .flex()
-            .h(px(40.0))
-            .border_b_1()
-            .border_color(border)
-            .font_weight(FontWeight::MEDIUM)
-            .children(columns.iter().enumerate().map(|(ix, column)| {
-                cell(ix).child(column.header.clone())
-            }));
+        let header = match self.header {
+            Some(cells) => line(cells, px(40.0)),
+            None => line(
+                columns.iter().map(|column| column.header.clone().into_any_element()).collect(),
+                px(40.0),
+            ),
+        }
+        .border_b_1()
+        .border_color(border)
+        .font_weight(FontWeight::MEDIUM);
 
         // The last body row only keeps its rule when a footer follows it.
         let last = self.rows.len().saturating_sub(1);
         let has_footer = self.footer.is_some();
-        let rows = self.rows.into_iter().enumerate().map(|(ix, cells)| {
+        let selected_bg = theme.muted;
+        let rows = self.rows.into_iter().enumerate().map(|(ix, (cells, selected))| {
             line(cells, px(40.0))
                 .when(ix != last || has_footer, |this| this.border_b_1().border_color(border))
-                .hover(move |style| style.bg(row_hover))
+                .when(selected, |this| this.bg(selected_bg))
+                .hover(move |style| style.bg(if selected { selected_bg } else { row_hover }))
         });
 
         let footer = self.footer.map(|cells| {
