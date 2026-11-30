@@ -127,6 +127,7 @@ pub struct Chart {
     dots: bool,
     gradient: bool,
     labels: bool,
+    category_labels: bool,
     inside_labels: bool,
     active: Option<usize>,
     height: Pixels,
@@ -154,6 +155,7 @@ impl Chart {
             dots: false,
             gradient: false,
             labels: false,
+            category_labels: false,
             inside_labels: false,
             active: None,
             height: px(220.0),
@@ -217,6 +219,12 @@ impl Chart {
     /// Writes each value at the end of its bar or above its point.
     pub fn labels(mut self, labels: bool) -> Self {
         self.labels = labels;
+        self
+    }
+
+    /// With `labels(true)`, writes each point's category name instead of its value.
+    pub fn category_labels(mut self, category_labels: bool) -> Self {
+        self.category_labels = category_labels;
         self
     }
 
@@ -370,13 +378,15 @@ impl RenderOnce for Chart {
             )
         };
 
-        // One color per series and category: a per-category color wins over the series color.
+        // Each series' own color draws its line, fill and legend mark; a per-category color, when
+        // given, wins for that category's bar or dot.
+        let base_colors: Vec<Hsla> =
+            self.series.iter().enumerate().map(|(s, series)| series.color.unwrap_or(palette[s % palette.len()])).collect();
         let colors: Vec<Vec<Hsla>> = self
             .series
             .iter()
-            .enumerate()
-            .map(|(s, series)| {
-                let base = series.color.unwrap_or(palette[s % palette.len()]);
+            .zip(&base_colors)
+            .map(|(series, &base)| {
                 (0..count)
                     .map(|ix| series.colors.as_ref().and_then(|colors| colors.get(ix).copied()).unwrap_or(base))
                     .collect()
@@ -419,7 +429,8 @@ impl RenderOnce for Chart {
         };
 
         let plot = {
-            let (spans, colors, visible, ticks, theme) = (spans.clone(), colors.clone(), visible.clone(), ticks.clone(), theme.clone());
+            let (spans, colors, base_colors, visible, ticks, theme) =
+                (spans.clone(), colors.clone(), base_colors.clone(), visible.clone(), ticks.clone(), theme.clone());
             let categories = self.categories.clone();
             let value_text = value_text.clone();
             let style = PlotStyle {
@@ -430,6 +441,7 @@ impl RenderOnce for Chart {
                 dots: self.dots,
                 gradient: self.gradient,
                 labels: self.labels,
+                category_labels: self.category_labels,
                 inside_labels: self.inside_labels && horizontal,
                 active: self.active,
                 bar_radius: self.bar_radius,
@@ -438,7 +450,14 @@ impl RenderOnce for Chart {
                 |_, _, _| {},
                 move |bounds, _, window, cx| {
                     if count > 0 {
-                        let data = PlotData { spans: &spans, visible: &visible, colors: &colors, ticks: &ticks, categories: &categories };
+                        let data = PlotData {
+                            spans: &spans,
+                            visible: &visible,
+                            colors: &colors,
+                            base_colors: &base_colors,
+                            ticks: &ticks,
+                            categories: &categories,
+                        };
                         paint_plot(window, cx, bounds, style, scale, hovered, data, &*value_text, &theme);
                     }
                 },
@@ -598,7 +617,7 @@ impl RenderOnce for Chart {
                                 .size(px(8.0))
                                 .flex_none()
                                 .rounded(px(2.0))
-                                .bg(colors[s].first().copied().unwrap_or(palette[0]))
+                                .bg(base_colors[s])
                                 .into_any_element(),
                         })
                         .child(series.label.clone())
@@ -633,6 +652,7 @@ struct PlotStyle {
     dots: bool,
     gradient: bool,
     labels: bool,
+    category_labels: bool,
     inside_labels: bool,
     active: Option<usize>,
     bar_radius: Pixels,
@@ -642,6 +662,7 @@ struct PlotData<'a> {
     spans: &'a [Vec<Option<Span>>],
     visible: &'a [bool],
     colors: &'a [Vec<Hsla>],
+    base_colors: &'a [Hsla],
     ticks: &'a [f64],
     categories: &'a [SharedString],
 }
@@ -694,8 +715,8 @@ fn paint_plot(
     value_text: &dyn Fn(f64) -> SharedString,
     theme: &Theme,
 ) {
-    let PlotStyle { kind, stacked, horizontal, curve, dots, gradient, labels, inside_labels, active, bar_radius } = style;
-    let PlotData { spans, visible, colors, ticks, categories } = data;
+    let PlotStyle { kind, stacked, horizontal, curve, dots, gradient, labels, category_labels, inside_labels, active, bar_radius } = style;
+    let PlotData { spans, visible, colors, base_colors, ticks, categories } = data;
     let count = spans.first().map_or(0, Vec::len);
     let ox = f32::from(bounds.origin.x);
     let oy = f32::from(bounds.origin.y);
@@ -833,7 +854,7 @@ fn paint_plot(
                         trace(&mut builder, &lower, curve);
                         builder.close();
                         if let Ok(path) = builder.build() {
-                            let color = colors[*s][0];
+                            let color = base_colors[*s];
                             let background: Background = if gradient {
                                 linear_gradient(180.0, linear_color_stop(color.opacity(0.8), 0.0), linear_color_stop(color.opacity(0.1), 1.0))
                             } else {
@@ -858,15 +879,19 @@ fn paint_plot(
                     builder.move_to(point(px(first.0), px(first.1)));
                     trace(&mut builder, &upper, curve);
                     if let Ok(path) = builder.build() {
-                        window.paint_path(path, colors[*s][0]);
+                        window.paint_path(path, base_colors[*s]);
                     }
                     for &(ix, (cx_, cy), _) in run {
                         if dots {
                             paint_dot(window, cx_, cy, SMALL_DOT, colors[*s][ix], None);
                         }
                         if labels {
-                            let value = spans[*s][ix].map_or(0.0, |span| span.at);
-                            paint_text(window, cx, value_text(value), cx_, cy - 4.0, Anchor::Above, theme.foreground);
+                            let text = if category_labels {
+                                categories[ix].clone()
+                            } else {
+                                value_text(spans[*s][ix].map_or(0.0, |span| span.at))
+                            };
+                            paint_text(window, cx, text, cx_, cy - 4.0, Anchor::Above, theme.foreground);
                         }
                     }
                 }
