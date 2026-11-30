@@ -5,6 +5,8 @@
  * Sizes, radii and colors mirror registry/ui/*.rs so the browser preview
  * matches what the native widget draws.
  */
+import { useLayoutEffect, useRef, useState } from "react";
+
 import { cn } from "@/lib/utils";
 
 type ButtonVariant = "default" | "secondary" | "outline" | "ghost" | "destructive";
@@ -190,18 +192,43 @@ export function HTabs({
   selected: number;
   onSelect: (ix: number) => void;
 }) {
+  // Mirrors registry/ui/tabs.rs: the active pill slides over 200ms with an ease-out-quint curve.
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const [pill, setPill] = useState<{ left: number; width: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const measure = () => {
+      const el = refs.current[selected];
+      if (el) setPill({ left: el.offsetLeft, width: el.offsetWidth });
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [selected, tabs]);
+
   return (
-    <div role="tablist" className="inline-flex h-9 items-center gap-0.5 rounded-lg bg-muted p-[3px]">
+    <div role="tablist" className="relative inline-flex h-9 items-center gap-0.5 rounded-lg bg-muted p-[3px]">
+      {pill && (
+        <span
+          aria-hidden
+          className="absolute top-[3px] bottom-[3px] rounded-md bg-background shadow-sm transition-[left,width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+          style={{ left: pill.left, width: pill.width }}
+        />
+      )}
       {tabs.map((tab, ix) => (
         <button
           key={tab}
+          ref={(el) => {
+            refs.current[ix] = el;
+          }}
           type="button"
           role="tab"
           aria-selected={ix === selected}
           onClick={() => onSelect(ix)}
           className={cn(
-            "flex h-full items-center rounded-md px-3 text-sm font-medium transition-colors",
-            ix === selected ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+            "relative z-10 flex h-full items-center rounded-md px-3 text-sm font-medium transition-colors",
+            ix === selected ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+            ix === selected && !pill && "bg-background shadow-sm",
           )}
         >
           {tab}
