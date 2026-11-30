@@ -14,6 +14,8 @@ pub struct InputGroup {
     input: Entity<TextInput>,
     leading: Vec<AnyElement>,
     trailing: Vec<AnyElement>,
+    block_start: Vec<AnyElement>,
+    block_end: Vec<AnyElement>,
 }
 
 impl InputGroup {
@@ -22,6 +24,8 @@ impl InputGroup {
             input,
             leading: Vec::new(),
             trailing: Vec::new(),
+            block_start: Vec::new(),
+            block_end: Vec::new(),
         }
     }
 
@@ -34,6 +38,19 @@ impl InputGroup {
     /// Placed after the text, in muted color.
     pub fn trailing(mut self, addon: impl IntoElement) -> Self {
         self.trailing.push(addon.into_any_element());
+        self
+    }
+
+    /// A full-width row above the input, such as a file name or a label with actions. With a
+    /// block addon the group grows to fit, so it suits a multi-line input like a `Textarea`.
+    pub fn block_start(mut self, addon: impl IntoElement) -> Self {
+        self.block_start.push(addon.into_any_element());
+        self
+    }
+
+    /// A full-width row below the input, such as a character count or a submit button.
+    pub fn block_end(mut self, addon: impl IntoElement) -> Self {
+        self.block_end.push(addon.into_any_element());
         self
     }
 }
@@ -70,11 +87,33 @@ impl RenderOnce for InputGroup {
                 .text_color(theme.muted_foreground)
         };
 
-        div()
+        let has_block = !self.block_start.is_empty() || !self.block_end.is_empty();
+        let block = || addon().w_full().px_3().justify_between();
+        let row = div()
             .flex()
             .items_center()
             .w_full()
-            .h(px(36.))
+            // 36px with the border; a minimum rather than a fixed height, so a multi-line
+            // input can grow inside a group with block addons.
+            .min_h(px(34.))
+            .when(has_leading, |this| this.child(addon().pl_3().children(self.leading)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .when(has_block, |this| this.py_2())
+                    .pl(if has_leading { px(8.) } else { px(12.) })
+                    .pr(if has_trailing { px(8.) } else { px(12.) })
+                    .child(self.input),
+            )
+            .when(has_trailing, |this| this.child(addon().pr_3().children(self.trailing)));
+
+        div()
+            .flex()
+            .flex_col()
+            .w_full()
+            // Without block addons the group keeps its fixed 36px height, like a plain input.
+            .when(!has_block, |this| this.h(px(36.)))
             .rounded(theme.radius)
             .border_1()
             .border_color(border)
@@ -101,15 +140,12 @@ impl RenderOnce for InputGroup {
                         window.focus(&focus_handle, cx);
                     })
             })
-            .when(has_leading, |this| this.child(addon().pl_3().children(self.leading)))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .pl(if has_leading { px(8.) } else { px(12.) })
-                    .pr(if has_trailing { px(8.) } else { px(12.) })
-                    .child(self.input),
-            )
-            .when(has_trailing, |this| this.child(addon().pr_3().children(self.trailing)))
+            .when(!self.block_start.is_empty(), |this| {
+                this.child(block().pt_3().children(self.block_start))
+            })
+            .child(row)
+            .when(!self.block_end.is_empty(), |this| {
+                this.child(block().pb_3().children(self.block_end))
+            })
     }
 }

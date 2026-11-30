@@ -79,6 +79,13 @@ impl InputOtp {
         self
     }
 
+    /// Initial code. Characters the field doesn't accept are dropped (so call it after
+    /// `alphanumeric` for letters), and it is cut to `length`.
+    pub fn default_value(mut self, value: &str) -> Self {
+        self.value = value.chars().filter(|&ch| self.accepts(ch)).take(self.length).collect();
+        self
+    }
+
     pub fn value(&self) -> SharedString {
         self.value.clone().into()
     }

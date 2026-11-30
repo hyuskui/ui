@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use gpui::{div, prelude::*, px, App, ElementId, FontWeight, SharedString, Window};
+use gpui::{div, point, prelude::*, px, App, BoxShadow, ElementId, FontWeight, SharedString, Window};
 
 use crate::theme::ActiveTheme;
 
@@ -9,15 +9,23 @@ const GROUP: &str = "radio-option";
 
 type ChangeHandler = Rc<dyn Fn(&usize, &mut Window, &mut App) + 'static>;
 
+struct RadioOption {
+    label: SharedString,
+    description: Option<SharedString>,
+    disabled: bool,
+}
+
 /// A set of mutually exclusive options. The parent view owns `selected` (an option index,
 /// or `None` before the first pick) and updates it in `on_change`.
 #[derive(IntoElement)]
 pub struct RadioGroup {
     id: ElementId,
     selected: Option<usize>,
-    options: Vec<(SharedString, bool)>,
+    options: Vec<RadioOption>,
     horizontal: bool,
     disabled: bool,
+    invalid: bool,
+    cards: bool,
     on_change: Option<ChangeHandler>,
 }
 
@@ -29,17 +37,41 @@ impl RadioGroup {
             options: Vec::new(),
             horizontal: false,
             disabled: false,
+            invalid: false,
+            cards: false,
             on_change: None,
         }
     }
 
     pub fn option(mut self, label: impl Into<SharedString>) -> Self {
-        self.options.push((label.into(), false));
+        self.options.push(RadioOption {
+            label: label.into(),
+            description: None,
+            disabled: false,
+        });
         self
     }
 
     pub fn disabled_option(mut self, label: impl Into<SharedString>) -> Self {
-        self.options.push((label.into(), true));
+        self.options.push(RadioOption {
+            label: label.into(),
+            description: None,
+            disabled: true,
+        });
+        self
+    }
+
+    /// An option with muted helper text under its label.
+    pub fn option_with_description(
+        mut self,
+        label: impl Into<SharedString>,
+        description: impl Into<SharedString>,
+    ) -> Self {
+        self.options.push(RadioOption {
+            label: label.into(),
+            description: Some(description.into()),
+            disabled: false,
+        });
         self
     }
 
@@ -54,6 +86,19 @@ impl RadioGroup {
         self
     }
 
+    /// Draws destructive circles and labels, like `aria-invalid` in shadcn/ui.
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.invalid = invalid;
+        self
+    }
+
+    /// Draws each option as a bordered, full-width card with the circle at the end, like
+    /// shadcn/ui's choice cards. The selected card gets a primary border and a tinted fill.
+    pub fn cards(mut self, cards: bool) -> Self {
+        self.cards = cards;
+        self
+    }
+
     pub fn on_change(mut self, handler: impl Fn(&usize, &mut Window, &mut App) + 'static) -> Self {
         self.on_change = Some(Rc::new(handler));
         self
@@ -64,16 +109,19 @@ impl RenderOnce for RadioGroup {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
         let group_disabled = self.disabled;
+        let invalid = self.invalid;
+        let cards = self.cards;
 
         div()
             .id(self.id)
             .flex()
             .when(self.horizontal, |this| this.flex_row().gap_6())
             .when(!self.horizontal, |this| this.flex_col().gap_3())
-            .children(self.options.into_iter().enumerate().map(|(ix, (label, option_disabled))| {
+            .children(self.options.into_iter().enumerate().map(|(ix, option)| {
                 let checked = self.selected == Some(ix);
-                let disabled = group_disabled || option_disabled;
+                let disabled = group_disabled || option.disabled;
                 let handler = self.on_change.clone().filter(|_| !disabled && !checked);
+                let has_description = option.description.is_some();
 
                 let circle = div()
                     .flex()
@@ -83,29 +131,77 @@ impl RenderOnce for RadioGroup {
                     .size(px(16.0))
                     .rounded_full()
                     .border_1()
-                    .border_color(theme.input)
+                    .border_color(if invalid { theme.destructive } else { theme.input })
                     .bg(theme.background)
-                    .shadow_xs()
-                    .when(!disabled, |this| {
+                    .map(|this| {
+                        if invalid {
+                            this.shadow(vec![BoxShadow {
+                                color: theme.destructive.opacity(0.2),
+                                offset: point(px(0.), px(0.)),
+                                blur_radius: px(0.),
+                                spread_radius: px(3.),
+                                inset: false,
+                            }])
+                        } else {
+                            this.shadow_xs()
+                        }
+                    })
+                    // Lines the circle up with the label's 20px line when it starts at the top.
+                    .when(has_description, |this| this.mt(px(2.0)))
+                    .when(!disabled && !invalid, |this| {
                         this.group_hover(GROUP, |style| style.border_color(theme.muted_foreground))
                     })
                     .when(checked, |this| {
-                        this.child(div().size(px(8.0)).rounded_full().bg(theme.primary))
+                        let dot = if invalid { theme.destructive } else { theme.primary };
+                        this.child(div().size(px(8.0)).rounded_full().bg(dot))
+                    });
+
+                let text = div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .line_height(px(20.0))
+                    .when(cards, |this| this.flex_1())
+                    .child(
+                        div()
+                            .when(invalid, |this| this.text_color(theme.destructive))
+                            .child(option.label),
+                    )
+                    .when_some(option.description, |this, description| {
+                        this.child(
+                            div()
+                                .font_weight(FontWeight::NORMAL)
+                                .text_color(theme.muted_foreground)
+                                .child(description),
+                        )
                     });
 
                 div()
                     .id(ix)
                     .group(GROUP)
                     .flex()
-                    .items_center()
+                    .when(has_description, |this| this.items_start())
+                    .when(!has_description, |this| this.items_center())
                     .gap_3()
                     .text_sm()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(theme.foreground)
                     .when(disabled, |this| this.opacity(0.5).cursor_not_allowed())
                     .when(!disabled, |this| this.cursor_pointer())
-                    .child(circle)
-                    .child(label)
+                    .map(|this| {
+                        if cards {
+                            this.w_full()
+                                .p_4()
+                                .rounded(theme.radius)
+                                .border_1()
+                                .border_color(if checked { theme.primary } else { theme.border })
+                                .when(checked, |this| this.bg(theme.primary.opacity(0.05)))
+                                .child(text)
+                                .child(circle)
+                        } else {
+                            this.child(circle).child(text)
+                        }
+                    })
                     .when_some(handler, |this, handler| {
                         this.on_click(move |_, window, cx| handler(&ix, window, cx))
                     })
