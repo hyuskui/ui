@@ -5,7 +5,7 @@ Copy-and-own components for [GPUI](https://github.com/zed-industries/zed/tree/ma
 ## Use it
 
 ```sh
-cargo install --git https://github.com/hyuskui/ui hyuskui
+cargo install hyuskui
 cargo hyuskui add button card   # copies src/theme.rs and src/ui/*.rs into your GPUI project
 cargo hyuskui list
 cargo hyuskui diff button       # compare your copy with the registry

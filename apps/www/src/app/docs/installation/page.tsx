@@ -78,7 +78,7 @@ export default function InstallationPage() {
           <CodeBlock code={toolchain} lang="toml" title="rust-toolchain.toml" />
         </Step>
         <Step title="Install the CLI">
-          <InlineCommand command="cargo install --git https://github.com/hyuskui/ui hyuskui" />
+          <InlineCommand command="cargo install hyuskui" />
         </Step>
         <Step title="Add the theme">
           <InlineCommand command="cargo hyuskui init" />

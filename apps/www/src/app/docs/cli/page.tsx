@@ -29,7 +29,7 @@ export default function CliPage() {
         Install the <Code>hyuskui</Code> crate with cargo, then run <Code>cargo hyuskui</Code> from
         anywhere inside your project. The components are bundled into the binary, so it works offline.
       </P>
-      <InlineCommand command="cargo install --git https://github.com/hyuskui/ui hyuskui" />
+      <InlineCommand command="cargo install hyuskui" />
 
       <H2>Commands</H2>
       <div className="overflow-hidden rounded-lg border">
