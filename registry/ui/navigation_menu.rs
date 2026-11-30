@@ -6,7 +6,7 @@ use gpui::{
 };
 
 use crate::theme::ActiveTheme;
-use crate::ui::popover::{focus_when_mounted, placement, Align, Side};
+use crate::ui::popover::{animate_overlay, ease, focus_when_mounted, placement, Align, Presence, Side, Transition};
 
 /// Lucide's `chevron-down`. GPUI tints SVGs with the text color, so the stroke only needs to be opaque.
 const CHEVRON_DOWN: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>"#;
@@ -15,6 +15,12 @@ const CHEVRON_DOWN: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="2
 /// crossing the gap between a trigger and its panel) doesn't close it.
 const OPEN_DELAY: Duration = Duration::from_millis(200);
 const CLOSE_DELAY: Duration = Duration::from_millis(300);
+/// shadcn's viewport-less panels: `fade-in-0 zoom-in-95` / `fade-out-0 zoom-out-95`, `duration-200`.
+const PANEL_TRANSITION: Transition = Transition {
+    enter: Duration::from_millis(200),
+    exit: Duration::from_millis(200),
+    easing: ease,
+};
 
 type OpenChangeHandler = Rc<dyn Fn(&Option<usize>, &mut Window, &mut App) + 'static>;
 type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -82,6 +88,8 @@ struct NavigationMenuState {
     /// recorded first and acted on from the combined state.
     hovered_trigger: Option<usize>,
     content_hovered: bool,
+    /// One per item, so a panel being left fades out while the next fades in.
+    presences: Vec<Presence>,
 }
 
 /// Decides what the pointer's position means for the open panel.
@@ -177,9 +185,11 @@ impl RenderOnce for NavigationMenu {
             has_content: Vec::new(),
             hovered_trigger: None,
             content_hovered: false,
+            presences: Vec::new(),
         });
         let has_content: Vec<bool> = self.items.iter().map(|item| item.content.is_some()).collect();
-        let (trigger_bounds, focus, just_opened) = state.update(cx, |state, _| {
+        let item_count = self.items.len();
+        let (trigger_bounds, focus, just_opened, frames) = state.update(cx, |state, cx| {
             let just_opened = open.is_some() && state.was_open.is_none();
             state.was_open = open;
             state.open = open;
@@ -188,7 +198,14 @@ impl RenderOnce for NavigationMenu {
             if open.is_none() {
                 state.content_hovered = false;
             }
-            (state.trigger_bounds.clone(), state.focus.clone(), just_opened)
+            state.presences.resize(item_count, Presence::default());
+            let frames: Vec<_> = state
+                .presences
+                .iter_mut()
+                .enumerate()
+                .map(|(ix, presence)| presence.update(open == Some(ix), PANEL_TRANSITION, window, cx))
+                .collect();
+            (state.trigger_bounds.clone(), state.focus.clone(), just_opened, frames)
         });
         if just_opened {
             focus_when_mounted(focus.clone(), window);
@@ -205,7 +222,7 @@ impl RenderOnce for NavigationMenu {
         );
         let emit = self.on_open_change;
 
-        let mut panel = None;
+        let mut panels = Vec::new();
         let mut triggers = Vec::with_capacity(self.items.len());
         for (ix, item) in self.items.into_iter().enumerate() {
             let is_open = open == Some(ix);
@@ -266,17 +283,19 @@ impl RenderOnce for NavigationMenu {
                 });
             triggers.push(trigger);
 
-            if let (true, Some(content), Some(bounds)) = (is_open, item.content, trigger_bounds.get(ix).copied()) {
+            let frame = frames[ix];
+            if let (true, Some(content), Some(bounds)) = (frame.visible(), item.content, trigger_bounds.get(ix).copied()) {
                 let (anchor, corner, offset) = placement(Side::Bottom, Align::Start);
                 let all_triggers = trigger_bounds.clone();
                 let hover_state = state.clone();
                 let hover_emit = emit.clone();
                 let outside_emit = emit.clone();
                 let escape_emit = emit.clone();
+                // Only the open panel takes focus and the pointer; one animating out is inert, or
+                // it would report hover it can never take back once unmounted.
                 let content = div()
-                    .id("nav-content")
-                    .occlude()
-                    .track_focus(&focus)
+                    .id(("nav-content", ix))
+                    .when(is_open, |this| this.occlude().track_focus(&focus))
                     .w(item.width)
                     .p_2()
                     .rounded(radius)
@@ -286,31 +305,34 @@ impl RenderOnce for NavigationMenu {
                     .text_color(fg)
                     .text_sm()
                     .shadow_md()
-                    .on_hover(move |hovered, window, cx| {
-                        hover_state.update(cx, |state, _| state.content_hovered = *hovered);
-                        if let Some(emit) = &hover_emit {
-                            sync(&hover_state, emit, window, cx);
-                        }
-                    })
-                    // A mousedown on a trigger is left to its click handler, or it would close
-                    // here and reopen on mouseup.
-                    .on_mouse_down_out(move |event, window, cx| {
-                        if !all_triggers.iter().any(|b| b.contains(&event.position)) {
-                            if let Some(emit) = &outside_emit {
-                                emit(&None, window, cx);
+                    .when(is_open, |this| {
+                        this.on_hover(move |hovered, window, cx| {
+                            hover_state.update(cx, |state, _| state.content_hovered = *hovered);
+                            if let Some(emit) = &hover_emit {
+                                sync(&hover_state, emit, window, cx);
                             }
-                        }
-                    })
-                    .on_key_down(move |event, window, cx| {
-                        if event.keystroke.key == "escape" {
-                            if let Some(emit) = &escape_emit {
-                                emit(&None, window, cx);
+                        })
+                        // A mousedown on a trigger is left to its click handler, or it would close
+                        // here and reopen on mouseup.
+                        .on_mouse_down_out(move |event, window, cx| {
+                            if !all_triggers.iter().any(|b| b.contains(&event.position)) {
+                                if let Some(emit) = &outside_emit {
+                                    emit(&None, window, cx);
+                                }
                             }
-                            cx.stop_propagation();
-                        }
+                        })
+                        .on_key_down(move |event, window, cx| {
+                            if event.keystroke.key == "escape" {
+                                if let Some(emit) = &escape_emit {
+                                    emit(&None, window, cx);
+                                }
+                                cx.stop_propagation();
+                            }
+                        })
                     })
                     .child(content);
-                panel = Some(
+                let content = animate_overlay(content, Side::Bottom, frame, px(0.0));
+                panels.push(
                     deferred(
                         anchored()
                             .attach(bounds, corner)
@@ -342,7 +364,7 @@ impl RenderOnce for NavigationMenu {
                     })
                     .children(triggers),
             )
-            .children(panel)
+            .children(panels)
     }
 }
 

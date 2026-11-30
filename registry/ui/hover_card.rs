@@ -6,7 +6,7 @@ use gpui::{
 };
 
 use crate::theme::ActiveTheme;
-use crate::ui::popover::{placement, Align, Side};
+use crate::ui::popover::{animate_overlay, placement, Align, Presence, Side, Transition, SLIDE_IN};
 
 /// Radix's defaults: a deliberate hover opens the card, a brief exit doesn't close it.
 const OPEN_DELAY: Duration = Duration::from_millis(700);
@@ -38,6 +38,8 @@ struct HoverCardState {
     /// Copied from the element on every render, so the latest builder values apply.
     open_delay: Duration,
     close_delay: Duration,
+    /// Keeps the card up while it animates out.
+    presence: Presence,
 }
 
 impl HoverCardState {
@@ -119,14 +121,16 @@ impl ParentElement for HoverCard {
 impl RenderOnce for HoverCard {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| HoverCardState::default());
-        let (open, trigger_bounds) = state.update(cx, |state, _| {
+        let (open, trigger_bounds, frame) = state.update(cx, |state, cx| {
             state.open_delay = self.open_delay;
             state.close_delay = self.close_delay;
-            (state.open, state.trigger_bounds)
+            let frame = state.presence.update(state.open, Transition::POPOVER, window, cx);
+            (state.open, state.trigger_bounds, frame)
         });
         let theme = cx.theme();
 
-        let card = trigger_bounds.filter(|_| open).map(|bounds| {
+        let side = self.side;
+        let card = trigger_bounds.filter(|_| frame.visible()).map(|bounds| {
             let (anchor, corner, offset) = placement(self.side, self.align);
             let hover_state = state.clone();
             deferred(
@@ -135,10 +139,10 @@ impl RenderOnce for HoverCard {
                     .anchor(anchor)
                     .offset(offset)
                     .snap_to_window_with_margin(px(8.0))
-                    .child(
+                    .child(animate_overlay(
                         div()
                             .id("hover-card-content")
-                            .occlude()
+                            .when(open, |this| this.occlude())
                             .w(self.width)
                             .p_4()
                             .rounded(theme.radius)
@@ -148,14 +152,21 @@ impl RenderOnce for HoverCard {
                             .text_color(theme.foreground)
                             .text_sm()
                             .shadow_md()
-                            .on_hover(move |hovered, _, cx| {
-                                hover_state.update(cx, |state, cx| {
-                                    state.card_hovered = *hovered;
-                                    state.sync(cx);
-                                });
+                            // A card animating out would never report the pointer leaving it
+                            // once unmounted, so only an open card tracks hover.
+                            .when(open, |this| {
+                                this.on_hover(move |hovered, _, cx| {
+                                    hover_state.update(cx, |state, cx| {
+                                        state.card_hovered = *hovered;
+                                        state.sync(cx);
+                                    });
+                                })
                             })
                             .children(self.children),
-                    ),
+                        side,
+                        frame,
+                        SLIDE_IN,
+                    )),
             )
             .with_priority(1)
         });

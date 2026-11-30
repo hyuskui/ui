@@ -1,15 +1,149 @@
-use std::{rc::Rc, time::Duration};
+use std::{cell::OnceCell, rc::Rc, time::Duration};
 
 use gpui::{
-    anchored, deferred, div, ease_out_quint, point, prelude::*, px, Animation, AnimationExt,
-    AnyElement, App, ElementId, FocusHandle, FontWeight, SharedString, Window,
+    anchored, deferred, div, point, prelude::*, px, AnyElement, App, ElementId, FocusHandle,
+    FontWeight, Pixels, SharedString, Size, Window,
 };
 
 use crate::theme::ActiveTheme;
 
-const FADE: Duration = Duration::from_millis(150);
-
 type OpenChangeHandler = Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
+
+/// CSS `cubic-bezier(x1, y1, x2, y2)` at time `t`.
+fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32, t: f32) -> f32 {
+    let sample = |a: f32, b: f32, s: f32| {
+        let r = 1.0 - s;
+        3.0 * r * r * s * a + 3.0 * r * s * s * b + s * s * s
+    };
+    let t = t.clamp(0.0, 1.0);
+    let (mut lo, mut hi, mut s) = (0.0_f32, 1.0_f32, t);
+    for _ in 0..24 {
+        let x = sample(x1, x2, s);
+        if (x - t).abs() < 1e-4 {
+            break;
+        }
+        if x < t {
+            lo = s;
+        } else {
+            hi = s;
+        }
+        s = (lo + hi) / 2.0;
+    }
+    sample(y1, y2, s)
+}
+
+/// CSS `ease`, the default timing of shadcn's `animate-in` / `animate-out`.
+fn ease(t: f32) -> f32 {
+    cubic_bezier(0.25, 0.1, 0.25, 1.0, t)
+}
+
+/// Tailwind's `ease-in-out`, which shadcn's sheet uses.
+fn tailwind_ease_in_out(t: f32) -> f32 {
+    cubic_bezier(0.4, 0.0, 0.2, 1.0, t)
+}
+
+/// vaul's drawer curve.
+fn vaul_ease(t: f32) -> f32 {
+    cubic_bezier(0.32, 0.72, 0.0, 1.0, t)
+}
+
+/// How a [`Modal`]'s panel and scrim animate in and out.
+#[derive(Clone, Copy)]
+pub struct ModalTransition {
+    /// How long the panel takes to animate in.
+    pub enter: Duration,
+    /// How long the panel takes to animate out; the modal stays mounted until it has.
+    pub exit: Duration,
+    /// How long the scrim takes to fade in or out.
+    pub scrim: Duration,
+    /// The curve both follow.
+    pub easing: fn(f32) -> f32,
+}
+
+impl ModalTransition {
+    /// shadcn's dialog: `fade-in-0 zoom-in-95` / `fade-out-0 zoom-out-95`, `duration-200`.
+    pub const DIALOG: Self = Self {
+        enter: Duration::from_millis(200),
+        exit: Duration::from_millis(200),
+        scrim: Duration::from_millis(150),
+        easing: ease,
+    };
+    /// shadcn's sheet: slides from its side, `ease-in-out`, 500ms in and 300ms out.
+    pub const SHEET: Self = Self {
+        enter: Duration::from_millis(500),
+        exit: Duration::from_millis(300),
+        scrim: Duration::from_millis(150),
+        easing: tailwind_ease_in_out,
+    };
+    /// vaul's drawer: 500ms on `cubic-bezier(0.32, 0.72, 0, 1)` both ways, scrim included.
+    pub const DRAWER: Self = Self {
+        enter: Duration::from_millis(500),
+        exit: Duration::from_millis(500),
+        scrim: Duration::from_millis(500),
+        easing: vaul_ease,
+    };
+}
+
+/// Time on GPUI's clock since the first call. GPUI doesn't export its `Instant`, so moments are
+/// kept as offsets from one reading.
+fn clock(cx: &App) -> Duration {
+    type SinceEpoch = Box<dyn Fn(&App) -> Duration>;
+    thread_local! {
+        static SINCE_EPOCH: OnceCell<SinceEpoch> = const { OnceCell::new() };
+    }
+    SINCE_EPOCH.with(|cell| {
+        let since = cell.get_or_init(|| {
+            let epoch = cx.background_executor().now();
+            Box::new(move |cx: &App| cx.background_executor().now().saturating_duration_since(epoch))
+        });
+        since(cx)
+    })
+}
+
+/// One eased 0..1 value heading toward open or closed. An interrupted run continues from
+/// where it is instead of jumping.
+#[derive(Clone, Copy, Default)]
+struct Presence {
+    open: bool,
+    from: f32,
+    since: Duration,
+}
+
+impl Presence {
+    fn value(&self, now: Duration, duration: Duration, easing: fn(f32) -> f32) -> f32 {
+        let target = if self.open { 1.0 } else { 0.0 };
+        let span = (target - self.from).abs();
+        let duration = duration.as_secs_f32() * span;
+        if span == 0.0 || duration <= 0.0 {
+            return target;
+        }
+        let t = (now.saturating_sub(self.since).as_secs_f32() / duration).min(1.0);
+        self.from + (target - self.from) * easing(t)
+    }
+
+    /// Returns the value now and whether it is still moving.
+    fn update(
+        &mut self,
+        open: bool,
+        enter: Duration,
+        exit: Duration,
+        easing: fn(f32) -> f32,
+        cx: &App,
+    ) -> (f32, bool) {
+        let now = clock(cx);
+        let duration = |open| if open { enter } else { exit };
+        if open != self.open {
+            self.from = self.value(now, duration(self.open), easing);
+            self.open = open;
+            self.since = now;
+        }
+        if cx.reduce_motion() {
+            self.from = if open { 1.0 } else { 0.0 };
+        }
+        let value = self.value(now, duration(open), easing);
+        (value, value != if open { 1.0 } else { 0.0 })
+    }
+}
 
 /// Where a [`Modal`] puts its panel inside the window.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -34,13 +168,19 @@ pub struct Modal {
     placement: ModalPlacement,
     close_on_outside_click: bool,
     modal: bool,
+    transition: Option<ModalTransition>,
     on_open_change: Option<OpenChangeHandler>,
 }
 
 /// The focus handle has to live across frames: Escape only reaches the focused element's path.
+/// The transitions keep the layer mounted while it animates out, and the panel's measured size
+/// sets how far an edge panel slides.
 struct ModalState {
     focus: FocusHandle,
     was_open: bool,
+    panel: Presence,
+    scrim: Presence,
+    panel_size: Option<Size<Pixels>>,
 }
 
 impl Modal {
@@ -53,6 +193,7 @@ impl Modal {
             placement: ModalPlacement::default(),
             close_on_outside_click: true,
             modal: true,
+            transition: None,
             on_open_change: None,
         }
     }
@@ -86,6 +227,14 @@ impl Modal {
         self
     }
 
+    /// How the panel animates in and out. Defaults to [`ModalTransition::DIALOG`] for a
+    /// centered panel (fade + zoom) and [`ModalTransition::SHEET`] for one on an edge (slide).
+    /// Keep passing the panel while `open` is false so it can animate out.
+    pub fn transition(mut self, transition: ModalTransition) -> Self {
+        self.transition = Some(transition);
+        self
+    }
+
     pub fn on_open_change(
         mut self,
         handler: impl Fn(&bool, &mut Window, &mut App) + 'static,
@@ -98,15 +247,31 @@ impl Modal {
 impl RenderOnce for Modal {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let open = self.open;
+        let placement = self.placement;
+        let transition = self.transition.unwrap_or(match placement {
+            ModalPlacement::Center => ModalTransition::DIALOG,
+            _ => ModalTransition::SHEET,
+        });
         let state = window.use_keyed_state(self.id.clone(), cx, |_, cx| ModalState {
             focus: cx.focus_handle(),
             was_open: false,
+            panel: Presence::default(),
+            scrim: Presence::default(),
+            panel_size: None,
         });
-        let (focus, just_opened) = state.update(cx, |state, _| {
+        let (focus, just_opened, panel_t, scrim_t, animating, panel_size) = state.update(cx, |state, cx| {
             let just_opened = open && !state.was_open;
             state.was_open = open;
-            (state.focus.clone(), just_opened)
+            let (panel_t, panel_moving) =
+                state.panel.update(open, transition.enter, transition.exit, transition.easing, cx);
+            let (scrim_t, scrim_moving) =
+                state.scrim.update(open, transition.scrim, transition.scrim, transition.easing, cx);
+            let animating = panel_moving || scrim_moving;
+            (state.focus.clone(), just_opened, panel_t, scrim_t, animating, state.panel_size)
         });
+        if animating && !cx.reduce_motion() {
+            window.request_animation_frame();
+        }
         if just_opened {
             // Deferred content joins the dispatch tree a frame late; Zed's modals wait two frames.
             let focus = focus.clone();
@@ -127,10 +292,12 @@ impl RenderOnce for Modal {
                 .child(trigger)
         });
 
-        if open && self.panel.is_some() {
+        // Still up while animating out, so the docs page keeps its overlay until the end.
+        let showing = open || animating;
+        if showing && self.panel.is_some() {
             crate::theme::mark_overlay(cx);
         }
-        let layer = self.panel.filter(|_| open).map(|panel| {
+        let layer = self.panel.filter(|_| showing).map(|panel| {
             // The layer is sized to the window rather than `size_full`: it renders wherever the
             // modal sits in the tree, which is usually inside a smaller, padded container.
             let viewport = window.viewport_size();
@@ -155,6 +322,22 @@ impl RenderOnce for Modal {
                 })
                 .child(panel);
 
+            // Until the panel has been measured, slide by the whole window: it starts off
+            // screen either way.
+            let size = panel_size.unwrap_or(viewport);
+            let rest = 1.0 - panel_t;
+            let panel = match placement {
+                // GPUI can't scale an element, so zoom-95 is drawn as the travel of the panel's
+                // top edge (2.5% of its height) along with the fade.
+                ModalPlacement::Center => panel
+                    .opacity(panel_t.clamp(0.0, 1.0))
+                    .top(size.height * 0.025 * rest),
+                ModalPlacement::Top => panel.top(-size.height * rest),
+                ModalPlacement::Bottom => panel.top(size.height * rest),
+                ModalPlacement::Left => panel.left(-size.width * rest),
+                ModalPlacement::Right => panel.left(size.width * rest),
+            };
+
             let scrim = self.modal.then(|| {
                 div()
                     .id("modal-scrim")
@@ -163,15 +346,21 @@ impl RenderOnce for Modal {
                     .occlude()
                     // Black at 50% (shadcn's bg-black/50) dims both themes; a theme color would vanish over a light page.
                     .bg(gpui::black().opacity(0.5))
-                    .with_animation(
-                        "modal-scrim-fade",
-                        Animation::new(FADE).with_easing(ease_out_quint()),
-                        |scrim, t| scrim.opacity(t),
-                    )
+                    .opacity(scrim_t.clamp(0.0, 1.0))
             });
 
-            let layout = div().relative().flex().w(viewport.width).h(viewport.height);
-            let layout = match self.placement {
+            let measure = state.clone();
+            let layout = div()
+                .relative()
+                .flex()
+                .w(viewport.width)
+                .h(viewport.height)
+                .on_children_prepainted(move |bounds, _, cx| {
+                    // The panel is the last child, after the scrim.
+                    let size = bounds.last().map(|bounds| bounds.size);
+                    measure.update(cx, |state, _| state.panel_size = size);
+                });
+            let layout = match placement {
                 ModalPlacement::Center => layout.items_center().justify_center().p_4(),
                 ModalPlacement::Top => layout.flex_col().justify_start(),
                 ModalPlacement::Bottom => layout.flex_col().justify_end(),
@@ -351,12 +540,7 @@ impl RenderOnce for Dialog {
                     },
                     cx,
                 ))
-            })
-            .with_animation(
-                "dialog-fade",
-                Animation::new(FADE).with_easing(ease_out_quint()),
-                |panel, t| panel.opacity(t).top(px(8.0) * (1.0 - t)),
-            );
+            });
 
         Modal::new(self.id, self.open)
             .when_some(self.trigger, |this, trigger| this.trigger(trigger))

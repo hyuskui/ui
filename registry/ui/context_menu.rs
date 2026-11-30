@@ -7,6 +7,7 @@ use gpui::{
 
 use crate::theme::ActiveTheme;
 use crate::ui::dropdown_menu::{menu_list_with_submenus, MenuEntry, MenuItem, Submenu, SubmenuTracker};
+use crate::ui::popover::{animate_overlay, Presence, Side, Transition, SLIDE_IN};
 
 type OpenChangeHandler = Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
 
@@ -28,6 +29,8 @@ struct ContextMenuState {
     focus: FocusHandle,
     was_open: bool,
     submenus: Rc<SubmenuTracker>,
+    /// Keeps the menu up while it animates out.
+    presence: Presence,
 }
 
 impl ContextMenu {
@@ -87,14 +90,17 @@ impl RenderOnce for ContextMenu {
             focus: cx.focus_handle(),
             was_open: false,
             submenus: Rc::default(),
+            presence: Presence::default(),
         });
-        let (position, focus, just_opened, submenus) = state.update(cx, |state, _| {
+        let (position, focus, just_opened, submenus, frame) = state.update(cx, |state, cx| {
             let just_opened = open && !state.was_open;
             state.was_open = open;
-            if !open {
+            // Reset on opening rather than closing, so an open submenu fades out with the menu.
+            if just_opened {
                 state.submenus.reset();
             }
-            (state.position, state.focus.clone(), just_opened, state.submenus.clone())
+            let frame = state.presence.update(open, Transition::POPOVER, window, cx);
+            (state.position, state.focus.clone(), just_opened, state.submenus.clone(), frame)
         });
         if just_opened {
             // Deferred content joins the dispatch tree a frame late; Zed's menus wait two frames.
@@ -107,12 +113,13 @@ impl RenderOnce for ContextMenu {
         let theme = cx.theme();
         let on_open_change = self.on_open_change;
 
-        let menu = open.then(|| {
+        let menu = frame.visible().then(|| {
             let close = on_open_change.clone();
             let escape = on_open_change.clone();
             let close_guard = submenus.clone();
+            // A menu animating out no longer blocks the page or answers to the pointer.
             let panel = div()
-                .occlude()
+                .when(open, |this| this.occlude())
                 .track_focus(&focus)
                 .min_w(px(192.0))
                 .rounded(theme.radius)
@@ -121,24 +128,28 @@ impl RenderOnce for ContextMenu {
                 .bg(theme.background)
                 .text_color(theme.foreground)
                 .shadow_md()
-                .on_mouse_down_out(move |event, window, cx| {
-                    // A submenu hangs outside this panel, so a click in it isn't outside the menu.
-                    if close_guard.contains(event.position) {
-                        return;
-                    }
-                    if let Some(close) = &close {
-                        close(&false, window, cx);
-                    }
-                })
-                .on_key_down(move |event, window, cx| {
-                    if event.keystroke.key == "escape" {
-                        if let Some(escape) = &escape {
-                            escape(&false, window, cx);
+                .when(open, |this| {
+                    this.on_mouse_down_out(move |event, window, cx| {
+                        // A submenu hangs outside this panel, so a click in it isn't outside the menu.
+                        if close_guard.contains(event.position) {
+                            return;
                         }
-                        cx.stop_propagation();
-                    }
+                        if let Some(close) = &close {
+                            close(&false, window, cx);
+                        }
+                    })
+                    .on_key_down(move |event, window, cx| {
+                        if event.keystroke.key == "escape" {
+                            if let Some(escape) = &escape {
+                                escape(&false, window, cx);
+                            }
+                            cx.stop_propagation();
+                        }
+                    })
                 })
                 .child(menu_list_with_submenus(self.entries, on_open_change.clone(), submenus, cx));
+            // Radix opens a context menu on the pointer's right, so it slides in from the left.
+            let panel = animate_overlay(panel, Side::Right, frame, SLIDE_IN);
             deferred(
                 anchored()
                     // The default fit mode flips the menu to the other side of the cursor

@@ -1,14 +1,9 @@
-use std::{rc::Rc, time::Duration};
+use std::{rc::Rc, sync::Arc};
 
-use gpui::{
-    div, ease_out_quint, prelude::*, px, Animation, AnimationExt, AnyElement, App, ElementId,
-    FontWeight, SharedString, Window,
-};
+use gpui::{div, prelude::*, px, AnyElement, App, ElementId, FontWeight, SharedString, Window};
 
 use crate::theme::ActiveTheme;
-use crate::ui::dialog::{close_button, Modal, ModalPlacement};
-
-const SLIDE: Duration = Duration::from_millis(300);
+use crate::ui::dialog::{close_button, Modal, ModalPlacement, ModalTransition};
 
 type OpenChangeHandler = Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
 
@@ -105,9 +100,21 @@ impl ParentElement for Sheet {
 
 impl RenderOnce for Sheet {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.theme();
         let viewport = window.viewport_size();
-        let side = self.side;
+        // Callers often reset the side as they close (`open_on: None`), so keep sliding out
+        // on the side the sheet opened on.
+        let opened_side = window.use_keyed_state(
+            ElementId::NamedChild(Arc::new(self.id.clone()), "side".into()),
+            cx,
+            |_, _| self.side,
+        );
+        let side = if self.open {
+            opened_side.update(cx, |side, _| *side = self.side);
+            self.side
+        } else {
+            *opened_side.read(cx)
+        };
+        let theme = cx.theme();
         let vertical = matches!(side, SheetSide::Left | SheetSide::Right);
         // shadcn: three quarters of the window, capped at 24rem.
         let width = (viewport.width * 0.75).min(px(384.0));
@@ -166,20 +173,7 @@ impl RenderOnce for Sheet {
                     },
                     cx,
                 ))
-            })
-            .with_animation(
-                ("sheet-slide", side as usize),
-                Animation::new(SLIDE).with_easing(ease_out_quint()),
-                move |panel, t| {
-                    let rest = 1.0 - t;
-                    match side {
-                        SheetSide::Left => panel.left(-width * rest),
-                        SheetSide::Right => panel.left(width * rest),
-                        SheetSide::Top => panel.top(-viewport.height * rest),
-                        SheetSide::Bottom => panel.top(viewport.height * rest),
-                    }
-                },
-            );
+            });
 
         let placement = match side {
             SheetSide::Top => ModalPlacement::Top,
@@ -188,8 +182,10 @@ impl RenderOnce for Sheet {
             SheetSide::Left => ModalPlacement::Left,
         };
 
+        // The modal slides the panel in from `side` and back out before unmounting it.
         Modal::new(self.id, self.open)
             .placement(placement)
+            .transition(ModalTransition::SHEET)
             .when_some(self.trigger, |this, trigger| this.trigger(trigger))
             .when_some(on_open_change, |this, handler| {
                 this.on_open_change(move |open, window, cx| handler(open, window, cx))
