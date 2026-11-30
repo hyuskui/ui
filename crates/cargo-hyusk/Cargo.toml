@@ -1,0 +1,21 @@
+[package]
+name = "cargo-hyusk"
+version = "0.1.0"
+edition = "2024"
+description = "Add hyuskui components to a GPUI project: cargo hyusk add button"
+license = "MIT"
+repository = "https://github.com/hyuskui/ui"
+build = "build.rs"
+
+[[bin]]
+name = "cargo-hyusk"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
+similar = "3.2.1"
+
+[build-dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"

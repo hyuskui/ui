@@ -34,7 +34,7 @@ export default async function ComponentPage({ params }: PageProps<"/docs/compone
       <H2>Installation</H2>
       <Steps>
         <Step title="Add the component">
-          <InlineCommand command={`hyuskui add ${item.name}`} />
+          <InlineCommand command={`cargo hyusk add ${item.name}`} />
           <P>
             Or copy it by hand: paste the source below into <Code>src/ui/{item.name}.rs</Code> and register it in{" "}
             <Code>src/ui/mod.rs</Code>.
@@ -42,7 +42,7 @@ export default async function ComponentPage({ params }: PageProps<"/docs/compone
         </Step>
         <Step title="Make sure the theme is installed">
           <P>
-            Every component reads colors from <Code>crate::theme</Code>. If you have not run <Code>hyuskui init</Code>,
+            Every component reads colors from <Code>crate::theme</Code>. If you have not run <Code>cargo hyusk init</Code>,
             follow the <a href="/docs/installation" className="font-medium underline underline-offset-4">installation guide</a>{" "}
             first.
           </P>

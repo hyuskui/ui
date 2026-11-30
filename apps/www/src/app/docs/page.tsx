@@ -71,8 +71,8 @@ export default function IntroductionPage() {
 
       <H2>Status</H2>
       <P>
-        hyuskui is pre-release. Component APIs may change, and the <Code>hyuskui</Code> CLI is still being built.
-        Until it ships, copy components by hand from each component page. Start with{" "}
+        hyuskui is pre-release, and component APIs may change. Add components with <Code>cargo hyusk add</Code>, or
+        copy them by hand from each component page. Start with{" "}
         <Link href="/docs/installation" className="font-medium underline underline-offset-4">
           Installation
         </Link>

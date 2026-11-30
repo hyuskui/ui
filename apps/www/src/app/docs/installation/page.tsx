@@ -7,7 +7,11 @@ import { registry } from "@/__registry__";
 export const metadata: Metadata = { title: "Installation" };
 
 const cargoToml = `[dependencies]
-gpui = "0.2.2"`;
+gpui = { git = "https://github.com/zed-industries/zed", rev = "a36d4850f3c087bfef8a3552e2e15d72d97efdf4" }
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "a36d4850f3c087bfef8a3552e2e15d72d97efdf4" }`;
+
+const toolchain = `[toolchain]
+channel = "1.100.0"`;
 
 const modRs = `// src/ui/mod.rs
 pub mod button;
@@ -16,7 +20,7 @@ pub mod card;`;
 const mainRs = `mod theme;
 mod ui;
 
-use gpui::{div, prelude::*, px, size, App, Application, Bounds, Context, Window, WindowBounds, WindowOptions};
+use gpui::{div, prelude::*, px, size, App, Bounds, Context, Window, WindowBounds, WindowOptions};
 
 use theme::ActiveTheme;
 use ui::button::Button;
@@ -37,7 +41,7 @@ impl Render for HelloWorld {
 }
 
 fn main() {
-    Application::new().run(|cx: &mut App| {
+    gpui_platform::application().run(|cx: &mut App| {
         theme::init(cx);
         let bounds = Bounds::centered(None, size(px(480.0), px(320.0)), cx);
         cx.open_window(
@@ -62,12 +66,16 @@ export default function InstallationPage() {
         <Step title="Add GPUI">
           <CodeBlock code={cargoToml} lang="toml" title="Cargo.toml" />
           <P>
-            GPUI also builds from the Zed repository if you need unreleased fixes:{" "}
-            <Code>gpui = {"{ git = \"https://github.com/zed-industries/zed\" }"}</Code>.
+            The crates.io release of GPUI lags behind, so hyuskui is tested against a pinned Zed commit. Zed builds
+            with a specific Rust version; pin the same one:
           </P>
+          <CodeBlock code={toolchain} lang="toml" title="rust-toolchain.toml" />
+        </Step>
+        <Step title="Install the CLI">
+          <InlineCommand command="cargo install --git https://github.com/hyuskui/ui cargo-hyusk" />
         </Step>
         <Step title="Add the theme">
-          <InlineCommand command="hyuskui init" />
+          <InlineCommand command="cargo hyusk init" />
           <P>
             Or create <Code>src/theme.rs</Code> by hand with this file. It holds every color and radius the
             components use.
@@ -75,9 +83,10 @@ export default function InstallationPage() {
           <CodeBlock code={theme.files[0].content} title="src/theme.rs" />
         </Step>
         <Step title="Add components">
-          <InlineCommand command="hyuskui add button card" />
+          <InlineCommand command="cargo hyusk add button card" />
           <P>
-            Each component is copied to <Code>src/ui/</Code>. When copying by hand, register it in the module file:
+            Each component is copied to <Code>src/ui/</Code> and registered in <Code>src/ui/mod.rs</Code>. When
+            copying by hand, register it yourself:
           </P>
           <CodeBlock code={modRs} />
         </Step>
@@ -91,6 +100,11 @@ export default function InstallationPage() {
       <P>
         GPUI runs on macOS (Metal), Linux (Vulkan with X11 or Wayland) and Windows. On macOS you need Xcode
         and its command line tools. See the GPUI README for the latest system packages on Linux.
+      </P>
+      <P>
+        If a macOS build fails with <Code>metal shader compilation failed</Code>, Xcode is missing its Metal
+        toolchain. Install it from Xcode&apos;s Components settings, or skip build-time shaders by enabling the{" "}
+        <Code>runtime_shaders</Code> feature on <Code>gpui_platform</Code>.
       </P>
     </DocsPage>
   );

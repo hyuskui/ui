@@ -1,6 +1,9 @@
 //! Design tokens shared by every hyuskui component.
 //!
-//! Install once with `hyuskui init`, then edit freely: the file is yours.
+//! Install once with `cargo hyusk init`, then edit freely: the file is yours.
+
+// Not every app uses every token.
+#![allow(dead_code)]
 
 use gpui::{hsla, App, Global, Hsla, Pixels, px};
 
