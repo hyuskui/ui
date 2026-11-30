@@ -67,7 +67,7 @@ export default function Home() {
               Get started <ArrowRight className="size-4" />
             </Link>
             <Link
-              href="/docs/components/button"
+              href="/docs/components"
               className="inline-flex h-10 items-center rounded-lg border bg-background px-5 text-sm font-medium transition-colors hover:bg-accent"
             >
               Browse components
