@@ -12,14 +12,18 @@
 use std::{ops::Range, time::Duration};
 
 use gpui::{
-    canvas, deferred, div, prelude::*, px, App, Bounds, ClipboardItem, Context,
-    ElementInputHandler, EntityInputHandler, EventEmitter, FocusHandle, Focusable, KeyDownEvent,
-    MouseButton, MouseDownEvent, Pixels, Point, SharedString, Task, UTF16Selection, Window,
+    canvas, deferred, div, prelude::*, px, Animation, AnimationExt, App, Bounds, ClipboardItem,
+    Context, ElementInputHandler, EntityInputHandler, EventEmitter, FocusHandle, Focusable,
+    KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point, SharedString, SpringAnimation,
+    SpringConfig, UTF16Selection, Window,
 };
 
 use crate::theme::ActiveTheme;
 
-const BLINK_INTERVAL: Duration = Duration::from_millis(500);
+/// shadcn's `caret-blink`: visible, fade out by 20%, hidden until 50%, back by 70%.
+const CARET_BLINK: Duration = Duration::from_millis(1250);
+/// Critically damped and quick (~150ms), like the CSS transition on shadcn's slots.
+const SLOT_SPRING: SpringConfig = SpringConfig::new(900.0, 60.0, 1.0);
 const SLOT_SIZE: Pixels = px(36.);
 
 #[derive(Clone, Debug, PartialEq)]
@@ -38,8 +42,6 @@ pub struct InputOtp {
     alphanumeric: bool,
     disabled: bool,
     invalid: bool,
-    caret_visible: bool,
-    blink_task: Option<Task<()>>,
 }
 
 impl InputOtp {
@@ -52,8 +54,6 @@ impl InputOtp {
             alphanumeric: false,
             disabled: false,
             invalid: false,
-            caret_visible: true,
-            blink_task: None,
         }
     }
 
@@ -115,28 +115,11 @@ impl InputOtp {
         self.value.truncate(self.length);
 
         window.notify_text_input_changed(&self.focus_handle);
-        self.restart_blink(cx);
         cx.emit(OtpEvent::Change(self.value()));
         if self.is_complete() && !was_complete {
             cx.emit(OtpEvent::Complete(self.value()));
         }
         cx.notify();
-    }
-
-    fn restart_blink(&mut self, cx: &mut Context<Self>) {
-        self.caret_visible = true;
-        self.blink_task = Some(cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(BLINK_INTERVAL).await;
-                let alive = this.update(cx, |this, cx| {
-                    this.caret_visible = !this.caret_visible;
-                    cx.notify();
-                });
-                if alive.is_err() {
-                    break;
-                }
-            }
-        }));
     }
 
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -286,14 +269,7 @@ impl EntityInputHandler for InputOtp {
 
 impl Render for InputOtp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let focused = self.focus_handle.is_focused(window);
-        if focused && !self.disabled {
-            if self.blink_task.is_none() {
-                self.restart_blink(cx);
-            }
-        } else {
-            self.blink_task = None;
-        }
+        let focused = self.focus_handle.is_focused(window) && !self.disabled;
 
         let theme = cx.theme();
         let radius = theme.radius;
@@ -304,18 +280,21 @@ impl Render for InputOtp {
         } else {
             theme.ring.opacity(0.5)
         };
+        let (idle_border, active_border) = if self.invalid {
+            (theme.destructive, theme.destructive)
+        } else {
+            (theme.input, theme.ring)
+        };
+        let (background, foreground) = (theme.background, theme.foreground);
+        // Restarts the blink on every keystroke, so the caret is visible right after typing.
+        let caret_cycle = self.value.len();
 
         let slot = |ix: usize| {
             let first = ix % group_size == 0;
             let last = ix % group_size == group_size - 1 || ix == self.length - 1;
             let is_active = active == Some(ix);
             let digit = self.value.get(ix..ix + 1).map(|ch| SharedString::from(ch.to_string()));
-            let show_caret = is_active && digit.is_none() && self.caret_visible;
-            let border = match (self.invalid, is_active) {
-                (true, _) => theme.destructive,
-                (false, true) => theme.ring,
-                (false, false) => theme.input,
-            };
+            let show_caret = is_active && digit.is_none();
 
             div()
                 .relative()
@@ -323,40 +302,57 @@ impl Render for InputOtp {
                 .items_center()
                 .justify_center()
                 .size(SLOT_SIZE)
-                .bg(theme.background)
+                .bg(background)
                 .border_y_1()
                 .border_r_1()
-                .when(first, |this| {
-                    this.border_l_1().rounded_tl(theme.radius).rounded_bl(theme.radius)
-                })
-                .when(last, |this| this.rounded_tr(theme.radius).rounded_br(theme.radius))
-                .border_color(border)
-                // Deferred so the ring paints above the neighbouring slots (shadcn's `z-10`);
-                // it sits just outside the slot's 1px border.
-                .when(is_active, |this| {
-                    this.child(deferred(
-                        div()
-                            .absolute()
-                            .top(px(-4.))
-                            .left(px(-4.))
-                            .right(px(-4.))
-                            .bottom(px(-4.))
-                            .border(px(3.))
-                            .border_color(ring)
-                            .when(first, |this| {
-                                this.rounded_tl(radius + px(3.)).rounded_bl(radius + px(3.))
-                            })
-                            .when(last, |this| {
-                                this.rounded_tr(radius + px(3.)).rounded_br(radius + px(3.))
-                            }),
-                    ))
-                })
+                .when(first, |this| this.border_l_1().rounded_tl(radius).rounded_bl(radius))
+                .when(last, |this| this.rounded_tr(radius).rounded_br(radius))
                 .text_sm()
-                .text_color(theme.foreground)
+                .text_color(foreground)
                 .children(digit)
                 .when(show_caret, |this| {
-                    this.child(div().w(px(1.)).h(px(16.)).bg(theme.foreground))
+                    this.child(
+                        div()
+                            .w(px(1.))
+                            .h(px(16.))
+                            .bg(foreground)
+                            .with_animation(
+                                ("caret", caret_cycle),
+                                Animation::new(CARET_BLINK).repeat(),
+                                |caret, t| caret.opacity(caret_blink(t)),
+                            ),
+                    )
                 })
+                // The border and ring ease in and out as the active slot moves.
+                .with_spring(
+                    ("slot-active", ix),
+                    SpringAnimation::new(SLOT_SPRING).to(is_active),
+                    move |this, phase| {
+                        let amount = phase.interpolate_clamped(0.0, 1.0);
+                        let this = this.border_color(phase.interpolate_clamped(idle_border, active_border));
+                        if amount <= 0.01 {
+                            return this;
+                        }
+                        // Deferred so the ring paints above the neighbouring slots (shadcn's
+                        // `z-10`); it sits just outside the slot's 1px border.
+                        this.child(deferred(
+                            div()
+                                .absolute()
+                                .top(px(-4.))
+                                .left(px(-4.))
+                                .right(px(-4.))
+                                .bottom(px(-4.))
+                                .border(px(3.))
+                                .border_color(ring.opacity(amount))
+                                .when(first, |this| {
+                                    this.rounded_tl(radius + px(3.)).rounded_bl(radius + px(3.))
+                                })
+                                .when(last, |this| {
+                                    this.rounded_tr(radius + px(3.)).rounded_br(radius + px(3.))
+                                }),
+                        ))
+                    },
+                )
         };
 
         let entity = cx.entity();
@@ -396,5 +392,16 @@ impl Render for InputOtp {
                 .absolute()
                 .size_full(),
             )
+    }
+}
+
+/// Opacity at `t` (0..1) through shadcn's caret-blink keyframes, eased out within each step.
+fn caret_blink(t: f32) -> f32 {
+    let ease_out = |x: f32| 1.0 - (1.0 - x) * (1.0 - x);
+    match t {
+        t if t < 0.2 => 1.0 - ease_out(t / 0.2),
+        t if t < 0.5 => 0.0,
+        t if t < 0.7 => ease_out((t - 0.5) / 0.2),
+        _ => 1.0,
     }
 }
