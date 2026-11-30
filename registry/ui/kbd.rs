@@ -2,7 +2,7 @@ use gpui::{div, prelude::*, px, App, FontWeight, SharedString, Window};
 
 use crate::theme::ActiveTheme;
 
-/// A keyboard key hint, e.g. `Kbd::new("⌘K")`.
+/// A keyboard key hint, e.g. `Kbd::new("Ctrl")`.
 #[derive(IntoElement)]
 pub struct Kbd {
     keys: SharedString,

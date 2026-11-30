@@ -1,6 +1,9 @@
-use gpui::{div, prelude::*, px, App, ElementId, SharedString, Window};
+use gpui::{div, prelude::*, px, svg, App, ElementId, SharedString, Window};
 
 use crate::theme::ActiveTheme;
+
+/// Lucide's `check`. GPUI paints SVGs as a mask tinted with the text color.
+const CHECK: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>"#;
 
 type ToggleHandler = Box<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
 
@@ -57,10 +60,13 @@ impl RenderOnce for Checkbox {
             .border_1()
             .border_color(if checked { theme.primary } else { theme.input })
             .when(checked, |this| {
-                this.bg(theme.primary)
-                    .text_color(theme.primary_foreground)
-                    .text_xs()
-                    .child("✓")
+                this.bg(theme.primary).child(
+                    svg()
+                        .data(CHECK)
+                        .flex_none()
+                        .size(px(14.0))
+                        .text_color(theme.primary_foreground),
+                )
             });
 
         div()

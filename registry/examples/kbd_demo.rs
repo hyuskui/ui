@@ -9,6 +9,6 @@ pub fn kbd_demo() -> impl IntoElement {
         .gap_1()
         .text_sm()
         .child("Open the command palette with")
-        .child(Kbd::new("⌘"))
+        .child(Kbd::new("Ctrl"))
         .child(Kbd::new("K"))
 }
