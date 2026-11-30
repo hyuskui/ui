@@ -8,8 +8,7 @@ use gpui::{
 use crate::theme::ActiveTheme;
 use crate::ui::button::{Button, ButtonSize, ButtonVariant};
 use crate::ui::scroll_area::ScrollArea;
-
-const ARROW_DOWN: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>"#;
+use crate::icons::ARROW_DOWN;
 
 /// How close to the end still counts as "at the latest message", so sub-pixel layout
 /// differences don't drop the reader off the live edge.

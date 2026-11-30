@@ -12,10 +12,7 @@ use crate::ui::input::TextInput;
 use crate::ui::popover::{Align, Popover, Side};
 use crate::ui::separator::Separator;
 use crate::ui::sidebar::{Sidebar, SidebarCollapsible, SidebarGroup, SidebarMenuButton, SidebarMenuButtonSize, SidebarTrigger};
-
-// Lucide icons. GPUI tints SVGs with the text color, so the stroke only needs to be opaque.
-const GALLERY: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 2h10"/><path d="M5 6h14"/><rect width="18" height="12" x="3" y="10" rx="2"/></svg>"#;
-const MORE: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>"#;
+use crate::icons::{ELLIPSIS, GALLERY_VERTICAL_END};
 
 /// The docs navigation: sections, each with its pages.
 const NAV: [(&str, &[&str]); 5] = [
@@ -59,7 +56,7 @@ impl Render for Sidebar06 {
                 .when(self.menu == Some(section_ix), |this| this.bg(accent))
                 .hover(move |style| style.bg(accent))
                 .child(div().flex_1().truncate().child(*section))
-                .child(svg().data(MORE).size(px(16.0)).text_color(muted_fg));
+                .child(svg().data(ELLIPSIS).size(px(16.0)).text_color(muted_fg));
             let items = pages.iter().map(|page| {
                 div()
                     .flex()
@@ -117,7 +114,7 @@ impl Render for Sidebar06 {
             .collapsible(SidebarCollapsible::Offcanvas)
             .header(
                 SidebarMenuButton::new("docs", "Documentation")
-                    .icon(GALLERY)
+                    .icon(GALLERY_VERTICAL_END)
                     .description("v1.0.0")
                     .size(SidebarMenuButtonSize::Lg),
             )

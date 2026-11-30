@@ -3,10 +3,7 @@ use gpui::{div, prelude::*, px, svg, App, Window};
 use crate::theme::ActiveTheme;
 use crate::ui::marker::{Marker, MarkerVariant};
 use crate::ui::spinner::{Spinner, SpinnerSize};
-
-// Lucide icons, tinted with the marker's muted text color.
-const CHECK: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>"#;
-const GIT_PR: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" x2="6" y1="9" y2="21"/></svg>"#;
+use crate::icons::{CHECK, GIT_PULL_REQUEST};
 
 pub fn marker_demo(_window: &mut Window, cx: &mut App) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
@@ -37,7 +34,7 @@ pub fn marker_demo(_window: &mut Window, cx: &mut App) -> impl IntoElement {
         )
         .child(
             Marker::new("pull-request")
-                .icon(icon(GIT_PR))
+                .icon(icon(GIT_PULL_REQUEST))
                 .on_click(|_, _, _| {})
                 .child("View the pull request"),
         )

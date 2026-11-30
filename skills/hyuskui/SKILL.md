@@ -79,6 +79,18 @@ Colors and radius come from `cx.theme()`, which returns `&Theme`. These tokens m
 - To restyle everything, edit `src/theme.rs`. Make component-specific changes in that component's file under `src/ui/`.
 - If you need to clone the theme so `cx` can be borrowed mutably (for example to build listeners), use `let theme = cx.theme().clone();`.
 
+## Icons
+
+Icons live in `src/icons.rs` (`cargo hyuskui add icons`, and installed automatically with any component that draws one). Each is a constant of SVG bytes, named after its Lucide name in SCREAMING_SNAKE_CASE: `SEARCH`, `CHEVRON_DOWN`, `SETTINGS_2`. Brand marks are `APPLE`, `GOOGLE`, `GITHUB` and `META`.
+
+```rust
+use crate::icons::{icon, SEARCH};
+
+icon(SEARCH).text_color(theme.muted_foreground) // 16px, tinted with the text color
+```
+
+Don't paste SVG strings into components. If an icon is missing, add one line to the `lucide!` list in `src/icons.rs`: the name, then the markup between `<svg ...>` and `</svg>` from lucide.dev. The full list is at https://ui.hyuskui.com/docs/icons.
+
 ## Charts
 
 `cargo hyuskui add chart` adds `Chart` (bar, line and area), `PieChart`, `RadarChart` and `RadialChart`. They're drawn natively, with no JavaScript. There are 65 ready-made examples at https://ui.hyuskui.com/charts/area: open one and copy its code.

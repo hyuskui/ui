@@ -5,9 +5,7 @@ use gpui::{div, prelude::*, px, svg, App, ElementId, Pixels, SharedString, Windo
 use crate::theme::ActiveTheme;
 use crate::ui::calendar::{Calendar, CivilDate, Weekday, CALENDAR_WIDTH};
 use crate::ui::popover::{Align, Popover, Side};
-
-/// Lucide's `calendar`. GPUI paints SVGs as a mask tinted with the text color.
-const CALENDAR_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>"#;
+use crate::icons::CALENDAR;
 
 type DateHandler = Rc<dyn Fn(&CivilDate, &mut Window, &mut App) + 'static>;
 type OpenHandler = Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
@@ -127,7 +125,7 @@ impl RenderOnce for DatePicker {
             .text_color(label_color)
             .cursor_pointer()
             .hover(|style| style.bg(theme.accent))
-            .child(svg().data(CALENDAR_ICON).flex_none().size(px(16.0)).text_color(label_color))
+            .child(svg().data(CALENDAR).flex_none().size(px(16.0)).text_color(label_color))
             .child(label);
 
         let on_select = self.on_select;

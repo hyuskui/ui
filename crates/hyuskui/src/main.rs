@@ -89,7 +89,7 @@ fn run(cli: Hyuskui) -> Result<()> {
             }
             for name in &names {
                 match registry::find(name) {
-                    Some(item) if item.kind == "registry:ui" => {}
+                    Some(item) if item.kind == "registry:ui" || item.name == "icons" => {}
                     _ => bail!("unknown component `{name}`. Run `cargo hyuskui list` to see them all."),
                 }
             }

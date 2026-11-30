@@ -7,9 +7,7 @@ use gpui::{
 
 use crate::theme::ActiveTheme;
 use crate::ui::popover::{animate_overlay, ease, focus_when_mounted, placement, Align, Presence, Side, Transition};
-
-/// Lucide's `chevron-down`. GPUI tints SVGs with the text color, so the stroke only needs to be opaque.
-const CHEVRON_DOWN: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>"#;
+use crate::icons::CHEVRON_DOWN;
 
 /// Radix's defaults: a resting pointer opens a panel, and a short trip off the menu (such as
 /// crossing the gap between a trigger and its panel) doesn't close it.

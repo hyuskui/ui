@@ -92,6 +92,15 @@ export default async function ComponentPage({ params }: PageProps<"/docs/compone
                 if you have not added it yet.
               </P>
             </Step>
+            {item.dependencies.includes("icons") && (
+              <Step title="Install the icons">
+                <P>
+                  This component draws icons from <Code>crate::icons</Code>. Copy{" "}
+                  <a href="/docs/icons" className="font-medium underline underline-offset-4">src/icons.rs</a> into your
+                  project and declare <Code>mod icons;</Code> next to <Code>mod theme;</Code>.
+                </P>
+              </Step>
+            )}
             <Step title="Copy the source">
               <P>
                 Paste the code below into <Code>src/ui/{item.name}.rs</Code>.

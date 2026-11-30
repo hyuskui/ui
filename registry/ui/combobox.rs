@@ -5,9 +5,7 @@ use gpui::{div, prelude::*, px, svg, App, ElementId, FontWeight, Pixels, SharedS
 use crate::theme::ActiveTheme;
 use crate::ui::command::{Command, CommandGroup, CommandItem};
 use crate::ui::popover::{Align, Popover, Side};
-
-/// Lucide's `chevrons-up-down`. GPUI paints SVGs as a mask tinted with the text color.
-const CHEVRONS_UP_DOWN: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg>"#;
+use crate::icons::CHEVRONS_UP_DOWN;
 
 type ChangeHandler = Rc<dyn Fn(&SharedString, &mut Window, &mut App) + 'static>;
 type OpenChangeHandler = Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>;

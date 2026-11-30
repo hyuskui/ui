@@ -1,4 +1,4 @@
-//! Mounts /registry as `crate::theme`, `crate::ui::*` and `crate::examples::*`, the same
+//! Mounts /registry as `crate::theme`, `crate::icons`, `crate::ui::*` and `crate::examples::*`, the same
 //! module paths `cargo hyuskui add` produces, and builds a router from component name to demo.
 
 use std::{
@@ -29,6 +29,10 @@ fn main() {
     out.push_str(&format!(
         "#[path = {:?}]\npub mod theme;\n\n",
         registry.join("theme.rs").display().to_string()
+    ));
+    out.push_str(&format!(
+        "#[path = {:?}]\npub mod icons;\n\n",
+        registry.join("icons.rs").display().to_string()
     ));
 
     out.push_str("pub mod ui {\n");

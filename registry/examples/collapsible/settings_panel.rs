@@ -9,9 +9,7 @@ use gpui::{div, prelude::*, px, svg, Context, FontWeight, Window};
 use crate::theme::ActiveTheme;
 use crate::ui::collapsible::Collapsible;
 use crate::ui::input::TextInput;
-
-const CHEVRON_RIGHT: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>"#;
-const CHEVRON_DOWN: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>"#;
+use crate::icons::{CHEVRON_DOWN, CHEVRON_RIGHT};
 
 #[derive(Default)]
 pub struct CollapsibleSettingsPanel {

@@ -56,6 +56,11 @@ impl Project {
             println!("created src/ui/mod.rs");
         }
 
+        self.declare_root_modules(&["theme", "ui"])
+    }
+
+    /// Declares `mod name;` in the crate root for each module it doesn't declare yet.
+    fn declare_root_modules(&self, modules: &[&str]) -> Result<()> {
         let crate_root = self.crate_root()?;
         let relative = crate_root
             .strip_prefix(&self.root)
@@ -64,7 +69,7 @@ impl Project {
             .to_string();
         let mut source = fs::read_to_string(&crate_root)?;
         let mut changed = false;
-        for module in ["theme", "ui"] {
+        for module in modules {
             if !declares_module(&source, module) {
                 source = insert_module(&source, module);
                 changed = true;
@@ -77,16 +82,28 @@ impl Project {
         Ok(())
     }
 
+    /// Adds a component, or shared code like `icons`, along with what it depends on.
     pub fn add(&self, item: &Item, overwrite: bool) -> Result<()> {
         for dependency in item.dependencies {
-            if let Some(dep) = registry::find(dependency).filter(|dep| dep.kind == "registry:ui") {
+            // `init` already wrote the theme.
+            if let Some(dep) = registry::find(dependency).filter(|dep| dep.name != "theme") {
                 self.add(dep, overwrite)?;
             }
         }
         for file in item.files {
             self.write_new(file.target, file.content, overwrite)?;
         }
-        self.register_ui_module(item.name)
+        if item.kind == "registry:ui" {
+            return self.register_ui_module(item.name);
+        }
+        // Shared code lives at the crate root, as src/<name>.rs.
+        let modules: Vec<&str> = item
+            .files
+            .iter()
+            .filter_map(|file| file.target.strip_prefix("src/")?.strip_suffix(".rs"))
+            .filter(|module| !module.contains('/'))
+            .collect();
+        self.declare_root_modules(&modules)
     }
 
     pub fn diff(&self, item: &Item) -> Result<()> {

@@ -3,15 +3,9 @@ use gpui::{div, prelude::*, px, Context, FontWeight, Window};
 use crate::theme::ActiveTheme;
 use crate::ui::separator::Separator;
 use crate::ui::sidebar::{Sidebar, SidebarGroup, SidebarMenuButton, SidebarMenuButtonSize, SidebarTrigger};
+use crate::icons::{CALENDAR, GALLERY_VERTICAL_END, HOUSE, INBOX, USER};
 
-// Lucide icons. GPUI tints SVGs with the text color, so the stroke only needs to be opaque.
-const LOGO: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 2h10"/><path d="M5 6h14"/><rect width="18" height="12" x="3" y="10" rx="2"/></svg>"#;
-const HOME: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>"#;
-const INBOX: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>"#;
-const CALENDAR: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>"#;
-const USER: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>"#;
-
-const PAGES: [(&str, &[u8]); 3] = [("Home", HOME), ("Inbox", INBOX), ("Calendar", CALENDAR)];
+const PAGES: [(&str, &[u8]); 3] = [("Home", HOUSE), ("Inbox", INBOX), ("Calendar", CALENDAR)];
 
 #[derive(Default)]
 pub struct AppShell {
@@ -40,7 +34,7 @@ impl Render for AppShell {
         let sidebar = Sidebar::new("app-sidebar", self.collapsed)
             .header(
                 SidebarMenuButton::new("team", "Acme Inc")
-                    .icon(LOGO)
+                    .icon(GALLERY_VERTICAL_END)
                     .description("Enterprise")
                     .size(SidebarMenuButtonSize::Lg),
             )

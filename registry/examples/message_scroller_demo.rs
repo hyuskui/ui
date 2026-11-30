@@ -11,8 +11,7 @@ use crate::ui::marker::Marker;
 use crate::ui::message::{Message, MessageAlign};
 use crate::ui::message_scroller::MessageScroller;
 use crate::ui::spinner::Spinner;
-
-const ARROW_UP: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>"#;
+use crate::icons::ARROW_UP;
 
 // Stand-ins for a model's streamed output: a pause to "think", then one word per tick.
 const THINKING: Duration = Duration::from_millis(900);

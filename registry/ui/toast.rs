@@ -14,6 +14,7 @@ use gpui::{
 
 use crate::theme::ActiveTheme;
 use crate::ui::button::{Button, ButtonSize};
+use crate::icons::{CIRCLE_CHECK, INFO, LOADER_CIRCLE, OCTAGON_X, TRIANGLE_ALERT};
 
 /// Sonner's default lifetime.
 const DURATION: Duration = Duration::from_secs(4);
@@ -121,12 +122,6 @@ struct ToastMotion {
     height: Option<Pixels>,
 }
 
-const CIRCLE_CHECK: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>"#;
-const INFO: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>"#;
-const TRIANGLE_ALERT: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>"#;
-const OCTAGON_X: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.586 16.726A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2h6.624a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586z"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>"#;
-const LOADER: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>"#;
-
 type ActionHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
 /// The status a toast reports. Every kind but `Default` shows an icon before the title.
@@ -155,7 +150,7 @@ impl ToastKind {
             ToastKind::Info => INFO,
             ToastKind::Warning => TRIANGLE_ALERT,
             ToastKind::Error => OCTAGON_X,
-            ToastKind::Loading => LOADER,
+            ToastKind::Loading => LOADER_CIRCLE,
         };
         let icon = svg().data(data).flex_none().size(px(16.0)).text_color(color);
         Some(if self == ToastKind::Loading {

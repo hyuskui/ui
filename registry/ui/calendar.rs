@@ -6,10 +6,7 @@ use gpui::{
 };
 
 use crate::theme::ActiveTheme;
-
-// Lucide icons. GPUI paints SVGs as a mask tinted with the text color.
-const CHEVRON_LEFT: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>"#;
-const CHEVRON_RIGHT: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>"#;
+use crate::icons::{CHEVRON_LEFT, CHEVRON_RIGHT};
 
 const CELL: Pixels = px(32.0);
 const PADDING: Pixels = px(12.0);

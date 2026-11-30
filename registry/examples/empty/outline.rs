@@ -8,9 +8,7 @@ use gpui::{div, prelude::*, px, svg, App, Window};
 use crate::theme::ActiveTheme;
 use crate::ui::button::{Button, ButtonSize, ButtonVariant};
 use crate::ui::empty::Empty;
-
-// Lucide's cloud. GPUI paints SVGs as a mask tinted with the text color.
-const CLOUD: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>"#;
+use crate::icons::CLOUD;
 
 pub fn empty_outline(_window: &mut Window, cx: &mut App) -> impl IntoElement {
     let theme = cx.theme();

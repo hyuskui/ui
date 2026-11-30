@@ -7,11 +7,7 @@ use gpui::{prelude::*, px, svg, Context, Window};
 
 use crate::theme::ActiveTheme;
 use crate::ui::tabs::Tabs;
-
-/// Lucide's `app-window`.
-const APP_WINDOW: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M10 4v4"/><path d="M2 8h20"/><path d="M6 4v4"/></svg>"#;
-/// Lucide's `code`.
-const CODE: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>"#;
+use crate::icons::{APP_WINDOW, CODE};
 
 #[derive(Default)]
 pub struct TabsIcons {

@@ -16,7 +16,9 @@ use crate::ui::button::{Button, ButtonVariant};
 use crate::ui::input::TextInput;
 use crate::ui::kbd::Kbd;
 
+/// Lucide's `check` with a heavier 3px stroke, to read at the small size it's drawn here.
 const CHECK: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>"#;
+
 const SHORTCUT_KEYS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 /// A fixed answer: a bold label and an optional muted description.

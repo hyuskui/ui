@@ -6,11 +6,7 @@ use gpui::{
 };
 
 use crate::theme::ActiveTheme;
-
-/// Lucide's `grip-vertical`. GPUI tints SVGs with the text color, so the stroke only needs to be opaque.
-const GRIP_VERTICAL: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="12" r="1"/><circle cx="9" cy="5" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="19" r="1"/></svg>"#;
-/// Lucide's `grip-horizontal`, for handles between stacked panels.
-const GRIP_HORIZONTAL: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="1"/><circle cx="19" cy="9" r="1"/><circle cx="5" cy="9" r="1"/><circle cx="12" cy="15" r="1"/><circle cx="19" cy="15" r="1"/><circle cx="5" cy="15" r="1"/></svg>"#;
+use crate::icons::{GRIP_HORIZONTAL, GRIP_VERTICAL};
 
 /// How far the grabbable area reaches past each side of the 1px divider.
 const HIT_SLOP: Pixels = px(4.0);

@@ -13,12 +13,11 @@ use gpui::{
 
 use crate::theme::ActiveTheme;
 use crate::ui::popover::{animation_clock, ease, Align, Popover, Side, Transition, SLIDE_IN};
+use crate::icons::{CHECK, CHEVRON_RIGHT};
 
 type SelectHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 type OpenChangeHandler = Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
 
-const CHECK: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>"#;
-const CHEVRON_RIGHT: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>"#;
 /// The menu panel's border plus padding: a submenu opens this far right of its row so it
 /// lines up with the outside of the parent panel.
 const SUBMENU_GAP: Pixels = px(5.0);

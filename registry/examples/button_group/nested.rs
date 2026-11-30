@@ -8,9 +8,7 @@ use gpui::{div, prelude::*, px, svg, App, Hsla, Svg, Window};
 use crate::theme::ActiveTheme;
 use crate::ui::button::ButtonSize;
 use crate::ui::button_group::{ButtonGroup, GroupButton};
-
-const PLUS: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>"#;
-const AUDIO_LINES: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/></svg>"#;
+use crate::icons::{AUDIO_LINES, PLUS};
 
 pub fn button_group_nested(_window: &mut Window, cx: &mut App) -> impl IntoElement {
     let fg = cx.theme().foreground;

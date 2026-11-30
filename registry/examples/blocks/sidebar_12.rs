@@ -12,10 +12,7 @@ use crate::ui::calendar::{Calendar, CivilDate};
 use crate::ui::checkbox::Checkbox;
 use crate::ui::separator::Separator;
 use crate::ui::sidebar::{Sidebar, SidebarCollapsible, SidebarGroup, SidebarMenuButton, SidebarTrigger};
-
-// Lucide icons. GPUI tints SVGs with the text color, so the stroke only needs to be opaque.
-const CHEVRONS_UP_DOWN: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg>"#;
-const PLUS: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>"#;
+use crate::icons::{CHEVRONS_UP_DOWN, PLUS};
 
 /// Fixed so the preview looks the same every day; pass your app's real date instead.
 const TODAY: CivilDate = CivilDate { year: 2026, month: 11, day: 12 };

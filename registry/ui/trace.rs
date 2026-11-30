@@ -7,13 +7,12 @@ use gpui::{
 
 use crate::theme::ActiveTheme;
 use crate::ui::collapsible::Collapsible;
+use crate::icons::CHEVRON_RIGHT;
 
 /// One shimmer sweep. GPUI can't mask text with a moving gradient, so the shimmer is a pulse.
 const SHIMMER: Duration = Duration::from_millis(1500);
 /// Hover group shared by a line and the chevron of the row that toggles it.
 const ROW_GROUP: &str = "trace-row";
-
-const CHEVRON_RIGHT: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>"#;
 
 /// A step's progress. A line without a status is done.
 #[derive(Clone, Copy, Default, PartialEq)]
