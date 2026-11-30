@@ -9,6 +9,16 @@ use crate::theme::ActiveTheme;
 use crate::ui::button::{Button, ButtonVariant};
 use crate::ui::dialog::Modal;
 
+/// How wide an [`AlertDialog`] is and how it lays out its content.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum AlertDialogSize {
+    /// 448px wide, text aligned left, buttons at the end of the footer.
+    #[default]
+    Default,
+    /// 320px wide, text centered, buttons sharing the footer's width.
+    Sm,
+}
+
 type OpenChangeHandler = Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
 type ActionHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
@@ -25,6 +35,8 @@ pub struct AlertDialog {
     cancel_label: SharedString,
     action_label: SharedString,
     destructive: bool,
+    size: AlertDialogSize,
+    media: Option<AnyElement>,
     on_action: Option<ActionHandler>,
     on_open_change: Option<OpenChangeHandler>,
 }
@@ -40,6 +52,8 @@ impl AlertDialog {
             cancel_label: "Cancel".into(),
             action_label: "Continue".into(),
             destructive: false,
+            size: AlertDialogSize::default(),
+            media: None,
             on_action: None,
             on_open_change: None,
         }
@@ -72,6 +86,19 @@ impl AlertDialog {
         self
     }
 
+    /// The dialog's width and layout; `Sm` suits short yes-or-no questions.
+    pub fn size(mut self, size: AlertDialogSize) -> Self {
+        self.size = size;
+        self
+    }
+
+    /// An icon or image shown in a muted 40px tile beside the title, or above it when the dialog
+    /// is `Sm`. Draw icons at 24px.
+    pub fn media(mut self, media: impl IntoElement) -> Self {
+        self.media = Some(media.into_any_element());
+        self
+    }
+
     /// Runs when the action button is clicked, before the dialog asks to close.
     pub fn on_action(
         mut self,
@@ -99,13 +126,87 @@ impl RenderOnce for AlertDialog {
         let cancel = on_open_change.clone();
         let confirm = on_open_change.clone();
         let on_action = self.on_action;
+        let small = self.size == AlertDialogSize::Sm;
+
+        let media = self.media.map(|media| {
+            div()
+                .flex_none()
+                .size(px(40.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(theme.radius)
+                .bg(theme.muted)
+                .text_color(theme.foreground)
+                .child(media)
+        });
+
+        let text = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .when(small, |this| this.items_center().text_center())
+            .child(
+                div()
+                    .text_lg()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .line_height(px(20.0))
+                    .child(self.title),
+            )
+            .when_some(self.description, |this, description| {
+                this.child(div().text_sm().text_color(theme.muted_foreground).child(description))
+            });
+
+        let header = if small {
+            div().flex().flex_col().items_center().gap_2().children(media).child(text)
+        } else {
+            div()
+                .flex()
+                .items_start()
+                .gap_4()
+                .children(media)
+                .child(text.flex_1().min_w(px(0.0)))
+        };
+
+        let cancel_button = Button::new("alert-dialog-cancel", self.cancel_label)
+            .variant(ButtonVariant::Outline)
+            .on_click(move |_, window, cx| {
+                if let Some(cancel) = &cancel {
+                    cancel(&false, window, cx);
+                }
+            });
+        let action_button = Button::new("alert-dialog-action", self.action_label)
+            .variant(if self.destructive {
+                ButtonVariant::Destructive
+            } else {
+                ButtonVariant::Default
+            })
+            .on_click(move |event, window, cx| {
+                if let Some(on_action) = &on_action {
+                    on_action(event, window, cx);
+                }
+                if let Some(confirm) = &confirm {
+                    confirm(&false, window, cx);
+                }
+            });
+
+        let footer = if small {
+            // Each button gets half the row, as shadcn's two-column footer grid.
+            div()
+                .flex()
+                .gap_2()
+                .child(div().flex_1().flex().flex_col().child(cancel_button))
+                .child(div().flex_1().flex().flex_col().child(action_button))
+        } else {
+            div().flex().justify_end().gap_2().child(cancel_button).child(action_button)
+        };
 
         let panel = div()
             .relative()
             .flex()
             .flex_col()
             .gap_4()
-            .w(px(448.0))
+            .w(px(if small { 320.0 } else { 448.0 }))
             .p_6()
             .rounded(theme.radius)
             .border_1()
@@ -113,53 +214,8 @@ impl RenderOnce for AlertDialog {
             .bg(theme.background)
             .text_color(theme.foreground)
             .shadow_lg()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_lg()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .line_height(px(20.0))
-                            .child(self.title),
-                    )
-                    .when_some(self.description, |this, description| {
-                        this.child(div().text_sm().text_color(theme.muted_foreground).child(description))
-                    }),
-            )
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap_2()
-                    .child(
-                        Button::new("alert-dialog-cancel", self.cancel_label)
-                            .variant(ButtonVariant::Outline)
-                            .on_click(move |_, window, cx| {
-                                if let Some(cancel) = &cancel {
-                                    cancel(&false, window, cx);
-                                }
-                            }),
-                    )
-                    .child(
-                        Button::new("alert-dialog-action", self.action_label)
-                            .variant(if self.destructive {
-                                ButtonVariant::Destructive
-                            } else {
-                                ButtonVariant::Default
-                            })
-                            .on_click(move |event, window, cx| {
-                                if let Some(on_action) = &on_action {
-                                    on_action(event, window, cx);
-                                }
-                                if let Some(confirm) = &confirm {
-                                    confirm(&false, window, cx);
-                                }
-                            }),
-                    ),
-            )
+            .child(header)
+            .child(footer)
             .with_animation(
                 "alert-dialog-fade",
                 Animation::new(Duration::from_millis(150)).with_easing(ease_out_quint()),

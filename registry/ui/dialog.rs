@@ -33,6 +33,7 @@ pub struct Modal {
     panel: Option<AnyElement>,
     placement: ModalPlacement,
     close_on_outside_click: bool,
+    modal: bool,
     on_open_change: Option<OpenChangeHandler>,
 }
 
@@ -51,6 +52,7 @@ impl Modal {
             panel: None,
             placement: ModalPlacement::default(),
             close_on_outside_click: true,
+            modal: true,
             on_open_change: None,
         }
     }
@@ -74,6 +76,13 @@ impl Modal {
     /// Alert dialogs turn this off so a stray click can't dismiss a required decision.
     pub fn close_on_outside_click(mut self, close: bool) -> Self {
         self.close_on_outside_click = close;
+        self
+    }
+
+    /// `false` drops the scrim so the page behind stays visible and clickable while the panel is
+    /// open. A click outside the panel still closes it unless `close_on_outside_click(false)`.
+    pub fn modal(mut self, modal: bool) -> Self {
+        self.modal = modal;
         self
     }
 
@@ -143,18 +152,20 @@ impl RenderOnce for Modal {
                 })
                 .child(panel);
 
-            let scrim = div()
-                .id("modal-scrim")
-                .absolute()
-                .inset_0()
-                .occlude()
-                // Black at 50% (shadcn's bg-black/50) dims both themes; a theme color would vanish over a light page.
-                .bg(gpui::black().opacity(0.5))
-                .with_animation(
-                    "modal-scrim-fade",
-                    Animation::new(FADE).with_easing(ease_out_quint()),
-                    |scrim, t| scrim.opacity(t),
-                );
+            let scrim = self.modal.then(|| {
+                div()
+                    .id("modal-scrim")
+                    .absolute()
+                    .inset_0()
+                    .occlude()
+                    // Black at 50% (shadcn's bg-black/50) dims both themes; a theme color would vanish over a light page.
+                    .bg(gpui::black().opacity(0.5))
+                    .with_animation(
+                        "modal-scrim-fade",
+                        Animation::new(FADE).with_easing(ease_out_quint()),
+                        |scrim, t| scrim.opacity(t),
+                    )
+            });
 
             let layout = div().relative().flex().w(viewport.width).h(viewport.height);
             let layout = match self.placement {
@@ -168,7 +179,7 @@ impl RenderOnce for Modal {
             deferred(
                 anchored()
                     .position(point(px(0.0), px(0.0)))
-                    .child(layout.child(scrim).child(panel)),
+                    .child(layout.children(scrim).child(panel)),
             )
             .with_priority(2)
         });
@@ -213,6 +224,7 @@ pub struct Dialog {
     description: Option<SharedString>,
     children: Vec<AnyElement>,
     footer: Option<AnyElement>,
+    show_close_button: bool,
     on_open_change: Option<OpenChangeHandler>,
 }
 
@@ -226,6 +238,7 @@ impl Dialog {
             description: None,
             children: Vec::new(),
             footer: None,
+            show_close_button: true,
             on_open_change: None,
         }
     }
@@ -249,6 +262,13 @@ impl Dialog {
     /// Right-aligned actions under the body.
     pub fn footer(mut self, footer: impl IntoElement) -> Self {
         self.footer = Some(footer.into_any_element());
+        self
+    }
+
+    /// `false` hides the "×" in the top-right corner; the dialog then closes through Escape, an
+    /// outside click, or a button of your own.
+    pub fn show_close_button(mut self, show: bool) -> Self {
+        self.show_close_button = show;
         self
     }
 
@@ -294,7 +314,7 @@ impl RenderOnce for Dialog {
                         .flex()
                         .flex_col()
                         .gap_2()
-                        .pr_6()
+                        .when(self.show_close_button, |this| this.pr_6())
                         .when_some(self.title, |this, title| {
                             this.child(
                                 div()
@@ -318,15 +338,17 @@ impl RenderOnce for Dialog {
             .when_some(self.footer, |this, footer| {
                 this.child(div().flex().justify_end().gap_2().child(footer))
             })
-            .child(close_button(
-                "dialog-close",
-                move |window, cx| {
-                    if let Some(close) = &close {
-                        close(&false, window, cx);
-                    }
-                },
-                cx,
-            ))
+            .when(self.show_close_button, |this| {
+                this.child(close_button(
+                    "dialog-close",
+                    move |window, cx| {
+                        if let Some(close) = &close {
+                            close(&false, window, cx);
+                        }
+                    },
+                    cx,
+                ))
+            })
             .with_animation(
                 "dialog-fade",
                 Animation::new(FADE).with_easing(ease_out_quint()),
