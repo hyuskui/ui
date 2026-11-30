@@ -6,7 +6,14 @@ use std::{env, fs, path::{Path, PathBuf}};
 fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let registry = manifest_dir.join("../../registry").canonicalize().expect("registry/ not found");
-    println!("cargo:rerun-if-changed={}", registry.display());
+    // A directory's mtime changes when files are added or removed, but cargo only checks
+    // the paths it is told about, so name each directory and file.
+    for dir in [registry.clone(), registry.join("ui"), registry.join("examples")] {
+        println!("cargo:rerun-if-changed={}", dir.display());
+        for entry in fs::read_dir(&dir).unwrap().flatten() {
+            println!("cargo:rerun-if-changed={}", entry.path().display());
+        }
+    }
 
     let mut out = String::new();
     out.push_str(&format!("#[path = {:?}]\npub mod theme;\n\n", registry.join("theme.rs").display().to_string()));
