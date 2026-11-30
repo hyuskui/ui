@@ -15,6 +15,7 @@ pub fn toast_promise_example() -> impl IntoElement {
     div()
         .w(px(672.0))
         .flex()
+        .justify_center()
         .child(
             Button::new("toast-promise-trigger", "Create event")
                 .variant(ButtonVariant::Outline)

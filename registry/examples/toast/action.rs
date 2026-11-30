@@ -22,6 +22,7 @@ impl Render for ToastAction {
         div()
             .w(px(672.0))
             .flex()
+            .justify_center()
             .items_center()
             .gap_4()
             .child(

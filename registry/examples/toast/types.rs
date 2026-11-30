@@ -17,10 +17,10 @@ const KINDS: [(&str, ToastKind, &str); 5] = [
 ];
 
 pub fn toast_types() -> impl IntoElement {
-    // The buttons sit at the left so toasts stacking up in the bottom-right corner never cover them.
     div()
         .w(px(672.0))
         .flex()
+        .justify_center()
         .flex_wrap()
         .gap_2()
         .children(KINDS.into_iter().enumerate().map(|(ix, (label, kind, title))| {
