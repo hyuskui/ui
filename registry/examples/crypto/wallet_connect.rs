@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use gpui::{div, prelude::*, px, ClickEvent, Context, FontWeight, Task, Window};
+use gpui::{div, prelude::*, px, App, ClickEvent, ClipboardItem, Context, FontWeight, Task, Window};
 
 use crate::icons::{icon, APP_WINDOW, CHEVRON_DOWN, CHEVRON_RIGHT, QR_CODE, USB, WALLET};
 use crate::theme::ActiveTheme;
@@ -16,6 +16,7 @@ use crate::ui::dialog::Dialog;
 use crate::ui::dropdown_menu::{DropdownMenu, MenuItem};
 use crate::ui::onchain::{format_amount, Address};
 use crate::ui::spinner::{Spinner, SpinnerSize};
+use crate::ui::toast::{toast, Toast, Toaster};
 
 /// How long the demo pretends the wallet takes to approve. A real app waits on the wallet.
 const APPROVAL: Duration = Duration::from_millis(1400);
@@ -87,6 +88,7 @@ impl Render for WalletConnectPattern {
 
         let trigger = match (self.connection, account) {
             (Connection::Connected { wallet }, Some(account)) => DropdownMenu::new("account-menu", self.menu_open)
+                .width(px(280.0))
                 .trigger(
                     Button::new("account", account.short())
                         .variant(ButtonVariant::Outline)
@@ -109,9 +111,11 @@ impl Render for WalletConnectPattern {
                     WALLETS[wallet].name
                 ))
                 .separator()
-                // The host copies the full address and opens its own explorer.
-                .item(MenuItem::new("Copy address"))
-                .item(MenuItem::new("View on explorer"))
+                .item(MenuItem::new("Copy address").on_select(move |_, _, cx| {
+                    // Always the full checksummed address: a truncated one can't be pasted anywhere.
+                    cx.write_to_clipboard(ClipboardItem::new_string(account.to_string()));
+                }))
+                .item(MenuItem::new("View on explorer").on_select(move |_, _, cx| open_explorer(account, cx)))
                 .separator()
                 .item(MenuItem::new("Disconnect").destructive(true).on_select(cx.listener(
                     |this, _: &ClickEvent, _, cx| {
@@ -224,5 +228,12 @@ impl Render for WalletConnectPattern {
                 Connection::Connected { .. } => "Connected \u{00b7} sample account",
             }))
             .child(dialog)
+            .child(Toaster::new())
     }
+}
+
+/// The host opens its block explorer at the account. The demo has no explorer, so it says
+/// which address it would open.
+fn open_explorer(account: Address, cx: &mut App) {
+    toast(Toast::new("Open in explorer").description(account.to_string()), cx);
 }

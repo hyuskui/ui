@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use gpui::{div, prelude::*, px, AnyElement, Context, FontWeight, SharedString, Task, Window};
+use gpui::{div, prelude::*, px, AnyElement, App, Context, FontWeight, SharedString, Task, Window};
 
 use crate::icons::{icon, ARROW_UP_RIGHT, CIRCLE_CHECK, CIRCLE_X};
 use crate::theme::ActiveTheme;
@@ -16,7 +16,7 @@ use crate::ui::button::{Button, ButtonSize, ButtonVariant};
 use crate::ui::onchain::{format_amount, truncate_middle};
 use crate::ui::progress::Progress;
 use crate::ui::spinner::{Spinner, SpinnerSize};
-use crate::ui::toast::{toast_promise, Toast, ToastKind, Toaster};
+use crate::ui::toast::{toast, toast_promise, Toast, ToastKind, Toaster};
 
 /// How long each sample confirmation takes. A real app counts blocks from its RPC node.
 const BLOCK: Duration = Duration::from_millis(900);
@@ -26,6 +26,12 @@ const CONFIRMATIONS: u32 = 3;
 /// Fake transaction hashes: obviously patterned, not real transactions.
 const OK_HASH: &str = "0x00000000000000000000000000000000000000000000000000000000000a11ce";
 const FAILED_HASH: &str = "0x0000000000000000000000000000000000000000000000000000000000000b0b";
+
+/// The host opens its block explorer at the full hash. The demo has no explorer, so it says which
+/// transaction it would open.
+fn open_explorer(hash: &'static str, cx: &mut App) {
+    toast(Toast::new("Open in explorer").description(hash), cx);
+}
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum TxState {
@@ -58,11 +64,10 @@ impl TransactionStatusPattern {
                         .kind(ToastKind::Error)
                         .description("Reverted: price moved beyond your slippage.")
                 } else {
-                    // The host opens its explorer for the hash.
                     Toast::new("Transaction confirmed")
                         .kind(ToastKind::Success)
                         .description(label)
-                        .action("View", |_, _, _| {})
+                        .action("View", move |_, _, cx| open_explorer(hash, cx))
                 }
             },
             cx,
@@ -171,12 +176,12 @@ impl Render for TransactionStatusPattern {
                                     .text_color(theme.muted_foreground)
                                     .child(truncate_middle(hash, 10, 8)),
                             )
-                            // The host opens its explorer at the full hash; the demo links nowhere.
                             .child(
                                 Button::new("explorer", "View on explorer")
                                     .variant(ButtonVariant::Link)
                                     .size(ButtonSize::Sm)
-                                    .trailing(icon(ARROW_UP_RIGHT).size(px(14.0)).text_color(theme.foreground)),
+                                    .trailing(icon(ARROW_UP_RIGHT).size(px(14.0)).text_color(theme.foreground))
+                                    .on_click(move |_, _, cx| open_explorer(hash, cx)),
                             ),
                     )
                     .into_any_element()

@@ -5,7 +5,7 @@
 //! @order 10
 //! @height 520
 
-use gpui::{div, prelude::*, px, Context, FontWeight, Window};
+use gpui::{div, prelude::*, px, App, Context, FontWeight, Window};
 
 use crate::icons::{icon, ARROW_DOWN, ARROW_UP_DOWN, ARROW_UP_RIGHT, CHECK};
 use crate::theme::ActiveTheme;
@@ -14,6 +14,7 @@ use crate::ui::button::{Button, ButtonSize, ButtonVariant};
 use crate::ui::onchain::{format_amount, truncate_middle};
 use crate::ui::scroll_area::ScrollArea;
 use crate::ui::tabs::Tabs;
+use crate::ui::toast::{toast, Toast, Toaster};
 use crate::ui::tooltip::Tooltip;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -40,18 +41,20 @@ struct Tx {
     other: Option<(u128, u8, &'static str)>,
     /// The counterparty, a fake address.
     counterparty: &'static str,
+    /// A fake transaction hash.
+    hash: &'static str,
     status: Status,
 }
 
-/// Sample history with fake counterparties.
+/// Sample history with fake counterparties and patterned, obviously fake hashes.
 const HISTORY: [Tx; 7] = [
-    Tx { day: "Today", time: "14:32", kind: Kind::Swap, amount: (1_000_000_000_000_000_000, 18, "ETH"), other: Some((2_991_000_000, 6, "USDC")), counterparty: "0x000000000000000000000000000000000000c0DE", status: Status::Pending },
-    Tx { day: "Today", time: "11:05", kind: Kind::Send, amount: (250_000_000, 6, "USDC"), other: None, counterparty: "0x0000000000000000000000000000000000000B0b", status: Status::Confirmed },
-    Tx { day: "Today", time: "09:47", kind: Kind::Swap, amount: (2_000_000_000_000_000_000, 18, "ETH"), other: Some((5_900_000_000, 6, "USDC")), counterparty: "0x000000000000000000000000000000000000c0DE", status: Status::Failed },
-    Tx { day: "Yesterday", time: "22:18", kind: Kind::Approve, amount: (500_000_000, 6, "USDC"), other: None, counterparty: "0x000000000000000000000000000000000000c0DE", status: Status::Confirmed },
-    Tx { day: "Yesterday", time: "18:02", kind: Kind::Receive, amount: (5_000_000, 8, "WBTC"), other: None, counterparty: "0x00000000000000000000000000000000000BA5E0", status: Status::Confirmed },
-    Tx { day: "Nov 28", time: "08:40", kind: Kind::Receive, amount: (1_500_000_000_000_000_000, 18, "ETH"), other: None, counterparty: "0x00000000000000000000000000000000000BA5E0", status: Status::Confirmed },
-    Tx { day: "Nov 28", time: "08:12", kind: Kind::Send, amount: (100_000_000_000_000_000_000, 18, "DAI"), other: None, counterparty: "0x0000000000000000000000000000000000000B0b", status: Status::Confirmed },
+    Tx { day: "Today", time: "14:32", kind: Kind::Swap, amount: (1_000_000_000_000_000_000, 18, "ETH"), other: Some((2_991_000_000, 6, "USDC")), counterparty: "0x000000000000000000000000000000000000c0DE", hash: "0x0000000000000000000000000000000000000000000000000000000000007001", status: Status::Pending },
+    Tx { day: "Today", time: "11:05", kind: Kind::Send, amount: (250_000_000, 6, "USDC"), other: None, counterparty: "0x0000000000000000000000000000000000000B0b", hash: "0x0000000000000000000000000000000000000000000000000000000000007002", status: Status::Confirmed },
+    Tx { day: "Today", time: "09:47", kind: Kind::Swap, amount: (2_000_000_000_000_000_000, 18, "ETH"), other: Some((5_900_000_000, 6, "USDC")), counterparty: "0x000000000000000000000000000000000000c0DE", hash: "0x0000000000000000000000000000000000000000000000000000000000007003", status: Status::Failed },
+    Tx { day: "Yesterday", time: "22:18", kind: Kind::Approve, amount: (500_000_000, 6, "USDC"), other: None, counterparty: "0x000000000000000000000000000000000000c0DE", hash: "0x0000000000000000000000000000000000000000000000000000000000007004", status: Status::Confirmed },
+    Tx { day: "Yesterday", time: "18:02", kind: Kind::Receive, amount: (5_000_000, 8, "WBTC"), other: None, counterparty: "0x00000000000000000000000000000000000BA5E0", hash: "0x0000000000000000000000000000000000000000000000000000000000007005", status: Status::Confirmed },
+    Tx { day: "Nov 28", time: "08:40", kind: Kind::Receive, amount: (1_500_000_000_000_000_000, 18, "ETH"), other: None, counterparty: "0x00000000000000000000000000000000000BA5E0", hash: "0x0000000000000000000000000000000000000000000000000000000000007006", status: Status::Confirmed },
+    Tx { day: "Nov 28", time: "08:12", kind: Kind::Send, amount: (100_000_000_000_000_000_000, 18, "DAI"), other: None, counterparty: "0x0000000000000000000000000000000000000B0b", hash: "0x0000000000000000000000000000000000000000000000000000000000007007", status: Status::Confirmed },
 ];
 
 const FILTERS: [&str; 3] = ["All", "Swaps", "Transfers"];
@@ -59,6 +62,12 @@ const FILTERS: [&str; 3] = ["All", "Swaps", "Transfers"];
 #[derive(Default)]
 pub struct TransactionHistoryPattern {
     filter: usize,
+}
+
+/// The host opens its block explorer at the full hash. The demo has no explorer, so it says which
+/// transaction it would open.
+fn open_explorer(hash: &'static str, cx: &mut App) {
+    toast(Toast::new("Open in explorer").description(hash), cx);
 }
 
 fn amount((units, decimals, symbol): (u128, u8, &str)) -> String {
@@ -163,7 +172,8 @@ impl Render for TransactionHistoryPattern {
                                 .variant(ButtonVariant::Ghost)
                                 .size(ButtonSize::Sm)
                                 .icon_only()
-                                .leading(icon(ARROW_UP_RIGHT).size(px(14.0)).text_color(theme.muted_foreground)),
+                                .leading(icon(ARROW_UP_RIGHT).size(px(14.0)).text_color(theme.muted_foreground))
+                                .on_click({ let hash = tx.hash; move |_, _, cx| open_explorer(hash, cx) }),
                         ),
                     ),
             );
@@ -200,5 +210,6 @@ impl Render for TransactionHistoryPattern {
                     )),
             )
             .child(ScrollArea::new("history").h(px(380.0)).child(list))
+            .child(Toaster::new())
     }
 }

@@ -78,6 +78,9 @@ pub struct SwapCardPattern {
     from: usize,
     /// The sold token, shared with the form's rules so they check the right decimals and balance.
     from_cell: Rc<Cell<usize>>,
+    /// The form, kept from the last render: keyed state can only be read while rendering, and
+    /// event handlers need it too.
+    amount_form: Option<Entity<Form<SwapForm>>>,
     to: usize,
     slippage_bps: u128,
     settings_open: bool,
@@ -92,7 +95,15 @@ enum Side {
 
 impl Default for SwapCardPattern {
     fn default() -> Self {
-        Self { from: 0, from_cell: Rc::new(Cell::new(0)), to: 1, slippage_bps: 50, settings_open: false, menu_open: None }
+        Self {
+            from: 0,
+            from_cell: Rc::new(Cell::new(0)),
+            amount_form: None,
+            to: 1,
+            slippage_bps: 50,
+            settings_open: false,
+            menu_open: None,
+        }
     }
 }
 
@@ -121,9 +132,11 @@ impl SwapCardPattern {
     }
 
     /// The same text can be valid for one token and not another, so check again after a change.
-    fn revalidate(&self, window: &mut Window, cx: &mut Context<Self>) {
+    fn revalidate(&self, cx: &mut Context<Self>) {
         self.from_cell.set(self.from);
-        let form = self.form(window, cx);
+        let Some(form) = self.amount_form.clone() else {
+            return;
+        };
         form.update(cx, |form, cx| {
             if !form.values().amount.is_empty() {
                 let _ = form.trigger("amount", cx);
@@ -131,7 +144,7 @@ impl SwapCardPattern {
         });
     }
 
-    fn pick(&mut self, side: Side, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+    fn pick(&mut self, side: Side, ix: usize, cx: &mut Context<Self>) {
         let (this_side, other) = match side {
             Side::From => (&mut self.from, self.to),
             Side::To => (&mut self.to, self.from),
@@ -143,7 +156,7 @@ impl SwapCardPattern {
             *this_side = ix;
         }
         self.menu_open = None;
-        self.revalidate(window, cx);
+        self.revalidate(cx);
         cx.notify();
     }
 }
@@ -152,6 +165,7 @@ impl Render for SwapCardPattern {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.from_cell.set(self.from);
         let form = self.form(window, cx);
+        self.amount_form = Some(form.clone());
         let input = form.input(field!(amount), window, cx, |input| input.placeholder("0").bare().font_size(px(24.0)));
         let theme = cx.theme().clone();
         let (from, to) = (&TOKENS[self.from], &TOKENS[self.to]);
@@ -282,9 +296,9 @@ impl Render for SwapCardPattern {
                 .bg(theme.muted)
                 .cursor_pointer()
                 .hover(|style| style.bg(theme.accent))
-                .on_click(cx.listener(|this, _, window, cx| {
+                .on_click(cx.listener(|this, _, _, cx| {
                     std::mem::swap(&mut this.from, &mut this.to);
-                    this.revalidate(window, cx);
+                    this.revalidate(cx);
                     cx.notify();
                 }))
                 .child(icon(ARROW_UP_DOWN).size(px(16.0)).text_color(theme.foreground)),
@@ -388,7 +402,7 @@ impl SwapCardPattern {
                     menu.item(
                         MenuItem::new(token.symbol)
                             .radio(ix == current)
-                            .on_select(cx.listener(move |this, _: &ClickEvent, window, cx| this.pick(side, ix, window, cx))),
+                            .on_select(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(side, ix, cx))),
                     )
                 },
             )

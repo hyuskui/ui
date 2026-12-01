@@ -121,6 +121,8 @@ impl Render for NetworkSwitcherPattern {
                     .gap_1p5()
                     .text_xs()
                     .text_color(theme.muted_foreground)
+                    // Hidden under the open menu, but kept in layout so nothing shifts.
+                    .when(self.open, |this| this.opacity(0.0))
                     .when(self.switching.is_some(), |this| {
                         this.child(icon(TRIANGLE_ALERT).size(px(12.0)).text_color(theme.muted_foreground))
                             .child("Confirm the switch in your wallet")

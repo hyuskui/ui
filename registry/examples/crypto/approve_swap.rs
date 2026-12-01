@@ -84,7 +84,9 @@ impl ApproveSwapPattern {
 impl Render for ApproveSwapPattern {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let router = Address::parse(ROUTER).map(|a| a.short()).unwrap_or_default();
+        let (router, spender) = Address::parse(ROUTER)
+            .map(|a| (a.short(), a.to_string()))
+            .unwrap_or_default();
         let amount = format!("{} {SYMBOL}", format_amount(AMOUNT, DECIMALS, 2));
         let approved = !self.needs_approval() || self.approve == Step::Done;
         let busy = matches!(self.approve, Step::InWallet | Step::Pending) || matches!(self.swap, Step::InWallet | Step::Pending);
@@ -155,13 +157,15 @@ impl Render for ApproveSwapPattern {
                                         .child(div().text_color(theme.muted_foreground).child("Current allowance"))
                                         .child(format!("{} {SYMBOL}", format_amount(CURRENT_ALLOWANCE, DECIMALS, 2))),
                                 )
+                                // The user is deciding whom to trust, so the spender shows in full.
                                 .child(
                                     div()
                                         .flex()
-                                        .justify_between()
+                                        .flex_col()
+                                        .gap_0p5()
                                         .text_xs()
-                                        .child(div().text_color(theme.muted_foreground).child("Spender"))
-                                        .child(div().font_family("Geist Mono").child(router.clone())),
+                                        .child(div().text_color(theme.muted_foreground).child("Spender (router)"))
+                                        .child(div().font_family("Geist Mono").child(spender.clone())),
                                 )
                                 .child(
                                     div().w_full().child(Switch::new("unlimited", self.unlimited)

@@ -63,12 +63,15 @@ fn schema(tab: Rc<Cell<usize>>) -> Schema<StakeForm> {
 pub struct Crypto03 {
     tab: usize,
     tab_cell: Rc<Cell<usize>>,
+    /// The form, kept from the last render: keyed state can only be read while rendering, and
+    /// event handlers need it too.
+    amount_form: Option<Entity<Form<StakeForm>>>,
     claimed: bool,
 }
 
 impl Default for Crypto03 {
     fn default() -> Self {
-        Self { tab: STAKE, tab_cell: Rc::new(Cell::new(STAKE)), claimed: false }
+        Self { tab: STAKE, tab_cell: Rc::new(Cell::new(STAKE)), amount_form: None, claimed: false }
     }
 }
 
@@ -83,6 +86,7 @@ impl Render for Crypto03 {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.tab_cell.set(self.tab);
         let form = self.form(window, cx);
+        self.amount_form = Some(form.clone());
         let input = form.input(field!(amount), window, cx, |input| input.placeholder("0.0").bare().font_size(px(20.0)));
         let theme = cx.theme().clone();
         let f = form.read(cx);
@@ -112,7 +116,7 @@ impl Render for Crypto03 {
                             .flex()
                             .flex_col()
                             .child(div().text_2xl().font_weight(FontWeight::SEMIBOLD).child("Stake ETH"))
-                            .child(div().text_sm().text_color(theme.muted_foreground).child("Earn rewards on ETH and receive sETH, a receipt token you can unstake.")),
+                            .child(div().text_sm().text_color(theme.muted_foreground).child("Earn rewards on ETH and receive stSMPL, a receipt token you can unstake.")),
                     ),
             )
             .child(
@@ -191,8 +195,9 @@ impl Render for Crypto03 {
                 |this, ix: &usize, window, cx| {
                     this.tab = *ix;
                     this.tab_cell.set(*ix);
-                    let form = this.form(window, cx);
-                    form.update(cx, |form, cx| form.reset(window, cx));
+                    if let Some(form) = this.amount_form.clone() {
+                        form.update(cx, |form, cx| form.reset(window, cx));
+                    }
                     cx.notify();
                 },
             )))
@@ -210,10 +215,10 @@ impl Render for Crypto03 {
                     .gap_2()
                     .child(row(if staking { "Available" } else { "Staked" }, format!("{} ETH", format_amount(limit, DECIMALS, 4))))
                     .child(row(
-                        if staking { "You receive" } else { "sETH burned" },
-                        format!("{} sETH", shares.map_or("0".into(), |s| format_amount(s, DECIMALS, 6))),
+                        if staking { "You receive" } else { "stSMPL burned" },
+                        format!("{} stSMPL", shares.map_or("0".into(), |s| format_amount(s, DECIMALS, 6))),
                     ))
-                    .child(row("Exchange rate", format!("1 sETH = {} ETH", format_amount(rate, DECIMALS, 6))))
+                    .child(row("Exchange rate", format!("1 stSMPL = {} ETH", format_amount(rate, DECIMALS, 6))))
                     .child(row(
                         if staking { "Est. yearly rewards" } else { "Unlock time" },
                         if staking {
@@ -235,8 +240,13 @@ impl Render for Crypto03 {
                         .rounded(theme.radius)
                         .bg(theme.muted)
                         .text_xs()
-                        .child(icon(LOCK).size(px(14.0)).text_color(theme.foreground))
-                        .child("Unstaked ETH is locked for about 3 days before you can withdraw it."),
+                        .child(icon(LOCK).flex_none().size(px(14.0)).text_color(theme.foreground))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child("Unstaked ETH is locked for about 3 days before you can withdraw it."),
+                        ),
                 )
             })
             .child(

@@ -36,8 +36,8 @@ pub const TOKENS: [TokenInfo; 6] = [
     TokenInfo { symbol: "USDC", name: "USD Coin", decimals: 6, balance: 2_500_120_000, address: "0x0000000000000000000000000000000000001006" },
     TokenInfo { symbol: "WBTC", name: "Wrapped Bitcoin", decimals: 8, balance: 4_210_337, address: "0x0000000000000000000000000000000000001008" },
     TokenInfo { symbol: "DAI", name: "Dai Stablecoin", decimals: 18, balance: 820_500_000_000_000_000_000, address: "0x0000000000000000000000000000000000001018" },
-    TokenInfo { symbol: "GOV", name: "Sample Governance", decimals: 18, balance: 0, address: "0x00000000000000000000000000000000000fA017" },
-    TokenInfo { symbol: "sETH", name: "Sample Staked Ether", decimals: 18, balance: 500_000_000_000_000_000, address: "0x00000000000000000000000000000000000CA5E1" },
+    TokenInfo { symbol: "SMPL", name: "Sample Governance", decimals: 18, balance: 0, address: "0x00000000000000000000000000000000000fA017" },
+    TokenInfo { symbol: "stSMPL", name: "Sample Staked Ether", decimals: 18, balance: 500_000_000_000_000_000, address: "0x00000000000000000000000000000000000CA5E1" },
 ];
 
 /// Shown as quick picks above the list.
@@ -119,7 +119,13 @@ impl Render for TokenPickerPattern {
                             .flex()
                             .flex_col()
                             .child(div().text_sm().font_weight(FontWeight::MEDIUM).child("Unlisted token"))
-                            .child(div().text_xs().text_color(theme.muted_foreground).child(address.short())),
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_family("Geist Mono")
+                                    .text_color(theme.muted_foreground)
+                                    .child(address.to_string()),
+                            ),
                     )
                     .child(Badge::new("Not verified").variant(BadgeVariant::Outline))
                     .into_any_element(),

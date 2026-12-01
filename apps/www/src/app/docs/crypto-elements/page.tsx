@@ -19,7 +19,7 @@ export default function CryptoElementsPage() {
     <DocsPage href="/docs/crypto-elements" title="Crypto Elements" description={description}>
       <P>
         Wallet connection, addresses, token amounts, swaps, transaction status, signing requests and DeFi positions:
-        the pieces an onchain app&apos;s interface is made of. There is no crate to depend on. A pattern is a single
+        the pieces an onchain app&apos;s interface is made of. There is no hyuskui crate to depend on. A pattern is a single
         Rust file that composes components such as <Link href="/docs/components/dialog" className={link}>Dialog</Link>,{" "}
         <Link href="/docs/components/form" className={link}>Form</Link> and{" "}
         <Link href="/docs/components/data-table" className={link}>Data Table</Link>, so you own every line.
@@ -30,7 +30,8 @@ export default function CryptoElementsPage() {
         These are presentational, controlled views. They never hold a key, sign, or call an RPC node. The host app
         connects the wallet, reads balances and quotes, and sends transactions; the pattern shows what it is given
         and calls your handlers when the user clicks Connect, Approve, Swap or Sign. Every demo runs on sample data
-        with obviously fake addresses such as <Code>0x0000…11cE</Code>, and no real tokens, chains or protocols.
+        with obviously fake addresses such as <Code>0x0000…11cE</Code>. Tokens use generic symbols such as ETH and
+        USDC with their real decimals; there are no real addresses, chains or protocols.
       </P>
 
       <H2>Amounts and addresses</H2>

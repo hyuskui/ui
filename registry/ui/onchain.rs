@@ -335,7 +335,7 @@ pub fn convert(amount: u128, from_decimals: u8, from_price_e8: u128, to_decimals
 }
 
 /// The least a swap may return once `slippage_bps` is allowed: `amount * (1 - slippage)`,
-/// rounded down so the guard is never looser than asked.
+/// rounded down, the usual convention. The floor can loosen the guard by at most one base unit.
 pub fn min_received(amount: u128, slippage_bps: u128) -> Option<u128> {
     mul_div(amount, BPS.checked_sub(slippage_bps)?, BPS)
 }

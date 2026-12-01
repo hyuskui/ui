@@ -79,11 +79,14 @@ fn quote(amount_in: u128, from: &Token, to: &Token) -> Option<(u128, u128)> {
 pub struct Crypto01 {
     from: usize,
     from_cell: Rc<Cell<usize>>,
+    /// The form, kept from the last render: keyed state can only be read while rendering, and
+    /// event handlers need it too.
+    amount_form: Option<Entity<Form<SwapForm>>>,
 }
 
 impl Default for Crypto01 {
     fn default() -> Self {
-        Self { from: 0, from_cell: Rc::new(Cell::new(0)) }
+        Self { from: 0, from_cell: Rc::new(Cell::new(0)), amount_form: None }
     }
 }
 
@@ -98,6 +101,7 @@ impl Render for Crypto01 {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.from_cell.set(self.from);
         let form = self.form(window, cx);
+        self.amount_form = Some(form.clone());
         let input = form.input(field!(amount), window, cx, |input| input.placeholder("0").bare().font_size(px(28.0)));
         let theme = cx.theme().clone();
         let (from, to) = (&TOKENS[self.from], &TOKENS[1 - self.from]);
@@ -215,15 +219,17 @@ impl Render for Crypto01 {
                 .bg(theme.muted)
                 .cursor_pointer()
                 .hover(|style| style.bg(theme.accent))
-                .on_click(cx.listener(|this, _, window, cx| {
+                .on_click(cx.listener(|this, _, _, cx| {
                     this.from = 1 - this.from;
                     this.from_cell.set(this.from);
-                    let form = this.form(window, cx);
-                    form.update(cx, |form, cx| {
-                        if !form.values().amount.is_empty() {
-                            let _ = form.trigger("amount", cx);
-                        }
-                    });
+                    // The same text can be valid for one token and not the other.
+                    if let Some(form) = this.amount_form.clone() {
+                        form.update(cx, |form, cx| {
+                            if !form.values().amount.is_empty() {
+                                let _ = form.trigger("amount", cx);
+                            }
+                        });
+                    }
                     cx.notify();
                 }))
                 .child(icon(ARROW_UP_DOWN).size(px(16.0)).text_color(theme.foreground)),

@@ -65,11 +65,14 @@ fn schema(tab: Rc<Cell<usize>>) -> Schema<AmountForm> {
 pub struct VaultDepositPattern {
     tab: usize,
     tab_cell: Rc<Cell<usize>>,
+    /// The form, kept from the last render: keyed state can only be read while rendering, and
+    /// event handlers need it too.
+    amount_form: Option<Entity<Form<AmountForm>>>,
 }
 
 impl Default for VaultDepositPattern {
     fn default() -> Self {
-        Self { tab: DEPOSIT, tab_cell: Rc::new(Cell::new(DEPOSIT)) }
+        Self { tab: DEPOSIT, tab_cell: Rc::new(Cell::new(DEPOSIT)), amount_form: None }
     }
 }
 
@@ -86,6 +89,7 @@ impl Render for VaultDepositPattern {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.tab_cell.set(self.tab);
         let form = self.form(window, cx);
+        self.amount_form = Some(form.clone());
         let input = form.input(field!(amount), window, cx, |input| input.placeholder("0.0").bare());
         let theme = cx.theme().clone();
         let f = form.read(cx);
@@ -154,7 +158,7 @@ impl Render for VaultDepositPattern {
                             .flex()
                             .flex_col()
                             .child(div().text_base().font_weight(FontWeight::SEMIBOLD).child("Sample ETH Vault"))
-                            .child(div().text_xs().text_color(theme.muted_foreground).child("Sample data. Shares: svETH")),
+                            .child(div().text_xs().text_color(theme.muted_foreground).child("Sample data. Shares: vSMPL")),
                     )
                     .child(Badge::new(format!("{} APY", format_bps(APY_BPS))).variant(BadgeVariant::Secondary)),
             )
@@ -170,8 +174,9 @@ impl Render for VaultDepositPattern {
                     |this, ix: &usize, window, cx| {
                         this.tab = *ix;
                         this.tab_cell.set(*ix);
-                        let form = this.form(window, cx);
-                        form.update(cx, |form, cx| form.reset(window, cx));
+                        if let Some(form) = this.amount_form.clone() {
+                            form.update(cx, |form, cx| form.reset(window, cx));
+                        }
                         cx.notify();
                     },
                 )),
@@ -196,9 +201,9 @@ impl Render for VaultDepositPattern {
                     ))
                     .child(row(
                         if depositing { "You receive" } else { "Shares burned" },
-                        format!("{} svETH", shares.map_or("0".into(), |s| format_amount(s, DECIMALS, 6))),
+                        format!("{} vSMPL", shares.map_or("0".into(), |s| format_amount(s, DECIMALS, 6))),
                     ))
-                    .child(row("Share price", format!("1 svETH = {} ETH", format_amount(one_share, DECIMALS, 6))))
+                    .child(row("Share price", format!("1 vSMPL = {} ETH", format_amount(one_share, DECIMALS, 6))))
                     .when(depositing, |this| {
                         this.child(row(
                             "Est. yearly yield",

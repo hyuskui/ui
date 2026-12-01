@@ -37,8 +37,8 @@ pub const HOLDINGS: [Holding; 7] = [
     Holding { symbol: "USDC", name: "USD Coin", decimals: 6, balance: 2_500_120_000, price_e8: 100_000_000, change_bps: 1 },
     Holding { symbol: "WBTC", name: "Wrapped Bitcoin", decimals: 8, balance: 4_210_337, price_e8: 6_000_000_000_000, change_bps: -87 },
     Holding { symbol: "DAI", name: "Dai Stablecoin", decimals: 18, balance: 820_500_000_000_000_000_000, price_e8: 99_980_000, change_bps: -2 },
-    Holding { symbol: "sETH", name: "Sample Staked Ether", decimals: 18, balance: 500_000_000_000_000_000, price_e8: 301_200_000_000, change_bps: 198 },
-    Holding { symbol: "GOV", name: "Sample Governance", decimals: 18, balance: 120_000_000_000_000_000_000, price_e8: 420_000_000, change_bps: 512 },
+    Holding { symbol: "stSMPL", name: "Sample Staked Ether", decimals: 18, balance: 500_000_000_000_000_000, price_e8: 301_200_000_000, change_bps: 198 },
+    Holding { symbol: "SMPL", name: "Sample Governance", decimals: 18, balance: 120_000_000_000_000_000_000, price_e8: 420_000_000, change_bps: 512 },
     Holding { symbol: "LP", name: "Sample ETH/USDC LP", decimals: 18, balance: 3_000_000_000_000_000, price_e8: 21_000_000_000_000, change_bps: 96 },
 ];
 

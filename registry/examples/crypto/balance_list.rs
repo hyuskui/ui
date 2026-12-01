@@ -31,8 +31,8 @@ const HOLDINGS: [Holding; 6] = [
     Holding { symbol: "USDC", name: "USD Coin", decimals: 6, balance: 2_500_120_000, price_e8: 100_000_000, change_bps: 1 },
     Holding { symbol: "WBTC", name: "Wrapped Bitcoin", decimals: 8, balance: 4_210_337, price_e8: 6_000_000_000_000, change_bps: -87 },
     Holding { symbol: "DAI", name: "Dai Stablecoin", decimals: 18, balance: 820_500_000_000_000_000_000, price_e8: 99_980_000, change_bps: -2 },
-    Holding { symbol: "GOV", name: "Sample Governance", decimals: 18, balance: 120_000_000_000_000_000, price_e8: 4_200_000_000, change_bps: 512 },
-    Holding { symbol: "DUST", name: "Sample Dust", decimals: 18, balance: 3_000_000_000_000_000, price_e8: 12_000_000, change_bps: -1_240 },
+    Holding { symbol: "SMPL", name: "Sample Governance", decimals: 18, balance: 120_000_000_000_000_000, price_e8: 4_200_000_000, change_bps: 512 },
+    Holding { symbol: "SMPD", name: "Sample Dust", decimals: 18, balance: 3_000_000_000_000_000, price_e8: 12_000_000, change_bps: -1_240 },
 ];
 
 /// Balances worth less than this many cents hide when the switch is on.
