@@ -18,6 +18,7 @@ export const docsNav: NavSection[] = [
       { title: "Icons", href: "/docs/icons" },
       { title: "CLI", href: "/docs/cli" },
       { title: "Skills", href: "/docs/skills" },
+      { title: "Figma", href: "/docs/figma" },
       { title: "Changelog", href: "/docs/changelog" },
     ],
   },
