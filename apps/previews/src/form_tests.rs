@@ -11,8 +11,8 @@ use std::time::Duration;
 use gpui::{AppContext as _, Entity, FocusHandle, SharedString, TestAppContext, VisualTestContext};
 
 use crate::ui::form::{
-    array, debug_json, field, string, CriteriaMode, FieldPath, Form, FormExt, Mode, Names, ResetFieldOptions,
-    ResetOptions, ReValidateMode, Schema, SetValueOptions, SubmitState,
+    CriteriaMode, FieldPath, Form, FormExt, Mode, Names, ReValidateMode, ResetFieldOptions, ResetOptions, Schema,
+    SetValueOptions, SubmitState, array, debug_json, field, string,
 };
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -30,13 +30,23 @@ struct Values {
 
 fn schema() -> Schema<Values> {
     Schema::<Values>::new()
-        .field(field!(name), string().min(3, "Too short.").refine(|name| !name.contains(' '), "No spaces."))
+        .field(
+            field!(name),
+            string()
+                .min(3, "Too short.")
+                .refine(|name| !name.contains(' '), "No spaces."),
+        )
         .field(field!(rows), array().min(1, "Add a row."))
         .each(field!(rows), field!(email), string().email("Bad email."))
 }
 
 fn rows(emails: &[&str]) -> Vec<Row> {
-    emails.iter().map(|email| Row { email: email.to_string() }).collect()
+    emails
+        .iter()
+        .map(|email| Row {
+            email: email.to_string(),
+        })
+        .collect()
 }
 
 fn new_form(cx: &mut VisualTestContext, build: impl FnOnce(Form<Values>) -> Form<Values>) -> Entity<Form<Values>> {
@@ -106,7 +116,11 @@ fn criteria_mode_all_keeps_every_message() {
     let first = schema().validate_with(&values, CriteriaMode::FirstError);
     let all = schema().validate_with(&values, CriteriaMode::All);
     assert_eq!(first.iter().filter(|issue| issue.path.as_ref() == "name").count(), 1);
-    let name: Vec<_> = all.iter().filter(|issue| issue.path.as_ref() == "name").map(|i| i.message.as_ref()).collect();
+    let name: Vec<_> = all
+        .iter()
+        .filter(|issue| issue.path.as_ref() == "name")
+        .map(|i| i.message.as_ref())
+        .collect();
     assert_eq!(name, ["Too short.", "No spaces."]);
 }
 
@@ -131,7 +145,9 @@ fn criteria_all_on_the_form(cx: &mut TestAppContext) {
     let cx = cx.add_empty_window();
     let form = new_form(cx, |form| form.criteria_mode(CriteriaMode::All).mode(Mode::OnChange));
     cx.update(|window, cx| {
-        form.update(cx, |form, cx| form.set_value(&field!(name), "a ".to_string(), window, cx))
+        form.update(cx, |form, cx| {
+            form.set_value(&field!(name), "a ".to_string(), window, cx)
+        })
     });
     let messages = cx.update(|_, cx| form.read(cx).error_messages("name"));
     assert_eq!(messages, ["Too short.", "No spaces."]);
@@ -159,7 +175,9 @@ fn set_value_options_and_dirty_fields(cx: &mut TestAppContext) {
         should_touch: true,
     };
     cx.update(|window, cx| {
-        form.update(cx, |form, cx| form.set_value_with(&field!(name), "xy".to_string(), options, window, cx))
+        form.update(cx, |form, cx| {
+            form.set_value_with(&field!(name), "xy".to_string(), options, window, cx)
+        })
     });
     cx.update(|_, cx| {
         let form = form.read(cx);
@@ -182,7 +200,9 @@ fn re_validate_mode_on_submit_waits_for_the_next_submit(cx: &mut TestAppContext)
     cx.update(|window, cx| form.update(cx, |form, cx| form.submit(window, cx)));
     assert_eq!(cx.update(|_, cx| form.read(cx).state()), SubmitState::Failed);
     cx.update(|window, cx| {
-        form.update(cx, |form, cx| form.set_value(&field!(name), "alice".to_string(), window, cx))
+        form.update(cx, |form, cx| {
+            form.set_value(&field!(name), "alice".to_string(), window, cx)
+        })
     });
     // Fixed, but the error stays until the next submit.
     assert!(cx.update(|_, cx| form.read(cx).invalid("name")));
@@ -202,7 +222,8 @@ fn array_errors_follow_their_rows(cx: &mut TestAppContext) {
             form.submit(window, cx);
         })
     });
-    let paths = |cx: &mut VisualTestContext| -> Vec<String> { errors(&form, cx).into_iter().map(|(path, _)| path).collect() };
+    let paths =
+        |cx: &mut VisualTestContext| -> Vec<String> { errors(&form, cx).into_iter().map(|(path, _)| path).collect() };
     assert_eq!(paths(cx), ["rows.0.email", "rows.2.email"]);
     let keys = cx.update(|_, cx| form.read(cx).keys(&path));
 
@@ -214,15 +235,25 @@ fn array_errors_follow_their_rows(cx: &mut TestAppContext) {
     let swapped = cx.update(|_, cx| form.read(cx).keys(&path));
     assert_eq!(swapped, [keys[1], keys[0], keys[2]]);
 
-    form.update(cx, |form, cx| form.insert(&field!(rows), 1, Row { email: "c@d.co".into() }, cx));
+    form.update(cx, |form, cx| {
+        form.insert(&field!(rows), 1, Row { email: "c@d.co".into() }, cx)
+    });
     // After a submit every change revalidates, so the empty-free new row adds no error.
-    assert_eq!(errors(&form, cx).iter().map(|(p, m)| (p.as_str(), m.as_str())).collect::<Vec<_>>(), [
-        ("rows.0.email", "Taken."),
-        ("rows.2.email", "Bad email."),
-        ("rows.3.email", "Bad email."),
-    ]);
+    assert_eq!(
+        errors(&form, cx)
+            .iter()
+            .map(|(p, m)| (p.as_str(), m.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("rows.0.email", "Taken."),
+            ("rows.2.email", "Bad email."),
+            ("rows.3.email", "Bad email."),
+        ]
+    );
 
-    form.update(cx, |form, cx| form.prepend(&field!(rows), Row { email: "e@f.co".into() }, cx));
+    form.update(cx, |form, cx| {
+        form.prepend(&field!(rows), Row { email: "e@f.co".into() }, cx)
+    });
     form.update(cx, |form, cx| form.remove(&field!(rows), 1, cx));
     assert_eq!(paths(cx), ["rows.2.email", "rows.3.email"]);
 
@@ -232,7 +263,17 @@ fn array_errors_follow_their_rows(cx: &mut TestAppContext) {
     assert_eq!(values, rows(&["worse", "e@f.co", "c@d.co", "bad"]));
 
     cx.update(|window, cx| {
-        form.update(cx, |form, cx| form.update(&field!(rows), 0, Row { email: "ok@ok.co".into() }, window, cx))
+        form.update(cx, |form, cx| {
+            form.update(
+                &field!(rows),
+                0,
+                Row {
+                    email: "ok@ok.co".into(),
+                },
+                window,
+                cx,
+            )
+        })
     });
     assert_eq!(paths(cx), ["rows.3.email"]);
 }
@@ -302,15 +343,27 @@ fn async_validation_runs_after_sync_rules_pass(cx: &mut TestAppContext) {
     let cx = cx.add_empty_window();
     let schema = schema().field_async(field!(name), |name: String, cx| async move {
         cx.background_executor().timer(Duration::from_millis(500)).await;
-        if name == "taken" { Err("That name is taken.".into()) } else { Ok(()) }
+        if name == "taken" {
+            Err("That name is taken.".into())
+        } else {
+            Ok(())
+        }
     });
     let form = cx.update(|_, cx| cx.new(|_| Form::new(Values::default()).schema(schema).mode(Mode::OnChange)));
 
     // Too short: the async check doesn't run.
-    cx.update(|window, cx| form.update(cx, |form, cx| form.set_value(&field!(name), "ta".to_string(), window, cx)));
+    cx.update(|window, cx| {
+        form.update(cx, |form, cx| {
+            form.set_value(&field!(name), "ta".to_string(), window, cx)
+        })
+    });
     assert!(!cx.update(|_, cx| form.read(cx).is_validating()));
 
-    cx.update(|window, cx| form.update(cx, |form, cx| form.set_value(&field!(name), "taken".to_string(), window, cx)));
+    cx.update(|window, cx| {
+        form.update(cx, |form, cx| {
+            form.set_value(&field!(name), "taken".to_string(), window, cx)
+        })
+    });
     cx.update(|_, cx| {
         let form = form.read(cx);
         assert!(form.is_validating() && form.get_field_state("name").is_validating);
@@ -344,11 +397,21 @@ fn async_validation_runs_after_sync_rules_pass(cx: &mut TestAppContext) {
 #[gpui::test]
 fn delay_error_hides_new_errors_until_typing_pauses(cx: &mut TestAppContext) {
     let cx = cx.add_empty_window();
-    let form = new_form(cx, |form| form.mode(Mode::OnChange).delay_error(Duration::from_millis(300)));
-    cx.update(|window, cx| form.update(cx, |form, cx| form.set_value(&field!(name), "a".to_string(), window, cx)));
+    let form = new_form(cx, |form| {
+        form.mode(Mode::OnChange).delay_error(Duration::from_millis(300))
+    });
+    cx.update(|window, cx| {
+        form.update(cx, |form, cx| {
+            form.set_value(&field!(name), "a".to_string(), window, cx)
+        })
+    });
     assert!(!cx.update(|_, cx| form.read(cx).invalid("name")));
     cx.executor().advance_clock(Duration::from_millis(200));
-    cx.update(|window, cx| form.update(cx, |form, cx| form.set_value(&field!(name), "ab".to_string(), window, cx)));
+    cx.update(|window, cx| {
+        form.update(cx, |form, cx| {
+            form.set_value(&field!(name), "ab".to_string(), window, cx)
+        })
+    });
     cx.executor().advance_clock(Duration::from_millis(200));
     cx.run_until_parked();
     // The second change restarted the wait.
@@ -357,7 +420,11 @@ fn delay_error_hides_new_errors_until_typing_pauses(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(cx.update(|_, cx| form.read(cx).invalid("name")));
     // Fixing it clears the error at once.
-    cx.update(|window, cx| form.update(cx, |form, cx| form.set_value(&field!(name), "abc".to_string(), window, cx)));
+    cx.update(|window, cx| {
+        form.update(cx, |form, cx| {
+            form.set_value(&field!(name), "abc".to_string(), window, cx)
+        })
+    });
     assert!(!cx.update(|_, cx| form.read(cx).invalid("name")));
 }
 
@@ -368,12 +435,22 @@ fn watch_reports_changes(cx: &mut TestAppContext) {
     let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
     let _subscription = cx.update(|_, cx| {
         let seen = seen.clone();
-        form.watch(field!(name), cx, move |name: &String, _| seen.borrow_mut().push(name.clone()))
+        form.watch(field!(name), cx, move |name: &String, _| {
+            seen.borrow_mut().push(name.clone())
+        })
     });
     // Each change is delivered once its update ends, with the value at that time.
-    cx.update(|window, cx| form.update(cx, |form, cx| form.set_value(&field!(name), "a".to_string(), window, cx)));
+    cx.update(|window, cx| {
+        form.update(cx, |form, cx| {
+            form.set_value(&field!(name), "a".to_string(), window, cx)
+        })
+    });
     cx.update(|window, cx| form.update(cx, |form, cx| form.set_value(&field!(agree), true, window, cx)));
-    cx.update(|window, cx| form.update(cx, |form, cx| form.set_value(&field!(name), "ab".to_string(), window, cx)));
+    cx.update(|window, cx| {
+        form.update(cx, |form, cx| {
+            form.set_value(&field!(name), "ab".to_string(), window, cx)
+        })
+    });
     cx.update(|window, cx| form.update(cx, |form, cx| form.reset(window, cx)));
     cx.run_until_parked();
     assert_eq!(*seen.borrow(), ["a", "ab", ""]);
@@ -386,7 +463,9 @@ fn submit_focuses_the_first_invalid_control_of_any_kind(cx: &mut TestAppContext)
     let on_invalid = {
         let invalid = invalid.clone();
         move |issues: &[crate::ui::form::Issue], _: &mut gpui::Window, _: &mut gpui::App| {
-            invalid.borrow_mut().extend(issues.iter().map(|issue| issue.path.to_string()))
+            invalid
+                .borrow_mut()
+                .extend(issues.iter().map(|issue| issue.path.to_string()))
         }
     };
     // `plan` comes first in the schema, so it gets focus even though `name` is a text field.
@@ -457,7 +536,7 @@ struct PopupFields {
 
 impl gpui::Render for PopupFields {
     fn render(&mut self, window: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
-        use gpui::{div, px, InteractiveElement as _, ParentElement as _, Styled as _};
+        use gpui::{InteractiveElement as _, ParentElement as _, Styled as _, div, px};
         let plan = self.form.focus_handle(&field!(plan), window, cx);
         let agree = self.form.focus_handle(&field!(agree), window, cx);
         div()
@@ -534,8 +613,10 @@ struct NameField {
 
 impl gpui::Render for NameField {
     fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
-        use gpui::{div, InteractiveElement as _, ParentElement as _};
-        div().child(self.input.clone()).child(div().track_focus(&self.button).child("Save"))
+        use gpui::{InteractiveElement as _, ParentElement as _, div};
+        div()
+            .child(self.input.clone())
+            .child(div().track_focus(&self.button).child("Save"))
     }
 }
 
@@ -574,7 +655,11 @@ fn a_pointer_submit_blurs_the_focused_field(cx: &mut TestAppContext) {
         assert_eq!(form.submit_count(), 2);
     });
     // Submitted, so the field revalidates on change and the error clears once it's fixed.
-    cx.update(|window, cx| form.update(cx, |form, cx| form.set_value(&field!(name), "alice".to_string(), window, cx)));
+    cx.update(|window, cx| {
+        form.update(cx, |form, cx| {
+            form.set_value(&field!(name), "alice".to_string(), window, cx)
+        })
+    });
     assert!(!cx.update(|_, cx| form.read(cx).invalid("name")));
 }
 
@@ -634,7 +719,13 @@ fn set_focus_reaches_array_row_controls_and_owned_handles(cx: &mut TestAppContex
 fn reset_keep_dirty_values_keeps_what_the_user_changed(cx: &mut TestAppContext) {
     let cx = cx.add_empty_window();
     let form = cx.update(|_, cx| {
-        cx.new(|_| Form::new(Values { rows: rows(&["a@b.co", "c@d.co"]), ..Values::default() }).schema(schema()))
+        cx.new(|_| {
+            Form::new(Values {
+                rows: rows(&["a@b.co", "c@d.co"]),
+                ..Values::default()
+            })
+            .schema(schema())
+        })
     });
     cx.update(|window, cx| {
         form.update(cx, |form, cx| {
@@ -648,8 +739,15 @@ fn reset_keep_dirty_values_keeps_what_the_user_changed(cx: &mut TestAppContext) 
         plan: Some("pro".into()),
         agree: true,
     };
-    let options = ResetOptions { keep_dirty_values: true, ..Default::default() };
-    cx.update(|window, cx| form.update(cx, |form, cx| form.reset_with(Some(server.clone()), options, window, cx)));
+    let options = ResetOptions {
+        keep_dirty_values: true,
+        ..Default::default()
+    };
+    cx.update(|window, cx| {
+        form.update(cx, |form, cx| {
+            form.reset_with(Some(server.clone()), options, window, cx)
+        })
+    });
     cx.update(|_, cx| {
         let form = form.read(cx);
         let values = form.values();
@@ -662,7 +760,10 @@ fn reset_keep_dirty_values_keeps_what_the_user_changed(cx: &mut TestAppContext) 
 
     // Once rows have moved, a dirty row field goes with its whole array.
     form.update(cx, |form, cx| form.swap(&field!(rows), 0, 1, cx));
-    let newer = Values { rows: rows(&["n@x.co"]), ..server.clone() };
+    let newer = Values {
+        rows: rows(&["n@x.co"]),
+        ..server.clone()
+    };
     cx.update(|window, cx| form.update(cx, |form, cx| form.reset_with(Some(newer), options, window, cx)));
     cx.update(|_, cx| {
         let values = form.read(cx).values().clone();
@@ -674,25 +775,48 @@ fn reset_keep_dirty_values_keeps_what_the_user_changed(cx: &mut TestAppContext) 
 #[gpui::test]
 fn delay_error_does_not_hold_back_submit_errors(cx: &mut TestAppContext) {
     let cx = cx.add_empty_window();
-    let form = new_form(cx, |form| form.mode(Mode::OnChange).delay_error(Duration::from_millis(300)));
-    cx.update(|window, cx| form.update(cx, |form, cx| form.set_value(&field!(name), "a".to_string(), window, cx)));
+    let form = new_form(cx, |form| {
+        form.mode(Mode::OnChange).delay_error(Duration::from_millis(300))
+    });
+    cx.update(|window, cx| {
+        form.update(cx, |form, cx| {
+            form.set_value(&field!(name), "a".to_string(), window, cx)
+        })
+    });
     assert!(!cx.update(|_, cx| form.read(cx).invalid("name")));
     // Like react-hook-form, whose handleSubmit sets errors directly: they show at once.
     cx.update(|window, cx| form.update(cx, |form, cx| form.submit(window, cx)));
-    assert_eq!(errors(&form, cx), [("name".into(), "Too short.".into()), ("rows".into(), "Add a row.".into())]);
+    assert_eq!(
+        errors(&form, cx),
+        [
+            ("name".into(), "Too short.".into()),
+            ("rows".into(), "Add a row.".into())
+        ]
+    );
     // trigger is just as direct.
     form.update(cx, |form, cx| form.clear_errors(cx));
     assert_eq!(form.update(cx, |form, cx| form.trigger("name", cx).now()), Some(false));
     assert!(cx.update(|_, cx| form.read(cx).invalid("name")));
 
     // Revalidating on change after the submit still waits before a new error shows.
-    cx.update(|window, cx| form.update(cx, |form, cx| form.set_value(&field!(name), "abc".to_string(), window, cx)));
+    cx.update(|window, cx| {
+        form.update(cx, |form, cx| {
+            form.set_value(&field!(name), "abc".to_string(), window, cx)
+        })
+    });
     assert!(!cx.update(|_, cx| form.read(cx).invalid("name")));
-    cx.update(|window, cx| form.update(cx, |form, cx| form.set_value(&field!(name), "a bc".to_string(), window, cx)));
+    cx.update(|window, cx| {
+        form.update(cx, |form, cx| {
+            form.set_value(&field!(name), "a bc".to_string(), window, cx)
+        })
+    });
     assert!(!cx.update(|_, cx| form.read(cx).invalid("name")));
     cx.executor().advance_clock(Duration::from_millis(350));
     cx.run_until_parked();
-    assert_eq!(cx.update(|_, cx| form.read(cx).error("name")).as_deref(), Some("No spaces."));
+    assert_eq!(
+        cx.update(|_, cx| form.read(cx).error("name")).as_deref(),
+        Some("No spaces.")
+    );
 }
 
 #[gpui::test]
@@ -729,7 +853,13 @@ fn async_checks_on_one_field_run_in_order(cx: &mut TestAppContext) {
         assert_eq!(*log.borrow(), ["first started"]);
         cx.executor().advance_clock(Duration::from_millis(100));
         cx.run_until_parked();
-        cx.update(|_, cx| form.read(cx).error_messages("name").iter().map(|m| m.to_string()).collect())
+        cx.update(|_, cx| {
+            form.read(cx)
+                .error_messages("name")
+                .iter()
+                .map(|m| m.to_string())
+                .collect()
+        })
     };
     // The first failure ends the run, as in react-hook-form's built-in validation.
     assert_eq!(run(CriteriaMode::FirstError, cx), ["Taken."]);

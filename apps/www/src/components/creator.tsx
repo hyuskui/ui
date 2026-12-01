@@ -1,8 +1,9 @@
 "use client";
 
 import { Check, Copy, Download, Link2, RotateCcw, Shuffle, X } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { useTheme } from "next-themes";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type Ref, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   accentColors,
@@ -36,7 +37,9 @@ type Control = { key: keyof CreateConfig; label: string; options: Option[]; grou
 export function Creator() {
   const { resolvedTheme } = useTheme();
   const dark = resolvedTheme === "dark";
-  const [config, setConfig] = useState<CreateConfig>(defaultConfig);
+  // Start from the URL, so a shared link opens on its theme. Needs a <Suspense> around <Creator>.
+  const search = useSearchParams();
+  const [config, setConfig] = useState<CreateConfig>(() => fromSearch(new URLSearchParams(search.toString())));
   const [open, setOpen] = useState<keyof CreateConfig | null>(null);
   const [showCode, setShowCode] = useState(false);
   const [ready, setReady] = useState(false);
@@ -45,21 +48,10 @@ export function Creator() {
   // Font bytes already handed to the current frame, and every font fetched so far.
   const sentFonts = useRef(new Set<string>());
   const fontCache = useRef(new Map<string, Promise<ArrayBuffer[]>>());
-  // The frame's URL is fixed after mount: theme changes travel by message, not reloads.
-  const [src, setSrc] = useState<string | null>(null);
-
-  // Start from the URL (a shared link), then keep the URL in step with every change.
-  useEffect(() => {
-    setConfig(fromSearch(new URLSearchParams(window.location.search)));
-  }, []);
+  // Keep the URL in step with every change.
   useEffect(() => {
     window.history.replaceState(null, "", `${window.location.pathname}${toSearch(config)}`);
   }, [config]);
-  useEffect(() => {
-    if (resolvedTheme && !src) {
-      setSrc(`/previews/index.html?c=create/dashboard&theme=${resolvedTheme === "dark" ? "dark" : "light"}`);
-    }
-  }, [resolvedTheme, src]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -225,15 +217,7 @@ export function Creator() {
       </aside>
 
       <section className="relative min-w-0 flex-1 overflow-hidden rounded-2xl border bg-muted/40">
-        {src && (
-          <iframe
-            ref={frame}
-            src={src}
-            title="Theme preview"
-            style={{ colorScheme: dark ? "dark" : "light" }}
-            className={cn("absolute inset-0 h-full w-full border-0 transition-opacity duration-300", ready ? "opacity-100" : "opacity-0")}
-          />
-        )}
+        {resolvedTheme && <PreviewFrame ref={frame} initialDark={dark} dark={dark} ready={ready} />}
         {!ready && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">
             Loading GPUI…
@@ -489,3 +473,19 @@ function CopyInline({ value, className }: { value: string; className?: string })
   );
 }
 
+/**
+ * The GPUI preview. Its URL is fixed on mount, from the theme at that moment: later theme changes
+ * travel by postMessage, since reloading the frame would restart GPUI.
+ */
+function PreviewFrame({ ref, initialDark, dark, ready }: { ref: Ref<HTMLIFrameElement>; initialDark: boolean; dark: boolean; ready: boolean }) {
+  const [src] = useState(() => `/previews/index.html?c=create/dashboard&theme=${initialDark ? "dark" : "light"}`);
+  return (
+    <iframe
+      ref={ref}
+      src={src}
+      title="Theme preview"
+      style={{ colorScheme: dark ? "dark" : "light" }}
+      className={cn("absolute inset-0 h-full w-full border-0 transition-opacity duration-300", ready ? "opacity-100" : "opacity-0")}
+    />
+  );
+}

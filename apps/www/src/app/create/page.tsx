@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
 import { Creator } from "@/components/creator";
 import { fonts } from "@/lib/create";
@@ -25,7 +26,10 @@ export default function CreatePage() {
     <>
       <style>{fontFaces}</style>
       <h1 className="sr-only">Create</h1>
-      <Creator />
+      {/* Creator reads the URL with useSearchParams, which needs a Suspense boundary to stay static. */}
+      <Suspense>
+        <Creator />
+      </Suspense>
     </>
   );
 }

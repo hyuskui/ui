@@ -126,16 +126,19 @@ impl Render for Preview {
                 // adding attachments, and shrinks back to the page's height when it fits again.
                 None => {
                     let reported = self.height_reported.clone();
-                    this.child(stage_box.size_full().child(content).on_children_prepainted(
-                        move |children, _, _| {
-                            let Some(child) = children.first() else { return };
-                            let needed = (f32::from(child.size.height) + 2.0 * STAGE_PADDING).ceil();
-                            if needed != reported.get() {
-                                reported.set(needed);
-                                host::report_height(needed);
-                            }
-                        },
-                    ))
+                    this.child(
+                        stage_box
+                            .size_full()
+                            .child(content)
+                            .on_children_prepainted(move |children, _, _| {
+                                let Some(child) = children.first() else { return };
+                                let needed = (f32::from(child.size.height) + 2.0 * STAGE_PADDING).ceil();
+                                if needed != reported.get() {
+                                    reported.set(needed);
+                                    host::report_height(needed);
+                                }
+                            }),
+                    )
                 }
             })
             // Runs after every overlay in the frame has rendered and counted itself.
@@ -252,7 +255,11 @@ mod host {
     }
 
     fn hsla(value: &JsValue) -> Option<gpui::Hsla> {
-        let parts: Vec<f32> = js_sys::Array::from(value).iter().filter_map(|v| v.as_f64()).map(|v| v as f32).collect();
+        let parts: Vec<f32> = js_sys::Array::from(value)
+            .iter()
+            .filter_map(|v| v.as_f64())
+            .map(|v| v as f32)
+            .collect();
         match parts.as_slice() {
             [h, s, l] => Some(gpui::hsla(h / 360.0, s / 100.0, l / 100.0, 1.0)),
             [h, s, l, a] => Some(gpui::hsla(h / 360.0, s / 100.0, l / 100.0, *a)),
@@ -261,7 +268,11 @@ mod host {
     }
 
     fn theme_message(data: &JsValue) -> ThemeMessage {
-        let get = |key: &str| js_sys::Reflect::get(data, &key.into()).ok().filter(|v| !v.is_undefined() && !v.is_null());
+        let get = |key: &str| {
+            js_sys::Reflect::get(data, &key.into())
+                .ok()
+                .filter(|v| !v.is_undefined() && !v.is_null())
+        };
         let colors = get("colors")
             .map(|colors| {
                 js_sys::Object::entries(&colors.into())
@@ -278,7 +289,12 @@ mod host {
             colors.try_into().ok()
         });
         let fonts = get("fonts")
-            .map(|fonts| js_sys::Array::from(&fonts).iter().map(|f| js_sys::Uint8Array::new(&f).to_vec()).collect())
+            .map(|fonts| {
+                js_sys::Array::from(&fonts)
+                    .iter()
+                    .map(|f| js_sys::Uint8Array::new(&f).to_vec())
+                    .collect()
+            })
             .unwrap_or_default();
         ThemeMessage {
             colors,
