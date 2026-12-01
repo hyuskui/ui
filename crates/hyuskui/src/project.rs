@@ -159,7 +159,10 @@ impl Project {
             .status()
             .context("running `cargo add`")?;
         if !status.success() {
-            bail!("`cargo add {}` failed; run it yourself to finish the install", specs.join(" "));
+            bail!(
+                "`cargo add {}` failed; run it yourself to finish the install",
+                specs.join(" ")
+            );
         }
         Ok(())
     }

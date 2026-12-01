@@ -98,7 +98,10 @@ fn run(cli: Hyuskui) -> Result<()> {
 
             let project = Project::locate(cli.path)?;
             project.init()?;
-            let items: Vec<_> = names.iter().map(|name| registry::find(name).expect("checked above")).collect();
+            let items: Vec<_> = names
+                .iter()
+                .map(|name| registry::find(name).expect("checked above"))
+                .collect();
             for item in &items {
                 project.add(item, overwrite)?;
             }
