@@ -3,9 +3,10 @@
 //! `ItemSize::Md` is the default; `Sm` and `Xs` trim the padding and gaps for dense layouts.
 //! @order 2
 
-use gpui::{div, prelude::*, px};
+use gpui::{div, prelude::*, px, App, Window};
 
-use crate::ui::button::{Button, ButtonSize, ButtonVariant};
+use crate::icons::{icon, INBOX};
+use crate::theme::ActiveTheme;
 use crate::ui::item::{Item, ItemSize, ItemVariant};
 
 const SIZES: [(ItemSize, &str, &str); 3] = [
@@ -14,21 +15,18 @@ const SIZES: [(ItemSize, &str, &str); 3] = [
     (ItemSize::Xs, "Extra Small Size", "The most compact size available."),
 ];
 
-pub fn item_size() -> impl IntoElement {
+pub fn item_size(_window: &mut Window, cx: &mut App) -> impl IntoElement {
+    let fg = cx.theme().foreground;
     div()
-        .w(px(440.0))
+        .w(px(448.0))
         .flex()
         .flex_col()
-        .gap_3()
-        .children(SIZES.into_iter().enumerate().map(|(ix, (size, title, description))| {
+        .gap_6()
+        .children(SIZES.into_iter().map(|(size, title, description)| {
             Item::new(title)
                 .description(description)
                 .variant(ItemVariant::Outline)
                 .size(size)
-                .actions(
-                    Button::new(("item-size-action", ix), "Action")
-                        .variant(ButtonVariant::Outline)
-                        .size(ButtonSize::Sm),
-                )
+                .media(icon(INBOX).text_color(fg))
         }))
 }

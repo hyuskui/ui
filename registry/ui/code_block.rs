@@ -2,7 +2,7 @@ use std::{ops::Range, time::Duration};
 
 use gpui::{
     div, hsla, prelude::*, px, svg, App, ClipboardItem, Context, ElementId, HighlightStyle, Hsla,
-    Pixels, SharedString, StyledText, Task, Window,
+    Pixels, SharedString, StyledText, Task, TextRun, Window,
 };
 
 use crate::theme::{ActiveTheme, Theme};
@@ -38,6 +38,17 @@ impl CopyState {
     }
 }
 
+/// How much room the block takes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CodeBlockSize {
+    /// A bordered card with 13px code.
+    #[default]
+    Default,
+    /// shadcn's `size="sm"`, for tool output inside a trace: a borderless muted panel with 12px
+    /// code on 19.5px lines.
+    Sm,
+}
+
 /// A framed block of monospace code with an optional filename header, line numbers and a copy
 /// button, syntax highlighted for its language.
 #[derive(IntoElement)]
@@ -48,6 +59,8 @@ pub struct CodeBlock {
     language: Option<Language>,
     line_numbers: bool,
     copy_button: bool,
+    size: CodeBlockSize,
+    wrap: bool,
 }
 
 impl CodeBlock {
@@ -59,6 +72,8 @@ impl CodeBlock {
             language: None,
             line_numbers: false,
             copy_button: true,
+            size: CodeBlockSize::default(),
+            wrap: false,
         }
     }
 
@@ -83,6 +98,17 @@ impl CodeBlock {
         self.copy_button = copy_button;
         self
     }
+
+    pub fn size(mut self, size: CodeBlockSize) -> Self {
+        self.size = size;
+        self
+    }
+
+    /// Wraps long lines instead of scrolling them sideways.
+    pub fn wrap(mut self, wrap: bool) -> Self {
+        self.wrap = wrap;
+        self
+    }
 }
 
 impl RenderOnce for CodeBlock {
@@ -90,6 +116,9 @@ impl RenderOnce for CodeBlock {
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| CopyState::default());
         let copied = state.read(cx).copied;
         let theme = cx.theme();
+        let small = self.size == CodeBlockSize::Sm;
+        let line_height = if small { px(19.5) } else { LINE_HEIGHT };
+        let wrap = self.wrap;
 
         let copy_button = self.copy_button.then(|| {
             let code = self.code.clone();
@@ -149,34 +178,54 @@ impl RenderOnce for CodeBlock {
             lines.push(StyledText::new(SharedString::from(line.to_string())).with_highlights(highlights));
             start += raw.len();
         }
-        let gutter = self.line_numbers.then(|| {
-            div()
-                .flex()
-                .flex_col()
-                .flex_none()
-                .items_end()
-                .pr_4()
-                .text_color(theme.muted_foreground)
-                .children((1..=lines.len()).map(|number| {
-                    div().h(LINE_HEIGHT).child(SharedString::from(number.to_string()))
-                }))
+        // Each line number shares a row with its line, so a wrapped line pushes the numbers
+        // below it down with it. Every number gets the widest one's width, right-aligned.
+        let font_size = px(if small { 12.0 } else { 13.0 });
+        let number_width = self.line_numbers.then(|| {
+            let widest = SharedString::from(lines.len().to_string());
+            let run = TextRun {
+                len: widest.len(),
+                font: gpui::font(MONO),
+                color: theme.muted_foreground,
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            window.text_system().shape_line(widest, font_size, &[run], None).width
         });
+        let muted_fg = theme.muted_foreground;
         let text = div()
             .flex()
             .flex_col()
-            .flex_none()
-            .children(lines.into_iter().map(|line| div().h(LINE_HEIGHT).whitespace_nowrap().child(line)));
+            .map(|this| if wrap { this.flex_1().min_w_0() } else { this.flex_none() })
+            .children(lines.into_iter().enumerate().map(|(ix, line)| {
+                // A wrapped line grows to fit; otherwise each row is one line high.
+                let code = div().min_h(line_height);
+                let code = if wrap { code.flex_1().min_w_0().child(line) } else { code.h(line_height).whitespace_nowrap().child(line) };
+                div()
+                    .flex()
+                    .children(number_width.map(|width| {
+                        div()
+                            .flex_none()
+                            .w(width)
+                            .mr_4()
+                            .flex()
+                            .justify_end()
+                            .text_color(muted_fg)
+                            .child(SharedString::from((ix + 1).to_string()))
+                    }))
+                    .child(code)
+            }));
 
         let body = div()
             .id("code")
             .flex()
-            .p_4()
-            .overflow_x_scroll()
+            .map(|this| if small { this.p_3() } else { this.p_4() })
+            .when(!wrap, |this| this.overflow_x_scroll())
             .font_family(MONO)
-            .text_size(px(13.0))
-            .line_height(LINE_HEIGHT)
-            .text_color(theme.card_foreground)
-            .children(gutter)
+            .text_size(font_size)
+            .line_height(line_height)
+            .text_color(if small { theme.foreground } else { theme.card_foreground })
             .child(text);
 
         // Without a header the copy button floats over the code's top-right corner.
@@ -209,11 +258,14 @@ impl RenderOnce for CodeBlock {
             .w_full()
             .flex()
             .flex_col()
-            .rounded(theme.radius)
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.card)
             .overflow_hidden()
+            .map(|this| {
+                if small {
+                    this.rounded(px(14.0)).bg(theme.muted)
+                } else {
+                    this.rounded(theme.radius).border_1().border_color(theme.border).bg(theme.card)
+                }
+            })
             .children(header)
             .child(body)
             .children(floating_copy.map(|button| div().absolute().top(px(6.0)).right(px(6.0)).child(button)))

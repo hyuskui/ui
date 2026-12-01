@@ -1,46 +1,43 @@
 //! Group
 //!
-//! Stack items in a bordered container with a `Separator` between them to form a list.
+//! Stack items with a gap to form a list.
 //! @order 6
 
 use gpui::{div, prelude::*, px, App, Window};
 
+use crate::icons::{icon, PLUS};
 use crate::theme::ActiveTheme;
 use crate::ui::avatar::Avatar;
 use crate::ui::button::{Button, ButtonSize, ButtonVariant};
-use crate::ui::item::{Item, ItemSize};
-use crate::ui::separator::Separator;
+use crate::ui::item::{Item, ItemVariant};
 
+// shadcn uses github.com/<user>.png, but that redirect sends no CORS headers, so the browser
+// can't follow it; these are the avatar URLs it redirects to.
 const PEOPLE: [(&str, &str, &str); 3] = [
-    ("shadcn", "shadcn@vercel.com", "SC"),
-    ("maxleiter", "maxleiter@vercel.com", "ML"),
-    ("evilrabbit", "evilrabbit@vercel.com", "ER"),
+    ("shadcn", "https://avatars.githubusercontent.com/u/124599?v=4", "shadcn@vercel.com"),
+    ("maxleiter", "https://avatars.githubusercontent.com/u/8675906?v=4", "maxleiter@vercel.com"),
+    ("evilrabbit", "https://avatars.githubusercontent.com/u/6880091?v=4", "evilrabbit@vercel.com"),
 ];
 
 pub fn item_group(_window: &mut Window, cx: &mut App) -> impl IntoElement {
-    let theme = cx.theme();
-    let mut list = div()
-        .w(px(440.0))
+    let fg = cx.theme().foreground;
+    div()
+        .w(px(384.0))
         .flex()
         .flex_col()
-        .rounded(theme.radius * 1.5)
-        .border_1()
-        .border_color(theme.border);
-    for (ix, (name, email, initials)) in PEOPLE.into_iter().enumerate() {
-        if ix > 0 {
-            list = list.child(Separator::horizontal());
-        }
-        list = list.child(
-            Item::new(name)
+        .gap_4()
+        .children(PEOPLE.into_iter().enumerate().map(|(ix, (username, avatar, email))| {
+            Item::new(username)
                 .description(email)
-                .size(ItemSize::Sm)
-                .media(Avatar::new(initials))
+                .variant(ItemVariant::Outline)
+                .media(Avatar::new(&username[..1]).src(avatar).grayscale(true))
                 .actions(
-                    Button::new(("item-group-message", ix), "Message")
+                    Button::new(("item-group-add", ix), "")
                         .variant(ButtonVariant::Ghost)
-                        .size(ButtonSize::Sm),
-                ),
-        );
-    }
-    list
+                        .size(ButtonSize::Sm)
+                        .icon_only()
+                        .rounded_full()
+                        .leading(icon(PLUS).text_color(fg)),
+                )
+        }))
 }

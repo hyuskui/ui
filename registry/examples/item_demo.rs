@@ -1,41 +1,33 @@
-use gpui::{div, prelude::*, px};
+use gpui::{div, prelude::*, px, App, Window};
 
-use crate::ui::avatar::Avatar;
-use crate::ui::badge::Badge;
+use crate::icons::{icon, BADGE_CHECK, CHEVRON_RIGHT};
+use crate::theme::ActiveTheme;
 use crate::ui::button::{Button, ButtonSize, ButtonVariant};
 use crate::ui::item::{Item, ItemSize, ItemVariant};
 
-pub fn item_demo() -> impl IntoElement {
+pub fn item_demo(_window: &mut Window, cx: &mut App) -> impl IntoElement {
+    let fg = cx.theme().foreground;
     div()
-        .w(px(440.0))
+        .w(px(448.0))
         .flex()
         .flex_col()
-        .gap_3()
+        .gap_6()
         .child(
-            Item::new("Two-factor authentication")
-                .description("Verify sign-ins with a code from your authenticator app.")
+            Item::new("Basic Item")
+                .description("A simple item with title and description.")
                 .variant(ItemVariant::Outline)
                 .actions(
-                    Button::new("enable-2fa", "Enable")
+                    Button::new("item-demo-action", "Action")
                         .variant(ButtonVariant::Outline)
-                        .size(ButtonSize::Sm),
+                        .size(ButtonSize::Compact),
                 ),
-        )
-        .child(
-            Item::new("Ada Lovelace")
-                .description("Last seen 5 minutes ago")
-                .media(Avatar::new("AL"))
-                .variant(ItemVariant::Muted)
-                .size(ItemSize::Sm)
-                .actions(Badge::new("Owner")),
         )
         .child(
             Item::new("Your profile has been verified.")
+                .variant(ItemVariant::Outline)
                 .size(ItemSize::Sm)
-                .actions(
-                    Button::new("view-profile", "View")
-                        .variant(ButtonVariant::Ghost)
-                        .size(ButtonSize::Sm),
-                ),
+                .media(icon(BADGE_CHECK).size(px(20.0)).text_color(fg))
+                .actions(icon(CHEVRON_RIGHT).text_color(fg))
+                .on_click(|_, _, _| {}),
         )
 }

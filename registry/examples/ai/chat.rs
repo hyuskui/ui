@@ -6,9 +6,9 @@
 use std::{sync::Arc, time::Duration};
 
 use gpui::{
-    div, linear_color_stop, linear_gradient, point, prelude::*, px, AnyElement, App,
-    Animation, AnimationExt, ClipboardItem, Context, ElementId, Entity, FontWeight, Hsla,
-    KeyDownEvent, Pixels, ScrollHandle, Subscription, Task, Window,
+    div, linear_color_stop, linear_gradient, prelude::*, px, AnyElement, App,
+    Animation, AnimationExt, ClipboardItem, Context, ElementId, Entity, Font, FontWeight, Hsla,
+    KeyDownEvent, Pixels, ScrollHandle, SharedString, Subscription, Task, TextRun, Window,
 };
 
 use crate::icons::{
@@ -21,6 +21,7 @@ use crate::ui::button::{Button, ButtonSize, ButtonVariant};
 use crate::ui::dropdown_menu::{DropdownMenu, MenuItem};
 use crate::ui::input::{InputEvent, TextInput};
 use crate::ui::message::{Message, MessageAlign};
+use crate::ui::message_scroller::MessageScroller;
 use crate::ui::popover::{Align, Side};
 use crate::ui::textarea::Textarea;
 use crate::ui::tooltip::Tooltip;
@@ -41,9 +42,6 @@ const AFTER_COMMAND: Duration = Duration::from_millis(500);
 const SLIDE_UP: Duration = Duration::from_millis(260);
 const SLIDE_UP_RISE: f32 = 10.0;
 
-/// The scroller puts a sent message this far below the top of the thread, so the end of the
-/// previous reply still shows above it.
-const ANCHOR_OFFSET: f32 = 64.0;
 
 /// The chat demo runs in shadcn's `theme-blue`: Tailwind blue-700 with blue-50 text.
 const BLUE: u32 = 0x1447e6;
@@ -281,11 +279,6 @@ pub struct ChatPattern {
     draft: Option<String>,
     exchanges: Vec<Exchange>,
     stream: Option<Task<()>>,
-    thread: ScrollHandle,
-    /// The exchange whose message was just sent and must be scrolled to once it is laid out.
-    pending_anchor: Option<usize>,
-    /// The scroll offset that puts the last sent message near the top.
-    anchor_target: Pixels,
     /// Bumped on reset so the slide-up animations of a new thread start fresh.
     generation: usize,
     menu_open: bool,
@@ -325,10 +318,7 @@ impl ChatPattern {
         self.stream = None;
         self.exchanges.clear();
         self.draft = None;
-        self.pending_anchor = None;
-        self.anchor_target = px(0.0);
         self.generation += 1;
-        self.thread.set_offset(point(px(0.0), px(0.0)));
         self.sync_composer(window, cx);
         cx.notify();
     }
@@ -352,7 +342,6 @@ impl ChatPattern {
         });
         let ix = self.exchanges.len() - 1;
         self.draft = None;
-        self.pending_anchor = Some(ix);
         self.sync_composer(window, cx);
         self.stream = Some(cx.spawn(async move |this, cx| {
             let update = |cx: &mut gpui::AsyncApp, f: &dyn Fn(&mut Exchange)| {
@@ -429,29 +418,6 @@ impl ChatPattern {
         }));
         cx.notify();
     }
-
-    /// Keeps the last sent message `ANCHOR_OFFSET` below the top of the thread, and returns the
-    /// spacer that makes that offset reachable while the reply is still short.
-    fn anchor(&mut self, window: &mut Window) -> Pixels {
-        let viewport = self.thread.bounds();
-        let count = self.thread.children_count();
-        let Some(ix) = self.exchanges.len().checked_sub(1) else {
-            return px(0.0);
-        };
-        // Each exchange is two items, the message then the reply, and a spacer ends the list.
-        let item = ix * 2;
-        if count < item + 3 {
-            // Not laid out yet: draw again once it is.
-            window.request_animation_frame();
-            return px(0.0);
-        }
-        // Item bounds are laid out without the scroll offset.
-        if let Some(bounds) = self.thread.bounds_for_item(item) {
-            self.anchor_target = (bounds.top() - viewport.top() - px(ANCHOR_OFFSET)).max(px(0.0));
-        }
-        let end = self.thread.bounds_for_item(count - 2).map_or(px(0.0), |bounds| bounds.bottom() - viewport.top());
-        (self.anchor_target + viewport.size.height - end).max(px(0.0))
-    }
 }
 
 impl Render for ChatPattern {
@@ -470,14 +436,6 @@ impl Render for ChatPattern {
         let Some(composer) = self.composer.clone() else {
             return div();
         };
-
-        let spacer = self.anchor(window);
-        // Pinned while the reply streams; once it is done the reader can scroll freely.
-        let laid_out = self.thread.children_count() >= self.exchanges.len() * 2 + 1;
-        if (self.pending_anchor.is_some() && laid_out) || self.busy() {
-            self.pending_anchor = None;
-            self.thread.set_offset(point(px(0.0), -self.anchor_target));
-        }
 
         let theme = cx.theme();
         let (fg, muted_fg, muted, border, bg, input) =
@@ -569,28 +527,25 @@ impl Render for ChatPattern {
                 .into_any_element()
         } else {
             let mut items: Vec<AnyElement> = Vec::new();
+            let mut anchor = None;
             let last = self.exchanges.len() - 1;
             for (ix, exchange) in self.exchanges.iter().enumerate() {
+                // The reader's messages are `scrollAnchor` items: each one sent is placed near
+                // the top while its reply streams in below.
+                anchor = Some(items.len());
                 items.push(self.user_message(ix, exchange).into_any_element());
-                items.push(if exchange.started {
-                    self.assistant_message(ix, exchange, busy && ix == last, window, cx)
-                } else {
-                    div().into_any_element()
-                });
+                if exchange.started {
+                    items.push(self.assistant_message(ix, exchange, busy && ix == last, window, cx));
+                }
             }
-            div()
-                .id("thread")
+            MessageScroller::new(("thread", self.generation))
                 .size_full()
-                .track_scroll(&self.thread)
-                .overflow_y_scroll()
-                // Hidden for the one frame between a send and its scroll, like `data-pending-scroll`.
-                .when(self.pending_anchor.is_some(), |this| this.opacity(0.0))
-                .flex()
-                .flex_col()
-                .gap_6()
-                .px_8()
+                .auto_scroll(false)
+                .scroll_anchor(anchor)
+                .jump_label("")
+                .content_gap(px(24.0))
+                .content_padding(px(32.0), px(0.0))
                 .children(items)
-                .child(div().flex_none().mt(px(-24.0)).h(spacer))
                 .into_any_element()
         };
 
@@ -697,8 +652,8 @@ impl Render for ChatPattern {
 impl ChatPattern {
     fn user_message(&self, ix: usize, exchange: &Exchange) -> impl IntoElement {
         let enter = ElementId::NamedChild(Arc::new(ElementId::from(("enter", self.generation))), ix.to_string().into());
-        // The rise moves an inner box, so the item's own bounds (which the scroll anchors to)
-        // hold still while it animates.
+        // The rise moves an inner box, so the item's own bounds, which the scroller anchors
+        // to, hold still while it animates.
         div().flex_none().child(
             div()
                 .relative()
@@ -772,7 +727,7 @@ impl ChatPattern {
             .map(|(block_ix, block)| {
                 let last = block_ix + 1 == count;
                 let element = match block {
-                    Block::Paragraph(text) => paragraph(&text, cx),
+                    Block::Paragraph(text) => paragraph(&text, window, cx),
                     Block::List(items) => div()
                         .flex()
                         .flex_col()
@@ -789,7 +744,7 @@ impl ChatPattern {
                                         .items_center()
                                         .child(div().size(px(5.0)).rounded_full().bg(fg)),
                                 )
-                                .child(div().flex_1().min_w_0().child(paragraph(&item, cx)))
+                                .child(div().flex_1().min_w_0().child(paragraph(&item, window, cx)))
                         }))
                         .into_any_element(),
                     Block::Code(language, code) => {
@@ -803,15 +758,9 @@ impl ChatPattern {
             .collect();
 
         Message::new()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .w_full()
-                    .when(has_steps, |this| this.child(Trace::new().children(rows)))
-                    .when(!rendered.is_empty(), |this| this.child(div().flex().flex_col().children(rendered))),
-            )
+            .gap(px(12.0))
+            .when(has_steps, |this| this.child(Trace::new().children(rows)))
+            .when(!rendered.is_empty(), |this| this.child(div().w_full().flex().flex_col().children(rendered)))
             .into_any_element()
     }
 
@@ -908,6 +857,8 @@ impl ChatPattern {
                             .justify_center()
                             .size(px(24.0))
                             .mr(px(-6.0))
+                            // Like shadcn's `-my-1`, the button doesn't make the header taller.
+                            .my(px(-4.0))
                             .rounded_full()
                             .cursor_pointer()
                             .hover(move |style| style.bg(fg.opacity(0.05)))
@@ -996,9 +947,23 @@ enum Style {
 /// Lays out one line of markdown (`code` and **bold** only) like a browser paragraph: words
 /// wrap as units, and inline code is a padded chip that doesn't grow the line. An unclosed
 /// marker styles the rest of the line, as the streaming renderer does.
-fn paragraph(source: &str, cx: &App) -> AnyElement {
+fn paragraph(source: &str, window: &Window, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let (fg, muted) = (theme.foreground, theme.muted);
+    // GPUI rounds each text element's width up to a whole pixel, so a line of one-word
+    // elements drifts wider than the browser's and wraps early. Each unit gets its exact
+    // shaped width instead.
+    let base = window.text_style().font();
+    let measure = |text: &str, style: Style| -> Pixels {
+        let (font, size) = match style {
+            Style::Plain => (base.clone(), px(14.0)),
+            Style::Bold => (Font { weight: FontWeight::SEMIBOLD, ..base.clone() }, px(14.0)),
+            Style::Code => (gpui::font(MONO), px(12.6)),
+        };
+        let run = TextRun { len: text.len(), font, color: fg, background_color: None, underline: None, strikethrough: None };
+        let width = window.text_system().shape_line(SharedString::from(text.to_string()), size, &[run], None).width;
+        if style == Style::Code { width + px(8.0) } else { width }
+    };
 
     // Split into styled runs, then into words that keep their trailing space.
     let mut atoms: Vec<(Style, String)> = Vec::new();
@@ -1054,7 +1019,8 @@ fn paragraph(source: &str, cx: &App) -> AnyElement {
         .line_height(px(20.0))
         .text_color(fg)
         .children(units.into_iter().map(|unit| {
-            div().flex().flex_none().children(unit.into_iter().map(|(style, text)| match style {
+            let width: Pixels = unit.iter().map(|(style, text)| measure(text, *style)).fold(px(0.0), |sum, w| sum + w);
+            div().flex().flex_none().w(width).children(unit.into_iter().map(|(style, text)| match style {
                 // shadcn's inline code: 12.6px mono, 2px/4px padding, 6px corners. Its 21px box
                 // hangs below the 20px line rather than growing it.
                 Style::Code => div()

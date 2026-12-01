@@ -44,6 +44,7 @@ pub struct Button {
     disabled: bool,
     icon_only: bool,
     rounded_full: bool,
+    muted: bool,
     leading: Option<AnyElement>,
     trailing: Option<AnyElement>,
     focus_handle: Option<FocusHandle>,
@@ -60,6 +61,7 @@ impl Button {
             disabled: false,
             icon_only: false,
             rounded_full: false,
+            muted: false,
             leading: None,
             trailing: None,
             focus_handle: None,
@@ -105,6 +107,14 @@ impl Button {
     /// Fully rounded ends, for a pill-shaped button.
     pub fn rounded_full(mut self) -> Self {
         self.rounded_full = true;
+        self
+    }
+
+    /// Muted text until hovered, for a quiet action inside muted text, like the Restore
+    /// button of a checkpoint marker. Only the Outline and Ghost variants use it; on a filled
+    /// variant muted text would sit on a colored background, so it is ignored there.
+    pub fn muted(mut self) -> Self {
+        self.muted = true;
         self
     }
 
@@ -175,7 +185,11 @@ impl RenderOnce for Button {
             ButtonSize::Md => (px(36.0), px(16.0)),
             ButtonSize::Lg => (px(40.0), px(24.0)),
         };
+        // rhea's xs pill pads 10px (`px-2.5`); the square-cornered xs keeps 8px.
+        let pad_x = if self.size == ButtonSize::Xs && self.rounded_full { px(10.0) } else { pad_x };
         let pad_x = if self.icon_only { px(0.0) } else { pad_x };
+        let muted = self.muted && matches!(self.variant, ButtonVariant::Outline | ButtonVariant::Ghost);
+        let fg = if muted { theme.muted_foreground } else { fg };
 
         let key = ElementId::NamedChild(Arc::new(self.id.clone()), "ease".into());
         let ease = ease_state(key.clone(), window, cx);

@@ -103,6 +103,14 @@ pub struct OverlayCount(pub usize);
 
 impl Global for OverlayCount {}
 
+/// Set by a host that grows the view's frame to the whole page while an overlay is up, like the
+/// docs site's previews. Overlays that anchor to a trigger, such as a hover card, wait for the
+/// frame to grow before placing themselves. Apps leave it unset.
+#[derive(Default)]
+pub struct OverlayHost;
+
+impl Global for OverlayHost {}
+
 /// Called by overlay components each frame they are showing.
 pub fn mark_overlay(cx: &mut App) {
     cx.default_global::<OverlayCount>().0 += 1;

@@ -42,6 +42,7 @@ pub struct Avatar {
     fallback: SharedString,
     size: AvatarSize,
     badge: Option<Option<Hsla>>,
+    grayscale: bool,
 }
 
 impl Avatar {
@@ -51,6 +52,7 @@ impl Avatar {
             fallback: fallback.into(),
             size: AvatarSize::default(),
             badge: None,
+            grayscale: false,
         }
     }
 
@@ -61,6 +63,12 @@ impl Avatar {
 
     pub fn size(mut self, size: impl Into<AvatarSize>) -> Self {
         self.size = size.into();
+        self
+    }
+
+    /// Draws the image in black and white, like shadcn's `grayscale` class on an avatar.
+    pub fn grayscale(mut self, grayscale: bool) -> Self {
+        self.grayscale = grayscale;
         self
     }
 
@@ -106,7 +114,7 @@ impl RenderOnce for Avatar {
             .rounded_full()
             .overflow_hidden()
             .map(|this| match self.src {
-                Some(src) => this.child(img(src).size_full().rounded_full().with_fallback(fallback)),
+                Some(src) => this.child(img(src).size_full().rounded_full().grayscale(self.grayscale).with_fallback(fallback)),
                 None => this.child(fallback()),
             });
 

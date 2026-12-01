@@ -5,8 +5,8 @@ use std::{
 };
 
 use gpui::{
-    div, prelude::*, px, radians, relative, svg, Animation, AnimationExt, AnyElement, App,
-    ClickEvent, ElementId, HighlightStyle, Pixels, SharedString, StyledText, Transformation,
+    canvas, div, prelude::*, px, radians, relative, svg, Animation, AnimationExt, AnyElement, App,
+    ClickEvent, ElementId, HighlightStyle, Pixels, SharedString, StyledText, TextAlign, Transformation,
     Window,
 };
 
@@ -167,11 +167,17 @@ impl RenderOnce for TraceLine {
                 })
         };
 
-        let title = div().id("title").min_w_0().truncate();
-        let title = if self.status == TraceStatus::Running {
-            shimmer(title, self.title, window)
+        // A title is one line, and both paths below shape it with `shape_line`, which asserts
+        // there is no newline.
+        let title_text: SharedString = if self.title.contains(['\n', '\r']) {
+            self.title.replace(['\n', '\r'], " ").into()
         } else {
-            title.child(self.title).into_any_element()
+            self.title
+        };
+        let title = if self.status == TraceStatus::Running {
+            shimmer(div().id("title").min_w_0().truncate(), title_text, window)
+        } else {
+            ellipsized(title_text)
         };
         let spin = self.spin;
         let leading = self.icon.map(|data| {
@@ -219,6 +225,60 @@ impl RenderOnce for TraceLine {
                     .child(description)
             }))
     }
+}
+
+/// A one-line title that ends in an ellipsis when it doesn't fit, cut where the browser cuts it.
+/// GPUI's `truncate()` sums each character's advance on its own, which ignores kerning and
+/// overestimates Geist by about 10px over 50 characters, so it drops a character or two that
+/// would fit. Here the full title, kept invisible, sizes the box, and the visible text is shaped
+/// as a whole and cut to the longest prefix that fits with "…".
+fn ellipsized(title: SharedString) -> AnyElement {
+    let visible = title.clone();
+    div()
+        .id("title")
+        .relative()
+        .min_w_0()
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .child(div().invisible().child(title))
+        .child(
+            canvas(
+                |_, _, _| {},
+                move |bounds, _, window, cx| {
+                    let style = window.text_style();
+                    let font_size = style.font_size.to_pixels(window.rem_size());
+                    let line_height = style.line_height_in_pixels(window.rem_size());
+                    let shape = |text: SharedString, window: &mut Window| {
+                        let run = style.to_run(text.len());
+                        window.text_system().shape_line(text, font_size, &[run], None)
+                    };
+                    let available = bounds.size.width;
+                    let mut line = shape(visible.clone(), window);
+                    if line.width > available {
+                        // The longest prefix that fits with the ellipsis, found by bisection
+                        // over character boundaries.
+                        let ends: Vec<usize> = visible.char_indices().map(|(ix, _)| ix).collect();
+                        let (mut fit, mut over) = (0, ends.len());
+                        while over - fit > 1 {
+                            let mid = (fit + over) / 2;
+                            let candidate: SharedString = format!("{}…", &visible[..ends[mid]]).into();
+                            if shape(candidate, window).width <= available {
+                                fit = mid;
+                            } else {
+                                over = mid;
+                            }
+                        }
+                        line = shape(format!("{}…", &visible[..ends[fit]]).into(), window);
+                    }
+                    line.paint(bounds.origin, line_height, TextAlign::Left, None, window, cx).ok();
+                },
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full(),
+        )
+        .into_any_element()
 }
 
 /// shadcn's `shimmer`: a band where the title fades to a fifth of its alpha sweeps left to right

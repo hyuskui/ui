@@ -5,10 +5,11 @@
 
 use std::time::Duration;
 
-use gpui::{div, prelude::*, px, Context, FontWeight, Task, Window};
+use gpui::{div, prelude::*, px, Context, Task, Window};
 
 use crate::theme::ActiveTheme;
 use crate::ui::bubble::{Bubble, BubbleAlign, BubbleVariant};
+use crate::ui::button::{Button, ButtonSize, ButtonVariant};
 use crate::ui::marker::{Marker, MarkerVariant};
 use crate::ui::message::{Message, MessageAlign};
 
@@ -103,31 +104,9 @@ impl CheckpointPattern {
 
 impl Render for CheckpointPattern {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let (fg, muted_fg, muted, border, bg) =
-            (theme.foreground, theme.muted_foreground, theme.muted, theme.border, theme.background);
+        let fg = cx.theme().foreground;
         let count = self.turns.len();
 
-        // shadcn's outline button: `xs` is 24px with 12px text, `sm` is 28px with 14px text.
-        let outline = move |id: &'static str, label: &'static str, xs: bool| {
-            div()
-                .id(id)
-                .flex_none()
-                .h(px(if xs { 24.0 } else { 28.0 }))
-                .flex()
-                .items_center()
-                .px(px(if xs { 10.0 } else { 12.0 }))
-                .rounded_full()
-                .border_1()
-                .border_color(border)
-                .bg(bg)
-                .map(|this| if xs { this.text_xs() } else { this.text_sm() })
-                .font_weight(FontWeight::MEDIUM)
-                .cursor_pointer()
-                .hover(move |style| style.bg(muted).text_color(fg))
-                .active(|style| style.top(px(1.0)))
-                .child(label)
-        };
 
         let mut rows = Vec::new();
         for (ix, turn) in self.turns.iter().enumerate() {
@@ -162,8 +141,12 @@ impl Render for CheckpointPattern {
                                 .child(label)
                                 .when(can_restore, |this| {
                                     this.child(
-                                        outline("restore", "Restore", true)
-                                            .text_color(muted_fg)
+                                        Button::new(("restore", ix), "Restore")
+                                            .variant(ButtonVariant::Outline)
+                                            .size(ButtonSize::Xs)
+                                            .rounded_full()
+                                            // It sits in the marker's muted text.
+                                            .muted()
                                             .on_click(cx.listener(move |this, _, _, cx| this.restore(ix, cx))),
                                     )
                                 }),
@@ -188,8 +171,10 @@ impl Render for CheckpointPattern {
             .when(!self.busy() && has_next, |this| {
                 this.child(
                     div().mt_auto().flex().child(
-                        outline("continue", "Continue", false)
-                            .text_color(fg)
+                        Button::new("continue", "Continue")
+                            .variant(ButtonVariant::Outline)
+                            .size(ButtonSize::Compact)
+                            .rounded_full()
                             .on_click(cx.listener(|this, _, _, cx| this.send_next(cx))),
                     ),
                 )

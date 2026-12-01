@@ -15,22 +15,55 @@ pub enum MessageAlign {
 /// Room for a default 32px avatar, like shadcn's `min-w-8`.
 const AVATAR_SLOT: Pixels = px(32.0);
 const GAP: Pixels = px(8.0);
+/// shadcn's `MessageContent` gap (`gap-2.5`) between the header, surfaces and footer.
+const CONTENT_GAP: Pixels = px(10.0);
 
 /// One message in a conversation: an optional avatar, a header such as the sender's name,
 /// the message surface (usually a `Bubble`, added as children) and a footer for status or
 /// actions.
-#[derive(IntoElement, Default)]
+#[derive(IntoElement)]
 pub struct Message {
     align: MessageAlign,
     avatar: Option<AnyElement>,
     header: Option<AnyElement>,
     footer: Option<AnyElement>,
     children: Vec<AnyElement>,
+    gap: Pixels,
+    flush: bool,
+}
+
+impl Default for Message {
+    fn default() -> Self {
+        Self {
+            align: MessageAlign::default(),
+            avatar: None,
+            header: None,
+            footer: None,
+            children: Vec::new(),
+            gap: CONTENT_GAP,
+            flush: false,
+        }
+    }
 }
 
 impl Message {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The space between the header, each child and the footer; 10px by default. An agent's
+    /// reply often sets its own, like `<MessageContent className="gap-3">`.
+    pub fn gap(mut self, gap: impl Into<Pixels>) -> Self {
+        self.gap = gap.into();
+        self
+    }
+
+    /// Drops the 12px inset of the header and footer, which lines them up with a bubble's
+    /// text. Use it when the message has no bubble (plain text, markdown or a ghost bubble),
+    /// like shadcn's `px-0` footer.
+    pub fn flush(mut self) -> Self {
+        self.flush = true;
+        self
     }
 
     pub fn align(mut self, align: MessageAlign) -> Self {
@@ -72,12 +105,13 @@ impl RenderOnce for Message {
         // The header and footer sit beside the avatar's column, not under it, so the avatar
         // stays level with the bottom of the bubble whatever the footer holds.
         let indent = self.avatar.is_some().then_some(AVATAR_SLOT + GAP);
+        let (gap, flush) = (self.gap, self.flush);
         let caption = move |content: AnyElement| {
             div()
                 .flex()
                 .items_center()
                 .min_w_0()
-                .px_3()
+                .when(!flush, |this| this.px_3())
                 .text_xs()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(muted_fg)
@@ -115,7 +149,7 @@ impl RenderOnce for Message {
                     .flex_col()
                     .flex_1()
                     .min_w_0()
-                    .gap_2p5()
+                    .gap(gap)
                     // Each child gets its own row so a bubble keeps its content width (a column
                     // would stretch it) and can be pushed to the message's side.
                     .children(self.children.into_iter().map(|child| {
@@ -131,7 +165,7 @@ impl RenderOnce for Message {
         div()
             .flex()
             .flex_col()
-            .gap_2p5()
+            .gap(gap)
             .w_full()
             .min_w_0()
             .text_sm()

@@ -1992,6 +1992,7 @@ dependencies = [
  "futures",
  "gpui",
  "gpui_platform",
+ "gpui_web",
  "js-sys",
  "sha3",
  "wasm-bindgen",

@@ -172,7 +172,8 @@ impl Render for TaskPattern {
                     div().mt_auto().flex().child(
                         Button::new("replay", "Replay")
                             .variant(ButtonVariant::Outline)
-                            .size(ButtonSize::Sm)
+                            .size(ButtonSize::Compact)
+                            .rounded_full()
                             .on_click(cx.listener(|this, _, _, cx| this.replay(cx))),
                     ),
                 )

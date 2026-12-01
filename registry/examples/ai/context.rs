@@ -2,14 +2,15 @@
 //!
 //! How much of the context window the conversation has used. A pill names the share; resting on
 //! it opens a card with the used and total tokens, a bar, and the split by kind.
-//! @height 340
+//! @height 204
 
 use std::time::Duration;
 
 use gpui::{div, prelude::*, px, relative, Context, FontWeight, Window};
 
 use crate::theme::ActiveTheme;
-use crate::ui::hover_card::HoverCard;
+use crate::ui::button::{Button, ButtonSize, ButtonVariant};
+use crate::ui::hover_card::{HoverCard, HoverCardVariant};
 
 const INPUT: u32 = 8_420;
 const OUTPUT: u32 = 1_260;
@@ -29,25 +30,10 @@ impl Render for ContextPattern {
         let used = INPUT + OUTPUT + REASONING;
         let percent = (used as f32 / LIMIT as f32 * 100.0).round();
 
-        // Muted on hover in light mode; dark mode only lifts the transparent fill a little.
-        let hover = if theme.background.l > 0.5 { theme.muted } else { theme.foreground.opacity(0.045) };
-        // shadcn's outline button at size sm: a 28px pill.
-        let trigger = div()
-            .id("context-trigger")
-            .flex()
-            .items_center()
-            .h(px(28.0))
-            .px(px(12.0))
-            .rounded_full()
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.background)
-            .text_sm()
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(theme.foreground)
-            .cursor_pointer()
-            .hover(move |this| this.bg(hover))
-            .child(format!("{percent:.0}% context"));
+        let trigger = Button::new("context-trigger", format!("{percent:.0}% context"))
+            .variant(ButtonVariant::Outline)
+            .size(ButtonSize::Compact)
+            .rounded_full();
 
         let row = |label: &'static str, value: u32| {
             div()
@@ -100,6 +86,7 @@ impl Render for ContextPattern {
 
         div().flex().justify_center().py_12().child(
             HoverCard::new("context")
+                .variant(HoverCardVariant::Rhea)
                 .width(px(256.0))
                 .open_delay(OPEN_DELAY)
                 .close_delay(CLOSE_DELAY)

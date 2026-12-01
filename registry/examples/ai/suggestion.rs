@@ -1,10 +1,10 @@
 //! Suggestion
 //!
 //! A short prompt you can send to the agent in one click.
-//! @height 349
+//! @height 244
 
 use gpui::{
-    div, linear_color_stop, linear_gradient, prelude::*, px, Context, Entity, FontWeight,
+    div, linear_color_stop, linear_gradient, prelude::*, px, Context, Entity,
     KeyDownEvent, ScrollHandle, Subscription, Window,
 };
 
@@ -97,37 +97,19 @@ impl Render for SuggestionPattern {
         };
 
         let theme = cx.theme();
-        let (fg, muted_fg, muted, border, bg, primary_fg) = (
-            theme.foreground,
-            theme.muted_foreground,
-            theme.muted,
-            theme.border,
-            theme.background,
-            theme.primary_foreground,
-        );
+        let (fg, muted_fg, bg, primary_fg) =
+            (theme.foreground, theme.muted_foreground, theme.background, theme.primary_foreground);
         let can_send = !composer.read(cx).text().trim().is_empty();
 
         // shadcn's outline button at size sm: 28px tall, a pill at its 18px radius.
         let chips = SUGGESTIONS.into_iter().enumerate().map(|(ix, prompt)| {
-            div()
-                .id(("suggestion", ix))
-                .flex_none()
-                .h(px(28.0))
-                .flex()
-                .items_center()
-                .px_3()
-                .rounded_full()
-                .border_1()
-                .border_color(border)
-                .bg(bg)
-                .text_sm()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(fg)
-                .cursor_pointer()
-                .hover(move |style| style.bg(muted))
-                .active(|style| style.top(px(1.0)))
-                .on_click(cx.listener(move |this, _, window, cx| this.send(prompt.to_string(), window, cx)))
-                .child(prompt)
+            div().flex_none().child(
+                Button::new(("suggestion", ix), prompt)
+                    .variant(ButtonVariant::Outline)
+                    .size(ButtonSize::Compact)
+                    .rounded_full()
+                    .on_click(cx.listener(move |this, _, window, cx| this.send(prompt.to_string(), window, cx))),
+            )
         });
 
         // The fade follows the scroll position: none on a side that is already at its end.
@@ -204,7 +186,6 @@ impl Render for SuggestionPattern {
 
         div()
             .w(px(512.0))
-            .h(px(301.0))
             .flex()
             .flex_col()
             .gap_6()

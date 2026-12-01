@@ -7,10 +7,11 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use gpui::{div, prelude::*, px, AnyElement, App, Context, FontWeight, SharedString, Task, Window};
+use gpui::{div, prelude::*, px, AnyElement, Context, SharedString, Task, Window};
 
 use crate::icons::{CHECK, CIRCLE_DASHED, FILE_CODE, FLASK_CONICAL, X};
 use crate::theme::ActiveTheme;
+use crate::ui::button::{Button, ButtonSize, ButtonVariant};
 use crate::ui::bubble::{Bubble, BubbleAlign, BubbleVariant};
 use crate::ui::message::{Message, MessageAlign};
 use crate::ui::trace::{Trace, TraceCollapsible, TraceLine, TraceStatus};
@@ -166,7 +167,7 @@ impl TestResultsPattern {
                         .status(status(failed)),
                     cx,
                 )
-                .child(nested(Trace::new().children(rows)))
+                .child(Trace::new().children(rows))
                 .into_any_element()
             })
             .collect();
@@ -177,7 +178,7 @@ impl TestResultsPattern {
             TraceLine::new("run-title", format!("Ran {label}")).icon(FLASK_CONICAL).status(status(failed)),
             cx,
         )
-        .child(nested(Trace::new().children(suites)))
+        .child(Trace::new().children(suites))
         .into_any_element()
     }
 
@@ -221,10 +222,7 @@ impl Render for TestResultsPattern {
 
         div()
             .w(px(384.0))
-            // shadcn's preview grows with the transcript and keeps its top edge, while this
-            // frame is fixed and centers its content. Reserving the finished height keeps the
-            // transcript anchored at the top as it streams.
-            .min_h(px(462.8))
+            .min_h(px(288.0))
             .flex()
             .flex_col()
             .gap_4()
@@ -251,43 +249,16 @@ impl Render for TestResultsPattern {
                 )
             })
             .when(!self.busy, |this| {
-                this.child(div().mt_auto().flex().child(replay_button(cx.listener(|this, _, _, cx| this.replay(cx)), cx)))
+                this.child(div().mt_auto().flex().child(Button::new("replay", "Replay")
+                        .variant(ButtonVariant::Outline)
+                        .size(ButtonSize::Compact)
+                        .rounded_full()
+                        .on_click(cx.listener(|this, _, _, cx| this.replay(cx)))))
             })
     }
 }
 
-/// shadcn's outline button at size sm: a 28px pill.
-fn replay_button(
-    on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
-    cx: &App,
-) -> AnyElement {
-    let theme = cx.theme();
-    // Muted on hover in light mode; dark mode only lifts the transparent fill a little.
-    let hover = if theme.background.l > 0.5 { theme.muted } else { theme.foreground.opacity(0.045) };
-    div()
-        .id("replay")
-        .flex()
-        .items_center()
-        .h(px(28.0))
-        .px(px(12.0))
-        .rounded_full()
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.background)
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(theme.foreground)
-        .cursor_pointer()
-        .hover(move |this| this.bg(hover))
-        .on_click(on_click)
-        .child("Replay")
-        .into_any_element()
-}
 
-/// Trace rows are 20px tall. A collapsible's panel sets a taller line height for prose, so a
-/// trace nested in one sets 20px again.
-fn nested(trace: Trace) -> gpui::Div {
-    div().w_full().line_height(px(20.0)).child(trace)
-}
 
 /// The width of one Geist Mono cell at 12px.
 const CELL: f32 = 7.2;

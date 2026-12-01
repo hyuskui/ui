@@ -68,11 +68,8 @@ impl Default for FileTreePattern {
 
 impl Render for FileTreePattern {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // shadcn's preview shrinks with the tree and keeps its top edge, while this frame is
-        // fixed and centers its content, so the open tree's height stays reserved.
         div()
             .w(px(320.0))
-            .min_h(px(244.0))
             .flex()
             .flex_col()
             .py_6()

@@ -10,6 +10,7 @@ use gpui::{div, prelude::*, px, relative, Context, Task, Window};
 
 use crate::icons::{ARROW_UP_RIGHT, CIRCLE_CHECK, GLOBE, LOADER_CIRCLE};
 use crate::theme::ActiveTheme;
+use crate::ui::code_block::{CodeBlock, CodeBlockSize};
 use crate::ui::badge::{Badge, BadgeVariant};
 use crate::ui::bubble::{Bubble, BubbleAlign, BubbleVariant};
 use crate::ui::button::{Button, ButtonSize, ButtonVariant};
@@ -108,7 +109,7 @@ impl ChainOfThoughtPattern {
 impl Render for ChainOfThoughtPattern {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let (muted, fg) = (theme.muted, theme.foreground);
+        let fg = theme.foreground;
         let answer: String = ANSWER.split_inclusive(' ').take(self.words).collect();
         let researching = self.busy && answer.is_empty();
 
@@ -122,19 +123,14 @@ impl Render for ChainOfThoughtPattern {
                     .into_any_element();
             }
             let output = match ix {
-                // shadcn's small code block: a muted panel with 12px mono text.
-                0 => div()
-                    .max_h(px(256.0))
-                    .overflow_hidden()
-                    .p_3()
-                    .rounded(px(14.0))
-                    .bg(muted)
-                    .font_family(MONO)
-                    .text_xs()
-                    .line_height(px(19.5))
-                    .text_color(fg)
-                    .children(BUILD_LOG.lines().map(|line| div().child(line)))
-                    .into_any_element(),
+                0 => // `max-h-64`, as shadcn's demo sets on the content.
+                div().max_h(px(256.0)).overflow_hidden().child(
+                    CodeBlock::new("build-log", BUILD_LOG)
+                        .size(CodeBlockSize::Sm)
+                        .wrap(true)
+                        .copy_button(false),
+                )
+                .into_any_element(),
                 1 => Trace::new()
                     .children(RESULTS.iter().enumerate().map(|(result, (title, url))| {
                         TraceLine::new(("result", result), *title)
@@ -207,7 +203,8 @@ impl Render for ChainOfThoughtPattern {
                     div().mt_auto().flex().child(
                         Button::new("replay", "Replay")
                             .variant(ButtonVariant::Outline)
-                            .size(ButtonSize::Sm)
+                            .size(ButtonSize::Compact)
+                            .rounded_full()
                             .on_click(cx.listener(|this, _, _, cx| this.replay(cx))),
                     ),
                 )

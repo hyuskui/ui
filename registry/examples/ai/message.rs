@@ -5,7 +5,10 @@
 
 use std::time::Duration;
 
-use gpui::{div, prelude::*, px, AnyElement, App, ClipboardItem, Context, FontWeight, Hsla, Task, Window};
+use gpui::{
+    div, prelude::*, px, AnyElement, App, ClipboardItem, Context, Font, FontWeight, Hsla, Pixels, SharedString, Task,
+    TextRun, Window,
+};
 
 use crate::icons::{icon, CHECK, COPY, PENCIL, REFRESH_CCW, THUMBS_DOWN, THUMBS_DOWN_FILLED, THUMBS_UP, THUMBS_UP_FILLED};
 use crate::theme::{ActiveTheme, Theme};
@@ -113,9 +116,23 @@ enum Style {
 
 /// Lays out one line of markdown (`code` and **bold** only) like a browser paragraph: words
 /// wrap as units, and inline code is a padded chip that doesn't grow the line.
-fn paragraph(source: &str, cx: &App) -> AnyElement {
+fn paragraph(source: &str, window: &Window, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let (fg, muted) = (theme.foreground, theme.muted);
+    // GPUI rounds each text element's width up to a whole pixel, so a line of one-word
+    // elements drifts wider than the browser's and wraps early. Each unit gets its exact
+    // shaped width instead.
+    let base = window.text_style().font();
+    let measure = |text: &str, style: Style| -> Pixels {
+        let (font, size) = match style {
+            Style::Plain => (base.clone(), px(14.0)),
+            Style::Bold => (Font { weight: FontWeight::SEMIBOLD, ..base.clone() }, px(14.0)),
+            Style::Code => (gpui::font(MONO), px(12.6)),
+        };
+        let run = TextRun { len: text.len(), font, color: fg, background_color: None, underline: None, strikethrough: None };
+        let width = window.text_system().shape_line(SharedString::from(text.to_string()), size, &[run], None).width;
+        if style == Style::Code { width + px(8.0) } else { width }
+    };
 
     // Split into styled runs, then into words that keep their trailing space.
     let mut atoms: Vec<(Style, String)> = Vec::new();
@@ -170,7 +187,8 @@ fn paragraph(source: &str, cx: &App) -> AnyElement {
         .line_height(px(20.0))
         .text_color(fg)
         .children(units.into_iter().map(|unit| {
-            div().flex().flex_none().children(unit.into_iter().map(|(style, text)| match style {
+            let width: Pixels = unit.iter().map(|(style, text)| measure(text, *style)).fold(px(0.0), |sum, w| sum + w);
+            div().flex().flex_none().w(width).children(unit.into_iter().map(|(style, text)| match style {
                 // shadcn's inline code: 12.6px mono, 2px/4px padding, 6px corners. Its 21px box
                 // hangs below the 20px line rather than growing it.
                 Style::Code => div()
@@ -196,7 +214,7 @@ fn paragraph(source: &str, cx: &App) -> AnyElement {
 }
 
 impl Render for MessagePattern {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let (fg, muted_fg, muted) = (theme.foreground, theme.muted_foreground, theme.muted);
 
@@ -245,6 +263,8 @@ impl Render for MessagePattern {
                                 .justify_center()
                                 .size(px(24.0))
                                 .mr(px(-6.0))
+                                // Like shadcn's `-my-1`, the button doesn't make the header taller.
+                                .my(px(-4.0))
                                 .rounded_full()
                                 .cursor_pointer()
                                 .hover(move |style| style.bg(fg.opacity(0.05)))
@@ -316,46 +336,33 @@ impl Render for MessagePattern {
             // shadcn's text-sm: 14px on a 20px line.
             .line_height(px(20.0))
             .child(
-                Message::new().align(MessageAlign::End).child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .items_end()
-                        .gap_2()
-                        .w_full()
-                        .child(
-                            Bubble::new("question")
-                                .align(BubbleAlign::End)
-                                .variant(BubbleVariant::Muted)
-                                .child(QUESTION),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .px_3()
-                                .child(tip("ask-copy", "Copy", action("ask-copy", COPY)))
-                                .child(tip("edit", "Edit", action("edit", PENCIL))),
-                        ),
-                ),
+                Message::new()
+                    .align(MessageAlign::End)
+                    .gap(px(8.0))
+                    .child(Bubble::new("question").align(BubbleAlign::End).variant(BubbleVariant::Muted).child(QUESTION))
+                    .footer(
+                        div()
+                            .flex()
+                            .child(tip("ask-copy", "Copy", action("ask-copy", COPY)))
+                            .child(tip("edit", "Edit", action("edit", PENCIL))),
+                    ),
             )
             .child(
-                Message::new().child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .w_full()
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_4()
-                                .child(paragraph(INSTALL, cx))
-                                .child(code_block)
-                                .child(paragraph(WRAP, cx)),
-                        )
-                        .child(reply_actions),
-                ),
+                // The reply has no bubble, so its actions line up with the text (`px-0`).
+                Message::new()
+                    .gap(px(8.0))
+                    .flush()
+                    .child(
+                        div()
+                            .w_full()
+                            .flex()
+                            .flex_col()
+                            .gap_4()
+                            .child(paragraph(INSTALL, window, cx))
+                            .child(code_block)
+                            .child(paragraph(WRAP, window, cx)),
+                    )
+                    .footer(reply_actions),
             )
     }
 }

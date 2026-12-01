@@ -1,46 +1,44 @@
 //! Basic
 //!
-//! Rest the pointer on the link to preview a profile. The card stays open while you move onto it.
+//! A link that previews a profile while the pointer rests on it. The card stays open while you
+//! move onto it.
 //! @order 1
+//! @height 320
+
+use std::time::Duration;
 
 use gpui::{div, prelude::*, px, App, FontWeight, Window};
 
 use crate::theme::ActiveTheme;
-use crate::ui::avatar::Avatar;
+use crate::ui::button::{Button, ButtonSize, ButtonVariant};
 use crate::ui::hover_card::HoverCard;
 
 pub fn hover_card_basic(_window: &mut Window, cx: &mut App) -> impl IntoElement {
     let theme = cx.theme();
 
     HoverCard::new("hover-card-basic")
-        .width(px(320.0))
+        .open_delay(Duration::from_millis(10))
+        .close_delay(Duration::from_millis(100))
         .trigger(
-            div()
-                .text_sm()
-                .font_weight(FontWeight::MEDIUM)
-                .underline()
-                .cursor_pointer()
-                .child("Hover Here"),
+            Button::new("hover-card-basic-trigger", "Hover Here")
+                .variant(ButtonVariant::Link)
+                .size(ButtonSize::Sm),
         )
         .child(
             div()
                 .flex()
-                .gap_4()
-                .child(Avatar::new("HU").size(px(40.0)))
+                .flex_col()
+                .gap_0p5()
+                .line_height(px(20.0))
+                .child(div().font_weight(FontWeight::SEMIBOLD).child("@nextjs"))
+                .child("The React Framework – created and maintained by @vercel.")
                 .child(
                     div()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child("@hyuskui"))
-                        .child("Beautifully designed components for GPUI, copied into your app.")
-                        .child(
-                            div()
-                                .pt_1()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child("Joined December 2025"),
-                        ),
+                        .mt_1()
+                        .text_xs()
+                        .line_height(px(16.0))
+                        .text_color(theme.muted_foreground)
+                        .child("Joined December 2021"),
                 ),
         )
 }

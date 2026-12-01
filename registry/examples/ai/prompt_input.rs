@@ -1,7 +1,7 @@
 //! Prompt Input
 //!
 //! A message field with attachments and a send button.
-//! @height 322
+//! @height 208
 
 use gpui::{div, prelude::*, px, Context, Entity, FontWeight, Hsla, KeyDownEvent, Subscription, Window};
 
@@ -61,10 +61,6 @@ impl Default for PromptInputPattern {
 
 impl PromptInputPattern {
     fn attach(&mut self, cx: &mut Context<Self>) {
-        // Two rows of chips is all the preview frame has room for.
-        if self.files.len() >= FILES.len() {
-            return;
-        }
         let name = FILES[self.next_id % FILES.len()];
         self.files.push(File { id: self.next_id, name });
         self.next_id += 1;
@@ -244,7 +240,7 @@ impl Render for PromptInputPattern {
             .leading(icon(ARROW_UP).size(px(16.0)).text_color(primary_fg))
             .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)));
 
-        div().w(px(512.0)).h(px(274.0)).py_6().child(
+        div().w(px(512.0)).py_6().child(
             // shadcn's prompt `InputGroup`: input/50 fill, 18px corners, addons above and below.
             div()
                 .w_full()

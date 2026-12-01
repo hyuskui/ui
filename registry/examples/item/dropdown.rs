@@ -1,79 +1,70 @@
 //! Dropdown
 //!
-//! Items work as rich rows inside a `Popover`, here a people picker. Wrap each one in a
-//! clickable div to handle selection.
-//! @order 8
+//! Items work as rich rows inside a menu, here a people picker. Wrap each one in a clickable
+//! row to handle selection.
+//! @order 9
+//! @height 300
 
-use gpui::{div, prelude::*, px, svg, Context, Window};
+use gpui::{div, prelude::*, px, Context, Window};
 
+use crate::icons::{icon, CHEVRON_DOWN};
 use crate::theme::ActiveTheme;
 use crate::ui::avatar::{Avatar, AvatarSize};
+use crate::ui::button::{Button, ButtonSize, ButtonVariant};
 use crate::ui::item::{Item, ItemSize};
-use crate::ui::popover::Popover;
-use crate::icons::CHEVRON_DOWN;
+use crate::ui::popover::{Align, Popover};
 
+// shadcn uses github.com/<user>.png, but that redirect sends no CORS headers, so the browser
+// can't follow it; these are the avatar URLs it redirects to.
 const PEOPLE: [(&str, &str, &str); 3] = [
-    ("shadcn", "shadcn@vercel.com", "SC"),
-    ("maxleiter", "maxleiter@vercel.com", "ML"),
-    ("evilrabbit", "evilrabbit@vercel.com", "ER"),
+    ("shadcn", "https://avatars.githubusercontent.com/u/124599?v=4", "shadcn@vercel.com"),
+    ("maxleiter", "https://avatars.githubusercontent.com/u/8675906?v=4", "maxleiter@vercel.com"),
+    ("evilrabbit", "https://avatars.githubusercontent.com/u/6880091?v=4", "evilrabbit@vercel.com"),
 ];
 
 #[derive(Default)]
 pub struct ItemDropdown {
     open: bool,
-    selected: Option<usize>,
 }
 
 impl Render for ItemDropdown {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Cloned so the row listeners below can borrow `cx` mutably.
-        let theme = cx.theme().clone();
-        let label = self.selected.map_or("Select", |ix| PEOPLE[ix].0);
+        let theme = cx.theme();
+        let (fg, accent) = (theme.foreground, theme.accent);
 
-        let trigger = div()
-            .id("item-dropdown-trigger")
-            .h(px(36.0))
-            .w(px(256.0))
-            .px_3()
-            .flex()
-            .items_center()
-            .justify_between()
-            .rounded(theme.radius)
-            .border_1()
-            .border_color(theme.input)
-            .bg(theme.background)
-            .shadow_xs()
-            .text_sm()
-            .text_color(theme.foreground)
-            .cursor_pointer()
-            .child(label)
-            .child(svg().data(CHEVRON_DOWN).size(px(16.0)).text_color(theme.muted_foreground));
-
-        let accent = theme.accent;
-        let rows = PEOPLE.into_iter().enumerate().map(|(ix, (name, email, initials))| {
+        let rows = PEOPLE.into_iter().enumerate().map(|(ix, (username, avatar, email))| {
+            // A menu row pads its content, so the item inside drops its own padding.
             div()
                 .id(("item-dropdown-row", ix))
-                .rounded(theme.radius)
+                .px(px(6.0))
+                .py_1()
+                .rounded(px(8.0))
                 .cursor_pointer()
                 .hover(move |style| style.bg(accent))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.selected = Some(ix);
+                .on_click(cx.listener(|this, _, _, cx| {
                     this.open = false;
                     cx.notify();
                 }))
                 .child(
-                    Item::new(name)
+                    Item::new(username)
                         .description(email)
                         .size(ItemSize::Xs)
-                        .media(Avatar::new(initials).size(AvatarSize::Sm)),
+                        .padding(px(0.0))
+                        .description_leading(1.0)
+                        .media(Avatar::new(&username[..1]).src(avatar).grayscale(true).size(AvatarSize::Custom(px(26.0)))),
                 )
         });
 
-        // Top-aligned so the popover has room to open downward in the preview.
-        div().h(px(300.0)).w(px(256.0)).child(
+        div().h(px(300.0)).w(px(256.0)).flex().items_start().justify_end().child(
             Popover::new("item-dropdown", self.open)
-                .trigger(trigger)
-                .width(px(256.0))
+                .trigger(
+                    Button::new("item-dropdown-trigger", "Select")
+                        .variant(ButtonVariant::Outline)
+                        .size(ButtonSize::Sm)
+                        .trailing(icon(CHEVRON_DOWN).text_color(fg)),
+                )
+                .align(Align::End)
+                .width(px(192.0))
                 .padded(false)
                 .on_open_change(cx.listener(|this, open: &bool, _, cx| {
                     this.open = *open;

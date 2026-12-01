@@ -10,12 +10,11 @@ use gpui::{div, prelude::*, px, relative, Context, Task, Window};
 
 use crate::icons::TERMINAL;
 use crate::theme::ActiveTheme;
+use crate::ui::code_block::{CodeBlock, CodeBlockSize};
 use crate::ui::bubble::{Bubble, BubbleAlign, BubbleVariant};
 use crate::ui::button::{Button, ButtonSize, ButtonVariant};
 use crate::ui::message::{Message, MessageAlign};
 use crate::ui::trace::{Trace, TraceCollapsible, TraceLine, TraceStatus};
-
-const MONO: &str = "Geist Mono";
 
 /// The mock transport sends one answer word every 20ms; each command takes 900ms.
 const CHUNK: Duration = Duration::from_millis(20);
@@ -93,7 +92,7 @@ impl ToolPattern {
 impl Render for ToolPattern {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let (muted, fg) = (theme.muted, theme.foreground);
+        let fg = theme.foreground;
 
         let rows = self.calls.iter().enumerate().map(|(ix, call)| {
             let (command, result) = COMMANDS[ix];
@@ -117,18 +116,13 @@ impl Render for ToolPattern {
                     cx.notify();
                 }))
                 .child(
-                    // shadcn's small code block: a muted panel with 12px mono text.
-                    div()
-                        .max_h(px(256.0))
-                        .overflow_hidden()
-                        .p_3()
-                        .rounded(px(14.0))
-                        .bg(muted)
-                        .font_family(MONO)
-                        .text_xs()
-                        .line_height(px(19.5))
-                        .text_color(fg)
-                        .child(output),
+                    // `max-h-64`, as shadcn's demo sets on the content.
+                    div().max_h(px(256.0)).overflow_hidden().child(
+                        CodeBlock::new(("output", ix), output)
+                            .size(CodeBlockSize::Sm)
+                            .wrap(true)
+                            .copy_button(false),
+                    ),
                 )
                 .into_any_element()
         });
@@ -167,7 +161,8 @@ impl Render for ToolPattern {
                     div().mt_auto().flex().child(
                         Button::new("replay", "Replay")
                             .variant(ButtonVariant::Outline)
-                            .size(ButtonSize::Sm)
+                            .size(ButtonSize::Compact)
+                            .rounded_full()
                             .on_click(cx.listener(|this, _, _, cx| this.replay(cx))),
                     ),
                 )

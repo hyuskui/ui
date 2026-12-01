@@ -9,7 +9,7 @@ use std::time::Duration;
 use gpui::{div, prelude::*, px, AnyElement, App, Context, FontWeight, Window};
 
 use crate::theme::ActiveTheme;
-use crate::ui::hover_card::HoverCard;
+use crate::ui::hover_card::{HoverCard, HoverCardVariant};
 
 /// shadcn's trigger delays: the card opens almost at once and survives a brief exit.
 const OPEN_DELAY: Duration = Duration::from_millis(10);
@@ -104,7 +104,7 @@ impl Render for InlineCitationPattern {
                     }
                 })
                 .collect();
-            div().flex().flex_wrap().items_center().gap_x(px(SPACE)).children(items)
+            div().flex().flex_wrap().items_start().gap_x(px(SPACE)).children(items)
         });
 
         div()
@@ -142,7 +142,8 @@ fn citation(ix: usize, source: &'static Source, cx: &App) -> AnyElement {
         .flex()
         .items_center()
         .h(px(24.0))
-        .px(px(10.0))
+        // 10px of padding inside the button's transparent 1px border.
+        .px(px(11.0))
         .rounded_full()
         .bg(theme.secondary)
         .text_xs()
@@ -172,11 +173,17 @@ fn citation(ix: usize, source: &'static Source, cx: &App) -> AnyElement {
                 .child(host),
         );
 
-    HoverCard::new(("citation", ix))
+    let card = HoverCard::new(("citation", ix))
+        .variant(HoverCardVariant::Rhea)
         .width(px(256.0))
         .open_delay(OPEN_DELAY)
         .close_delay(CLOSE_DELAY)
         .trigger(pill)
-        .child(card)
-        .into_any_element()
+        .child(card);
+
+    // Baseline alignment, as measured on shadcn: the pill's 12px text and the paragraph's
+    // 14px text share a baseline, which puts the pill's top 0.375px below the top of the
+    // words' 22.75px line boxes. GPUI can't align leaf text by baseline, so the row aligns
+    // tops and the pill is nudged down.
+    div().pt(px(0.375)).child(card).into_any_element()
 }

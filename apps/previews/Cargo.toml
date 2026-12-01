@@ -26,6 +26,8 @@ wasm-bindgen = "0.2.120"
 js-sys = "0.3"
 futures = "0.3"
 web-sys = { version = "0.3", features = ["console", "Window", "Location", "UrlSearchParams", "MessageEvent"] }
+# For its Fetch HTTP client, so demos can load remote images such as avatar photos.
+gpui_web = { git = "https://github.com/zed-industries/zed", rev = "a36d4850f3c087bfef8a3552e2e15d72d97efdf4", default-features = false }
 
 # Mirrors Zed's workspace patches so git dependents resolve the same crates.
 [patch.crates-io]

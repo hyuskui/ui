@@ -41,6 +41,51 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-01",
+    title: "AI Elements, Item and Hover Card ported from shadcn",
+    summary:
+      "Every AI Element demo now follows shadcn's source and timing, previews use the same Geist as shadcn and grow with their content, and Item and Hover Card match shadcn's docs.",
+    body: (
+      <>
+        <H3>AI Elements</H3>
+        <P>
+          All 21 <A href="/docs/ai-elements">AI Elements</A> demos are ported from shadcn&apos;s source: the same
+          scripts, the same streaming pace and the same layouts, including a full agent{" "}
+          <A href="/docs/ai-elements/chat">chat</A> that anchors each sent message near the top while the reply
+          streams.
+        </P>
+        <H3>Components</H3>
+        <List
+          items={[
+            <>
+              <Code>Button</Code> adds a 28px <Code>ButtonSize::Compact</Code> for pill buttons and an opt-in{" "}
+              <Code>muted()</Code>; <Code>Xs</Code> uses 12px text.
+            </>,
+            <>
+              <Code>MessageScroller</Code> can anchor a sent message with <Code>scroll_anchor</Code>, and its jump
+              button fades in and out.
+            </>,
+            <>
+              <Code>HoverCard</Code> matches shadcn&apos;s card, animates in and out, and adds a rhea variant.
+            </>,
+            <>
+              <Code>Item</Code> matches shadcn&apos;s sizes, with a new link demo. <Code>CodeBlock</Code> has a small
+              size, and <Code>Avatar</Code> a grayscale option.
+            </>,
+            <>
+              <Code>Trace</Code> titles truncate with kerning, so they cut at the same character as the browser.
+            </>,
+          ]}
+        />
+        <H3>Previews</H3>
+        <P>
+          Previews bundle Geist 1.8, the version shadcn serves, so lines wrap where shadcn&apos;s do. They grow
+          with their content, load remote images, and their timers no longer run slow.
+        </P>
+      </>
+    ),
+  },
+  {
+    date: "2026-12-01",
     title: "Forms, AI Elements, Create and Market Charts",
     summary:
       "A form library with react-hook-form parity, 21 AI Elements for agentic interfaces, a theme builder at /create, and Order Book and Portfolio charts.",

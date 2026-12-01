@@ -5,11 +5,12 @@
 
 use std::time::Duration;
 
-use gpui::{div, prelude::*, px, Context, FontWeight, Task, Window};
+use gpui::{div, prelude::*, px, Context, Task, Window};
 
 use crate::icons::{CIRCLE, CIRCLE_CHECK, CIRCLE_DOT, LIST_CHECKS, LIST_TODO};
 use crate::theme::ActiveTheme;
 use crate::ui::bubble::{Bubble, BubbleAlign, BubbleVariant};
+use crate::ui::button::{Button, ButtonSize, ButtonVariant};
 use crate::ui::message::{Message, MessageAlign};
 use crate::ui::trace::{Trace, TraceCollapsible, TraceLine, TraceStatus};
 
@@ -111,7 +112,7 @@ impl QueuePattern {
 impl Render for QueuePattern {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let (fg, muted, border, bg) = (theme.foreground, theme.muted, theme.border, theme.background);
+        let fg = theme.foreground;
         let streaming = self.stream.is_some();
 
         let todo_line = move |ix: usize, current: usize| {
@@ -137,8 +138,7 @@ impl Render for QueuePattern {
                                 this.todo_open = *open;
                                 cx.notify();
                             }))
-                            // The open panel sets a 1.625 line height for prose; todo lines keep the 20px one.
-                            .child(div().line_height(px(20.0)).child(Trace::new().children(pending.iter().map(|&ix| todo_line(ix, current))))),
+                            .child(Trace::new().children(pending.iter().map(|&ix| todo_line(ix, current)))),
                     )
                 })
                 .when(!completed.is_empty(), |this| {
@@ -149,7 +149,7 @@ impl Render for QueuePattern {
                                 this.done_open = *open;
                                 cx.notify();
                             }))
-                            .child(div().line_height(px(20.0)).child(Trace::new().children(completed.iter().map(|&ix| todo_line(ix, current))))),
+                            .child(Trace::new().children(completed.iter().map(|&ix| todo_line(ix, current)))),
                     )
                 })
         });
@@ -175,39 +175,20 @@ impl Render for QueuePattern {
             )
             .when_some(queue, |this, queue| {
                 this.child(
-                    Message::new().child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_4()
-                            .w_full()
-                            .child(queue)
-                            .when(!text.is_empty(), |this| this.child(div().w_full().text_color(fg).child(text))),
-                    ),
+                    Message::new()
+                        .gap(px(16.0))
+                        .child(queue)
+                        .when(!text.is_empty(), |this| this.child(div().w_full().text_color(fg).child(text))),
                 )
             })
             .when(!streaming, |this| {
                 this.child(
                     div().mt_auto().flex().child(
-                        // shadcn's outline button at size sm: 28px tall, a pill at its 18px radius.
-                        div()
-                            .id("replay")
-                            .h(px(28.0))
-                            .flex()
-                            .items_center()
-                            .px_3()
+                        Button::new("replay", "Replay")
+                            .variant(ButtonVariant::Outline)
+                            .size(ButtonSize::Compact)
                             .rounded_full()
-                            .border_1()
-                            .border_color(border)
-                            .bg(bg)
-                            .text_sm()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(fg)
-                            .cursor_pointer()
-                            .hover(move |style| style.bg(muted))
-                            .active(|style| style.top(px(1.0)))
-                            .on_click(cx.listener(|this, _, _, cx| this.replay(cx)))
-                            .child("Replay"),
+                            .on_click(cx.listener(|this, _, _, cx| this.replay(cx))),
                     ),
                 )
             })

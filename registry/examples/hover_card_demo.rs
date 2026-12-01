@@ -1,41 +1,37 @@
+use std::time::Duration;
+
 use gpui::{div, prelude::*, px, App, FontWeight, Window};
 
 use crate::theme::ActiveTheme;
-use crate::ui::avatar::Avatar;
+use crate::ui::button::{Button, ButtonSize, ButtonVariant};
 use crate::ui::hover_card::HoverCard;
 
 pub fn hover_card_demo(_window: &mut Window, cx: &mut App) -> impl IntoElement {
     let theme = cx.theme();
 
-    HoverCard::new("zed-card")
-        .width(px(300.0))
+    HoverCard::new("hover-card-demo")
+        .open_delay(Duration::from_millis(10))
+        .close_delay(Duration::from_millis(100))
         .trigger(
-            div()
-                .text_sm()
-                .font_weight(FontWeight::MEDIUM)
-                .underline()
-                .cursor_pointer()
-                .child("@zed-industries"),
+            Button::new("hover-card-demo-trigger", "Hover Here")
+                .variant(ButtonVariant::Link)
+                .size(ButtonSize::Sm),
         )
         .child(
             div()
                 .flex()
-                .gap_4()
-                .child(Avatar::new("ZI").size(px(40.0)))
+                .flex_col()
+                .gap_0p5()
+                .line_height(px(20.0))
+                .child(div().font_weight(FontWeight::SEMIBOLD).child("@nextjs"))
+                .child("The React Framework – created and maintained by @vercel.")
                 .child(
                     div()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child("@zed-industries"))
-                        .child("The editor that GPUI was built for.")
-                        .child(
-                            div()
-                                .pt_1()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child("Joined March 2021"),
-                        ),
+                        .mt_1()
+                        .text_xs()
+                        .line_height(px(16.0))
+                        .text_color(theme.muted_foreground)
+                        .child("Joined December 2021"),
                 ),
         )
 }

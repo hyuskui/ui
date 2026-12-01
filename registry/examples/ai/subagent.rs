@@ -10,12 +10,11 @@ use gpui::{div, prelude::*, px, relative, Context, Task, Window};
 
 use crate::icons::{CIRCLE_CHECK, LOADER_CIRCLE};
 use crate::theme::ActiveTheme;
+use crate::ui::code_block::{CodeBlock, CodeBlockSize};
 use crate::ui::bubble::{Bubble, BubbleAlign, BubbleVariant};
 use crate::ui::button::{Button, ButtonSize, ButtonVariant};
 use crate::ui::message::{Message, MessageAlign};
 use crate::ui::trace::{Trace, TraceCollapsible, TraceLine, TraceStatus};
-
-const MONO: &str = "Geist Mono";
 
 /// The subagent starts after 600ms and runs a command every second; its report lands 400ms
 /// before the answer, which streams a word every 20ms.
@@ -99,7 +98,7 @@ impl SubagentPattern {
 impl Render for SubagentPattern {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let (muted, fg) = (theme.muted, theme.foreground);
+        let fg = theme.foreground;
         let answer: String = ANSWER.split_inclusive(' ').take(self.words).collect();
 
         let line = if self.reported {
@@ -127,18 +126,13 @@ impl Render for SubagentPattern {
                             cx.notify();
                         }))
                         .child(
-                            // shadcn's small code block: a muted panel with 12px mono text.
-                            div()
-                                .max_h(px(256.0))
-                                .overflow_hidden()
-                                .p_3()
-                                .rounded(px(14.0))
-                                .bg(muted)
-                                .font_family(MONO)
-                                .text_xs()
-                                .line_height(px(19.5))
-                                .text_color(fg)
-                                .children(stdout.lines().map(|line| div().child(line))),
+                            // `max-h-64`, as shadcn's demo sets on the content.
+                            div().max_h(px(256.0)).overflow_hidden().child(
+                                CodeBlock::new(("stdout", ix), *stdout)
+                                    .size(CodeBlockSize::Sm)
+                                    .wrap(true)
+                                    .copy_button(false),
+                            ),
                         )
                         .into_any_element()
                 });
@@ -190,7 +184,8 @@ impl Render for SubagentPattern {
                     div().mt_auto().flex().child(
                         Button::new("replay", "Replay")
                             .variant(ButtonVariant::Outline)
-                            .size(ButtonSize::Sm)
+                            .size(ButtonSize::Compact)
+                            .rounded_full()
                             .on_click(cx.listener(|this, _, _, cx| this.replay(cx))),
                     ),
                 )

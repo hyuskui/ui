@@ -6,12 +6,13 @@
 
 use std::time::Duration;
 
-use gpui::{div, prelude::*, px, relative, Context, FontWeight, Task, Window};
+use gpui::{div, prelude::*, px, relative, Context, Task, Window};
 
 use crate::icons::{icon, CIRCLE_CHECK, LOADER_CIRCLE, TERMINAL};
 use crate::theme::ActiveTheme;
 use crate::ui::bubble::{Bubble, BubbleAlign, BubbleVariant};
 use crate::ui::button::{Button, ButtonSize, ButtonVariant};
+use crate::ui::item::{Item, ItemSize, ItemVariant};
 use crate::ui::message::{Message, MessageAlign};
 use crate::ui::trace::{Trace, TraceCollapsible, TraceLine, TraceStatus};
 
@@ -114,7 +115,7 @@ impl ConfirmationPattern {
 impl Render for ConfirmationPattern {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let (fg, muted_fg, border) = (theme.foreground, theme.muted_foreground, theme.border);
+        let fg = theme.foreground;
 
         let reasoning: String = REASONING.split_inclusive(' ').take(self.reasoning_words).collect();
         let reasoning_line = if self.thinking {
@@ -131,49 +132,27 @@ impl Render for ConfirmationPattern {
 
         let tool = self.approval.map(|approval| match approval {
             // A pending approval is a prompt, not activity, so it is a card rather than a trace row.
-            Approval::Requested => div()
-                .w_full()
-                .flex()
-                .items_center()
-                .gap(px(14.0))
-                .px(px(14.0))
-                .py_3()
-                .rounded(px(18.0))
-                .border_1()
-                .border_color(border)
-                // With a description, shadcn's item media sits at the top, level with the title.
-                .child(icon(TERMINAL).self_start().mt(px(2.0)).text_color(fg))
-                .child(
+            Approval::Requested => Item::new(format!("Run {COMMAND}?"))
+                .description("The command runs in this project.")
+                .variant(ItemVariant::Outline)
+                .size(ItemSize::Compact)
+                .radius(px(18.0))
+                .media(icon(TERMINAL).text_color(fg))
+                .actions(
                     div()
-                        .flex_1()
-                        .min_w_0()
                         .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(
-                            div()
-                                .font_weight(FontWeight::MEDIUM)
-                                .line_height(px(19.25))
-                                .text_color(fg)
-                                .child(format!("Run {COMMAND}?")),
-                        )
-                        .child(div().text_color(muted_fg).child("The command runs in this project.")),
-                )
-                .child(
-                    div()
-                        .flex_none()
-                        .flex()
-                        .items_center()
                         .gap_2()
                         .child(
                             Button::new("deny", "Deny")
                                 .variant(ButtonVariant::Outline)
-                                .size(ButtonSize::Sm)
+                                .size(ButtonSize::Compact)
+                                .rounded_full()
                                 .on_click(cx.listener(|this, _, _, cx| this.decide(false, cx))),
                         )
                         .child(
                             Button::new("approve", "Approve")
-                                .size(ButtonSize::Sm)
+                                .size(ButtonSize::Compact)
+                                .rounded_full()
                                 .on_click(cx.listener(|this, _, _, cx| this.decide(true, cx))),
                         ),
                 )
@@ -230,7 +209,8 @@ impl Render for ConfirmationPattern {
                     div().mt_auto().flex().child(
                         Button::new("next", label)
                             .variant(ButtonVariant::Outline)
-                            .size(ButtonSize::Sm)
+                            .size(ButtonSize::Compact)
+                            .rounded_full()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if this.sent {
                                     *this = Self::default();

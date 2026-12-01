@@ -355,6 +355,18 @@ mod host {
     /// sits while the frame covers the page (or `expanded: false` once it's back in place), and
     /// `{ hyuskuiTheme: ... }` re-themes the preview.
     pub fn listen(cx: &mut Context<Preview>) {
+        // Only a preview inside a page's frame has a host that grows it for overlays; a
+        // preview opened on its own is already the whole page.
+        if let Some(window) = web_sys::window() {
+            let framed = window
+                .parent()
+                .ok()
+                .flatten()
+                .is_some_and(|parent| !js_sys::Object::is(&parent, &window));
+            if framed {
+                cx.set_global(crate::theme::OverlayHost);
+            }
+        }
         let (tx, mut rx) = futures::channel::mpsc::unbounded();
         let on_message = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |event: web_sys::MessageEvent| {
             if let Ok(theme) = js_sys::Reflect::get(&event.data(), &"hyuskuiTheme".into()) {
@@ -462,5 +474,8 @@ fn main() {
 #[wasm_bindgen::prelude::wasm_bindgen(start)]
 pub fn start() {
     gpui_platform::web_init();
-    run(gpui_platform::single_threaded_web());
+    let app = gpui_platform::single_threaded_web();
+    // Without an HTTP client, `img()` with a URL never loads, so avatars fell back to initials.
+    let http = gpui_web::FetchHttpClient::new(app.foreground_executor().to_send());
+    run(app.with_http_client(std::sync::Arc::new(http)));
 }

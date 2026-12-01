@@ -4,9 +4,10 @@
 //! background for secondary content.
 //! @order 1
 
-use gpui::{div, prelude::*, px};
+use gpui::{div, prelude::*, px, App, Window};
 
-use crate::ui::button::{Button, ButtonSize, ButtonVariant};
+use crate::icons::{icon, INBOX};
+use crate::theme::ActiveTheme;
 use crate::ui::item::{Item, ItemVariant};
 
 const VARIANTS: [(ItemVariant, &str, &str); 3] = [
@@ -15,20 +16,17 @@ const VARIANTS: [(ItemVariant, &str, &str); 3] = [
     (ItemVariant::Muted, "Muted Variant", "Muted background for secondary content."),
 ];
 
-pub fn item_variant() -> impl IntoElement {
+pub fn item_variant(_window: &mut Window, cx: &mut App) -> impl IntoElement {
+    let fg = cx.theme().foreground;
     div()
-        .w(px(440.0))
+        .w(px(448.0))
         .flex()
         .flex_col()
-        .gap_3()
-        .children(VARIANTS.into_iter().enumerate().map(|(ix, (variant, title, description))| {
+        .gap_6()
+        .children(VARIANTS.into_iter().map(|(variant, title, description)| {
             Item::new(title)
                 .description(description)
                 .variant(variant)
-                .actions(
-                    Button::new(("item-variant-open", ix), "Open")
-                        .variant(ButtonVariant::Outline)
-                        .size(ButtonSize::Sm),
-                )
+                .media(icon(INBOX).text_color(fg))
         }))
 }
