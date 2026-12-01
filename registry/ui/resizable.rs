@@ -1,12 +1,11 @@
 use std::rc::Rc;
 
 use gpui::{
-    div, prelude::*, px, svg, Along, AnyElement, App, Axis, CursorStyle, ElementId, EmptyView,
+    div, prelude::*, px, Along, AnyElement, App, Axis, CursorStyle, ElementId, EmptyView,
     Hsla, Pixels, Window,
 };
 
 use crate::theme::ActiveTheme;
-use crate::icons::{GRIP_HORIZONTAL, GRIP_VERTICAL};
 
 /// How far the grabbable area reaches past each side of the 1px divider.
 const HIT_SLOP: Pixels = px(4.0);
@@ -77,7 +76,7 @@ impl ResizablePanelGroup {
 impl RenderOnce for ResizablePanelGroup {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
-        let (border, fg) = (theme.border, theme.foreground);
+        let (border, radius) = (theme.border, theme.radius);
         let axis = self.axis;
         let count = self.panels.len();
         let sizes = if self.sizes.len() == count && self.sizes.iter().all(|s| s.is_finite() && *s >= 0.0) {
@@ -93,7 +92,7 @@ impl RenderOnce for ResizablePanelGroup {
         let mut children: Vec<AnyElement> = Vec::with_capacity(count * 2);
         for (ix, panel) in self.panels.into_iter().enumerate() {
             if ix > 0 {
-                children.push(handle(self.id.clone(), ix - 1, axis, self.with_handle, border, fg));
+                children.push(handle(self.id.clone(), ix - 1, axis, self.with_handle, border, radius));
             }
             // Growing from a zero basis in proportion to the sizes splits whatever space the
             // dividers leave, so the percentages hold at any group size.
@@ -157,30 +156,18 @@ fn handle(
     axis: Axis,
     with_grip: bool,
     border: Hsla,
-    fg: Hsla,
+    radius: Pixels,
 ) -> AnyElement {
+    // nova's grip: a 4x24 bar in the border color, turned across a vertical group's handle.
     let grip = with_grip.then(|| {
         div()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(2.0))
-            .border_1()
-            .border_color(border)
+            .flex_none()
+            .rounded(radius)
             .bg(border)
             .map(|this| match axis {
-                Axis::Horizontal => this.w(px(12.0)).h(px(16.0)),
-                Axis::Vertical => this.w(px(16.0)).h(px(12.0)),
+                Axis::Horizontal => this.w(px(4.0)).h(px(24.0)),
+                Axis::Vertical => this.w(px(24.0)).h(px(4.0)),
             })
-            .child(
-                svg()
-                    .data(match axis {
-                        Axis::Horizontal => GRIP_VERTICAL,
-                        Axis::Vertical => GRIP_HORIZONTAL,
-                    })
-                    .size(px(10.0))
-                    .text_color(fg),
-            )
     });
 
     // The divider itself is 1px; a wider invisible strip on top makes it easy to grab.

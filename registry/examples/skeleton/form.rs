@@ -14,14 +14,14 @@ pub fn skeleton_form() -> impl IntoElement {
             .flex_col()
             .gap_3()
             .child(Skeleton::new((id, 0usize)).w(px(label_width)).h(px(16.0)))
-            .child(Skeleton::new((id, 1usize)).w_full().h(px(36.0)))
+            .child(Skeleton::new((id, 1usize)).w_full().h(px(32.0)))
     };
     div()
         .w(px(320.0))
         .flex()
         .flex_col()
-        .gap_6()
+        .gap(px(28.0))
         .child(field("form-name", 80.0))
-        .child(field("form-email", 128.0))
-        .child(Skeleton::new("form-submit").w(px(96.0)).h(px(36.0)))
+        .child(field("form-email", 96.0))
+        .child(Skeleton::new("form-submit").w(px(96.0)).h(px(32.0)))
 }

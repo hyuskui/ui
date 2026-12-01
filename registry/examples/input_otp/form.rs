@@ -1,95 +1,88 @@
 //! Form
 //!
-//! A login verification card. Verify stays disabled until the code is complete and correct; a
-//! wrong code marks the field invalid, and Resend Code clears it.
+//! A login verification card with large slots. Resend Code clears the code.
 //! @order 8
 
 use gpui::{div, prelude::*, px, App, FontWeight, Window};
 
+use crate::icons::{icon, ROTATE_CW};
 use crate::theme::ActiveTheme;
 use crate::ui::button::{Button, ButtonSize, ButtonVariant};
+use crate::ui::card::Card;
 use crate::ui::input_otp::InputOtp;
-
-/// The code this demo accepts. In your app, check the code on your server instead.
-const EXPECTED: &str = "123456";
 
 pub fn input_otp_form(window: &mut Window, cx: &mut App) -> impl IntoElement {
     let code = window.use_keyed_state("input-otp-form", cx, |_, cx| {
-        InputOtp::new(6, cx).group_size(3)
+        InputOtp::new(6, cx)
+            .group_size(3)
+            // `h-12 w-11 text-xl` slots, `mx-2` around the separator.
+            .slot_size(px(44.), px(48.), px(20.))
+            .separator_gap(px(8.))
     });
-    let (complete, value) = (code.read(cx).is_complete(), code.read(cx).value());
-    let invalid = complete && value != EXPECTED;
-    code.update(cx, |otp, cx| otp.set_invalid(invalid, cx));
     let resend = code.clone();
-
     let theme = cx.theme();
-    let (message, message_color) = if invalid {
-        (format!("That code didn't match. Try {EXPECTED}."), theme.destructive)
-    } else {
-        ("Enter the 6-digit code sent to your email.".to_string(), theme.muted_foreground)
-    };
+    let (fg, muted_fg) = (theme.foreground, theme.muted_foreground);
 
-    div()
-        .w(px(380.))
-        .flex()
-        .flex_col()
-        .gap_6()
-        .p_6()
-        .rounded(theme.radius)
-        .border_1()
-        .border_color(theme.border)
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme.foreground)
-                        .child("Verify your login"),
-                )
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child("We sent a code to jordan@example.com."),
-                ),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(theme.foreground)
-                                .child("Verification code"),
-                        )
-                        .child(
-                            Button::new("input-otp-form-resend", "Resend Code")
-                                .variant(ButtonVariant::Ghost)
-                                .size(ButtonSize::Sm)
-                                .on_click(move |_, window, cx| {
-                                    resend.update(cx, |otp, cx| otp.set_value("", window, cx));
-                                }),
-                        ),
-                )
-                .child(code)
-                .child(div().text_sm().text_color(message_color).child(message)),
-        )
-        .child(Button::new("input-otp-form-verify", "Verify").disabled(!complete || invalid))
-        .child(
-            div()
-                .text_sm()
-                .text_color(theme.muted_foreground)
-                .child("Having trouble signing in? Contact support."),
-        )
+    let link = |text: &'static str| div().underline().child(text);
+
+    // shadcn's card is `max-w-md` but only as wide as the slots need.
+    div().w(px(337.)).child(
+        Card::new()
+            .title("Verify your login")
+            .description("Enter the verification code we sent to your email address: m@example.com.")
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .line_height(px(19.25))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(fg)
+                                    .child("Verification code"),
+                            )
+                            .child(
+                                Button::new("input-otp-form-resend", "Resend Code")
+                                    .variant(ButtonVariant::Outline)
+                                    .size(ButtonSize::Xs)
+                                    .leading(icon(ROTATE_CW).size(px(12.)).text_color(fg))
+                                    .on_click(move |_, window, cx| {
+                                        resend.update(cx, |otp, cx| otp.set_value("", window, cx));
+                                    }),
+                            ),
+                    )
+                    .child(code)
+                    .child(
+                        div()
+                            .text_sm()
+                            .line_height(px(21.))
+                            .text_color(muted_fg)
+                            .child(link("I no longer have access to this email address.")),
+                    ),
+            )
+            .footer(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(Button::new("input-otp-form-verify", "Verify"))
+                    .child(
+                        div()
+                            .flex()
+                            .gap_1()
+                            .text_sm()
+                            .text_color(muted_fg)
+                            .child("Having trouble signing in?")
+                            .child(link("Contact support")),
+                    ),
+            ),
+    )
 }

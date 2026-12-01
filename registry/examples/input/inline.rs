@@ -1,7 +1,7 @@
 //! Inline
 //!
 //! Put an input and a button in a row, with the input taking the remaining width.
-//! @order 5
+//! @order 7
 
 use gpui::{div, prelude::*, px, App, Window};
 
@@ -14,7 +14,7 @@ pub fn input_inline(window: &mut Window, cx: &mut App) -> impl IntoElement {
     });
 
     div()
-        .w(px(360.))
+        .w(px(320.))
         .flex()
         .items_center()
         .gap_2()

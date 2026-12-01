@@ -1,7 +1,7 @@
 //! Field
 //!
 //! Wrap an input in a `Field` to give it a label and helper text.
-//! @order 1
+//! @order 2
 
 use gpui::{div, prelude::*, px, App, Window};
 
@@ -13,7 +13,7 @@ pub fn input_field(window: &mut Window, cx: &mut App) -> impl IntoElement {
         TextInput::new(cx).placeholder("Enter your username")
     });
 
-    div().w(px(360.)).child(
+    div().w(px(320.)).child(
         Field::new()
             .label("Username")
             .description("Choose a unique username for your account.")

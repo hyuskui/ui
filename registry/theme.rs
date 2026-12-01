@@ -36,51 +36,94 @@ fn c(h: f32, s: f32, l: f32) -> Hsla {
     hsla(h / 360.0, s / 100.0, l / 100.0, 1.0)
 }
 
+/// A `#rrggbb` color.
+fn hex(rgb: u32) -> Hsla {
+    gpui::rgb(rgb).into()
+}
+
 impl Theme {
+    /// shadcn/ui's neutral theme as its docs (base-nova) serve it.
     pub fn light() -> Self {
         Self {
-            background: c(0.0, 0.0, 100.0),
-            foreground: c(240.0, 10.0, 4.0),
-            card: c(0.0, 0.0, 100.0),
-            card_foreground: c(240.0, 10.0, 4.0),
-            muted: c(240.0, 5.0, 96.0),
-            muted_foreground: c(240.0, 4.0, 46.0),
-            primary: c(240.0, 6.0, 10.0),
-            primary_foreground: c(0.0, 0.0, 98.0),
-            secondary: c(240.0, 5.0, 96.0),
-            secondary_foreground: c(240.0, 6.0, 10.0),
-            accent: c(240.0, 5.0, 96.0),
-            accent_foreground: c(240.0, 6.0, 10.0),
-            destructive: c(0.0, 72.0, 51.0),
-            destructive_foreground: c(0.0, 0.0, 98.0),
-            border: c(240.0, 6.0, 90.0),
-            input: c(240.0, 6.0, 90.0),
-            ring: c(18.0, 88.0, 54.0),
-            radius: px(8.0),
+            background: hex(0xffffff),
+            foreground: hex(0x000000),
+            card: hex(0xffffff),
+            card_foreground: hex(0x000000),
+            muted: hex(0xf5f5f5),
+            muted_foreground: hex(0x737373),
+            primary: hex(0x000000),
+            primary_foreground: hex(0xfafafa),
+            secondary: hex(0xf5f5f5),
+            secondary_foreground: hex(0x171717),
+            accent: hex(0xf5f5f5),
+            accent_foreground: hex(0x171717),
+            destructive: hex(0xe7000b),
+            destructive_foreground: hex(0xfafafa),
+            border: hex(0xe5e5e5),
+            input: hex(0xe5e5e5),
+            ring: hex(0xa1a1a1),
+            radius: px(10.0),
         }
     }
 
     pub fn dark() -> Self {
         Self {
-            background: c(240.0, 10.0, 4.0),
-            foreground: c(0.0, 0.0, 98.0),
-            card: c(240.0, 8.0, 6.0),
-            card_foreground: c(0.0, 0.0, 98.0),
-            muted: c(240.0, 4.0, 16.0),
-            muted_foreground: c(240.0, 5.0, 65.0),
-            primary: c(0.0, 0.0, 98.0),
-            primary_foreground: c(240.0, 6.0, 10.0),
-            secondary: c(240.0, 4.0, 16.0),
-            secondary_foreground: c(0.0, 0.0, 98.0),
-            accent: c(240.0, 4.0, 16.0),
-            accent_foreground: c(0.0, 0.0, 98.0),
-            destructive: c(0.0, 63.0, 50.0),
-            destructive_foreground: c(0.0, 0.0, 98.0),
-            border: c(240.0, 4.0, 16.0),
-            input: c(240.0, 4.0, 16.0),
-            ring: c(18.0, 88.0, 54.0),
-            radius: px(8.0),
+            background: hex(0x0a0a0a),
+            foreground: hex(0xfafafa),
+            card: hex(0x171717),
+            card_foreground: hex(0xfafafa),
+            muted: hex(0x262626),
+            muted_foreground: hex(0xa1a1a1),
+            primary: hex(0xe5e5e5),
+            primary_foreground: hex(0x171717),
+            secondary: hex(0x262626),
+            secondary_foreground: hex(0xfafafa),
+            accent: hex(0x404040),
+            accent_foreground: hex(0xfafafa),
+            destructive: hex(0xff6467),
+            destructive_foreground: hex(0xfafafa),
+            border: c(0.0, 0.0, 100.0).opacity(0.1),
+            input: c(0.0, 0.0, 100.0).opacity(0.15),
+            ring: hex(0x737373),
+            radius: px(10.0),
         }
+    }
+
+    /// shadcn's corner scale, all derived from `radius` (its `--radius`, 10px by default), so
+    /// changing the one value rounds every component in proportion.
+    /// `rounded-sm`: 6px by default.
+    pub fn radius_sm(&self) -> Pixels {
+        self.radius * 0.6
+    }
+
+    /// `rounded-md`: 8px by default.
+    pub fn radius_md(&self) -> Pixels {
+        self.radius * 0.8
+    }
+
+    /// `rounded-lg`, the radius itself: 10px by default.
+    pub fn radius_lg(&self) -> Pixels {
+        self.radius
+    }
+
+    /// `rounded-xl`: 14px by default.
+    pub fn radius_xl(&self) -> Pixels {
+        self.radius * 1.4
+    }
+
+    /// `rounded-2xl`: 18px by default.
+    pub fn radius_2xl(&self) -> Pixels {
+        self.radius * 1.8
+    }
+
+    /// `rounded-3xl`: 22px by default.
+    pub fn radius_3xl(&self) -> Pixels {
+        self.radius * 2.2
+    }
+
+    /// `rounded-4xl`: 26px by default.
+    pub fn radius_4xl(&self) -> Pixels {
+        self.radius * 2.6
     }
 }
 

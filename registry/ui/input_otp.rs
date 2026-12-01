@@ -12,19 +12,21 @@
 use std::{ops::Range, time::Duration};
 
 use gpui::{
-    canvas, deferred, div, prelude::*, px, Animation, AnimationExt, App, Bounds, ClipboardItem,
+    canvas, deferred, div, prelude::*, px, svg, Animation, AnimationExt, App, Bounds, ClipboardItem,
     Context, ElementInputHandler, EntityInputHandler, EventEmitter, FocusHandle, Focusable,
     KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point, SharedString, SpringAnimation,
     SpringConfig, UTF16Selection, Window,
 };
 
+use crate::icons::MINUS;
 use crate::theme::ActiveTheme;
 
 /// shadcn's `caret-blink`: visible, fade out by 20%, hidden until 50%, back by 70%.
 const CARET_BLINK: Duration = Duration::from_millis(1250);
 /// Critically damped and quick (~150ms), like the CSS transition on shadcn's slots.
 const SLOT_SPRING: SpringConfig = SpringConfig::new(900.0, 60.0, 1.0);
-const SLOT_SIZE: Pixels = px(36.);
+/// shadcn's nova slot: `size-8`.
+const SLOT_SIZE: Pixels = px(32.);
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum OtpEvent {
@@ -42,6 +44,9 @@ pub struct InputOtp {
     alphanumeric: bool,
     disabled: bool,
     invalid: bool,
+    slot_size: Option<(Pixels, Pixels)>,
+    slot_text_size: Option<Pixels>,
+    separator_gap: Pixels,
 }
 
 impl InputOtp {
@@ -55,7 +60,24 @@ impl InputOtp {
             alphanumeric: false,
             disabled: false,
             invalid: false,
+            slot_size: None,
+            slot_text_size: None,
+            separator_gap: px(0.),
         }
+    }
+
+    /// Larger (or smaller) slots than the default 32px squares, with their own text size, like
+    /// shadcn's form example (`h-12 w-11 text-xl`: 44 by 48 with 20px digits).
+    pub fn slot_size(mut self, width: Pixels, height: Pixels, text_size: Pixels) -> Self {
+        self.slot_size = Some((width, height));
+        self.slot_text_size = Some(text_size);
+        self
+    }
+
+    /// Space on each side of the separator between groups; none by default.
+    pub fn separator_gap(mut self, gap: Pixels) -> Self {
+        self.separator_gap = gap;
+        self
     }
 
     /// Splits the slots into groups of `size` with a dash between them, e.g. 3 for `123-456`.
@@ -281,11 +303,12 @@ impl Render for InputOtp {
         let focused = self.focus_handle.is_focused(window) && !self.disabled;
 
         let theme = cx.theme();
-        let radius = theme.radius;
+        let dark = theme.background.l < 0.5;
+        let radius = theme.radius_lg();
         let active = focused.then(|| self.value.len().min(self.length - 1));
         let group_size = self.group_size.unwrap_or(self.length);
         let ring = if self.invalid {
-            theme.destructive.opacity(0.2)
+            theme.destructive.opacity(if dark { 0.4 } else { 0.2 })
         } else {
             theme.ring.opacity(0.5)
         };
@@ -294,7 +317,14 @@ impl Render for InputOtp {
         } else {
             (theme.input, theme.ring)
         };
-        let (background, foreground) = (theme.background, theme.foreground);
+        // Transparent in light mode, `dark:bg-input/30`.
+        let (background, foreground) = (
+            if dark { theme.input.opacity(0.3) } else { gpui::transparent_black() },
+            theme.foreground,
+        );
+        let invalid = self.invalid;
+        let (slot_width, slot_height) = self.slot_size.unwrap_or((SLOT_SIZE, SLOT_SIZE));
+        let slot_text_size = self.slot_text_size;
         // Restarts the blink on every keystroke, so the caret is visible right after typing.
         let caret_cycle = self.value.len();
 
@@ -310,13 +340,17 @@ impl Render for InputOtp {
                 .flex()
                 .items_center()
                 .justify_center()
-                .size(SLOT_SIZE)
+                .w(slot_width)
+                .h(slot_height)
                 .bg(background)
                 .border_y_1()
                 .border_r_1()
                 .when(first, |this| this.border_l_1().rounded_tl(radius).rounded_bl(radius))
                 .when(last, |this| this.rounded_tr(radius).rounded_br(radius))
-                .text_sm()
+                .map(|this| match slot_text_size {
+                    Some(size) => this.text_size(size),
+                    None => this.text_sm(),
+                })
                 .text_color(foreground)
                 .children(digit)
                 .when(show_caret, |this| {
@@ -366,14 +400,41 @@ impl Render for InputOtp {
 
         let entity = cx.entity();
         let focus_handle = self.focus_handle.clone();
-        let mut row = div().relative().flex().items_center().gap_2();
+        let mut row = div().relative().flex().items_center();
         let mut start = 0;
         while start < self.length {
             let end = (start + group_size).min(self.length);
             if start > 0 {
-                row = row.child(div().text_color(theme.muted_foreground).child("-"));
+                // `InputOTPSeparator`: a 16px minus.
+                row = row.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .mx(self.separator_gap)
+                        .child(svg().data(MINUS).size(px(16.)).text_color(foreground)),
+                );
             }
-            row = row.child(div().flex().items_center().children((start..end).map(slot)));
+            // An invalid group draws shadcn's `has-aria-invalid:ring-3` around all its slots.
+            row = row.child(
+                div()
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .children((start..end).map(slot))
+                    .when(invalid, |this| {
+                        this.child(
+                            div()
+                                .absolute()
+                                .top(px(-3.))
+                                .left(px(-3.))
+                                .right(px(-3.))
+                                .bottom(px(-3.))
+                                .rounded(radius + px(3.))
+                                .border(px(3.))
+                                .border_color(ring),
+                        )
+                    }),
+            );
             start = end;
         }
 

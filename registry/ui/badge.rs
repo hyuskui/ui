@@ -17,6 +17,8 @@ pub enum BadgeVariant {
     Destructive,
     /// No background or border until hovered.
     Ghost,
+    /// Text in the primary color, underlined on hover, like a link.
+    Link,
 }
 
 /// A small status label. It is `Styled`, so `.bg(...)` and `.text_color(...)` override the
@@ -48,8 +50,9 @@ impl Badge {
         self
     }
 
-    /// Gives the badge an identity across frames, which lets a `Ghost` badge's hover
-    /// background ease in and out like shadcn's `transition-colors`. Without one it snaps.
+    /// Gives the badge an identity across frames. A `Ghost` badge's hover background then eases
+    /// in and out, and the other variants react to hover the way shadcn's badge does when it
+    /// is rendered as a link (`[a]:hover:bg-primary/80`). Use it for a clickable badge.
     pub fn id(mut self, id: impl Into<ElementId>) -> Self {
         self.id = Some(id.into());
         self
@@ -79,23 +82,41 @@ impl RenderOnce for Badge {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme().clone();
         let clear = gpui::transparent_black();
+        let muted_fg = theme.muted_foreground;
 
+        // nova's badge colors. Destructive is a 10% tint (20% in dark mode) with red text.
+        let dark = theme.background.l < 0.5;
         let (bg, fg) = match self.variant {
             BadgeVariant::Default => (theme.primary, theme.primary_foreground),
             BadgeVariant::Secondary => (theme.secondary, theme.secondary_foreground),
             BadgeVariant::Outline | BadgeVariant::Ghost => (clear, theme.foreground),
-            BadgeVariant::Destructive => (theme.destructive, theme.destructive_foreground),
+            BadgeVariant::Destructive => {
+                (theme.destructive.opacity(if dark { 0.2 } else { 0.1 }), theme.destructive)
+            }
+            BadgeVariant::Link => (clear, theme.primary),
         };
-        let hover_bg = theme.accent;
+        // Ghost: `hover:bg-muted hover:text-muted-foreground` (`muted/50` in dark mode).
+        let hover_bg = if dark { theme.muted.opacity(0.5) } else { theme.muted };
         let ghost = self.variant == BadgeVariant::Ghost;
+        let link = self.variant == BadgeVariant::Link;
+        // An icon beside the label takes the place of 2px of padding on its side, like
+        // `has-data-[icon=inline-start]:pl-1.5`.
+        let has_label = !self.label.is_empty();
+        let pad_left = if self.leading.is_some() && has_label { px(6.0) } else { px(8.0) };
+        let pad_right = if self.trailing.is_some() && has_label { px(6.0) } else { px(8.0) };
 
         let mut badge = div()
             .flex()
+            .flex_none()
             .items_center()
+            .justify_center()
             .gap_1()
-            .px(px(8.0))
+            .h(px(20.0))
+            .pl(pad_left)
+            .pr(pad_right)
             .py(px(2.0))
-            .rounded_md()
+            // `rounded-4xl`: a pill at this height.
+            .rounded(theme.radius_4xl())
             .border_1()
             .border_color(match self.variant {
                 BadgeVariant::Outline => theme.border,
@@ -104,20 +125,31 @@ impl RenderOnce for Badge {
             .bg(bg)
             .text_color(fg)
             .text_xs()
-            .font_weight(FontWeight::SEMIBOLD);
+            .line_height(px(16.0))
+            .font_weight(FontWeight::MEDIUM)
+            .whitespace_nowrap()
+            .when(link, |this| this.hover(|style| style.underline()));
         let style = self.style;
         // Caller styles go on top of the variant, so a custom `.bg()` wins.
         badge.style().refine(&style);
         let badge = badge.children(self.leading).child(self.label).children(self.trailing);
 
-        match self.id.filter(|_| ghost) {
+        // The hovered colors of a clickable badge.
+        let (hovered_bg, hovered_fg) = match self.variant {
+            BadgeVariant::Default => (theme.primary.opacity(0.8), fg),
+            BadgeVariant::Secondary => (theme.secondary.opacity(0.8), fg),
+            BadgeVariant::Outline | BadgeVariant::Ghost => (hover_bg, theme.muted_foreground),
+            BadgeVariant::Destructive => (theme.destructive.opacity(if dark { 0.3 } else { 0.2 }), fg),
+            BadgeVariant::Link => (bg, fg),
+        };
+        match self.id {
             Some(id) => {
                 let key = ElementId::NamedChild(Arc::new(id.clone()), "ease".into());
                 let ease = ease_state(key.clone(), window, cx);
                 let hovered = ease.read(cx).hovered;
                 let paint = Paint {
-                    bg: if hovered { hover_bg } else { clear },
-                    fg: if hovered { theme.accent_foreground } else { fg },
+                    bg: if hovered { hovered_bg } else { bg },
+                    fg: if hovered { hovered_fg } else { fg },
                     border: clear,
                 };
                 let badge = badge.id(id).on_hover(track_hover(&ease));
@@ -130,7 +162,7 @@ impl RenderOnce for Badge {
                 .into_any_element()
             }
             None => badge
-                .when(ghost, |this| this.hover(move |style| style.bg(hover_bg)))
+                .when(ghost, |this| this.hover(move |style| style.bg(hover_bg).text_color(muted_fg)))
                 .into_any_element(),
         }
     }

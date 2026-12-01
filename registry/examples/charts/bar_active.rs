@@ -6,7 +6,7 @@
 use gpui::{div, prelude::*, px, svg, App, FontWeight, Window};
 
 use crate::theme::ActiveTheme;
-use crate::ui::card::Card;
+use crate::ui::card::{Card, CardStyle};
 use crate::ui::chart::{chart_colors, Chart, ChartKind, ChartSeries};
 use crate::icons::TRENDING_UP;
 
@@ -14,7 +14,7 @@ pub fn chart_bar_active(_window: &mut Window, cx: &mut App) -> impl IntoElement 
     let colors = chart_colors(cx.theme());
     // Fills the preview, so cards in a grid row line up at the top.
     div().size_full().child(
-        Card::new()
+        Card::new().style(CardStyle::NewYork)
             .title("Bar Chart - Active")
             .description("January - June 2024")
             .child(

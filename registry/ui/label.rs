@@ -1,4 +1,4 @@
-use gpui::{div, prelude::*, rems, App, FontWeight, SharedString, Window};
+use gpui::{div, prelude::*, px, App, FontWeight, SharedString, Window};
 
 use crate::theme::ActiveTheme;
 
@@ -28,7 +28,8 @@ impl RenderOnce for Label {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         div()
             .text_sm()
-            .line_height(rems(1.0))
+            // nova's `leading-none`.
+            .line_height(px(14.0))
             .font_weight(FontWeight::MEDIUM)
             .text_color(cx.theme().foreground)
             .when(self.disabled, |this| this.opacity(0.5))

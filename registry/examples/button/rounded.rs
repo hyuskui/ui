@@ -17,9 +17,7 @@ pub fn button_rounded(_window: &mut Window, cx: &mut App) -> impl IntoElement {
         .items_center()
         .gap_2()
         .child(
-            Button::new("get-started", "Get Started")
-                .rounded_full()
-                .trailing(arrow(theme.primary_foreground)),
+            Button::new("get-started", "Get Started").rounded_full(),
         )
         .child(
             Button::new("scroll-up", "")

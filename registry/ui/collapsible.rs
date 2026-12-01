@@ -5,16 +5,16 @@ use gpui::{
     SpringConfig, Window,
 };
 
-/// Stands in for Radix's `collapsible-down/up` (200ms ease-out): critically damped (damping =
-/// 2 * sqrt(stiffness)), so the content grows and shrinks without bouncing, and a toggle
-/// mid-animation turns around smoothly.
+/// For [`Collapsible::animated`]: critically damped (damping = 2 * sqrt(stiffness)), so the
+/// content grows and shrinks in about 200ms without bouncing, and a toggle mid-animation turns
+/// around smoothly.
 const HEIGHT_SPRING: SpringConfig = SpringConfig::new(625.0, 50.0, 1.0);
 
 type OpenChangeHandler = Box<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
 
 /// A section that shows or hides its content. The parent view owns `open` and updates it in
 /// `on_open_change`. Children added with `.child(...)` stay visible; `.content(...)` is only
-/// shown while open; it slides open and closed by animating its height.
+/// shown while open. Like shadcn's, it shows and hides at once unless made `animated`.
 #[derive(IntoElement)]
 pub struct Collapsible {
     id: ElementId,
@@ -22,6 +22,7 @@ pub struct Collapsible {
     trigger: Option<AnyElement>,
     children: Vec<AnyElement>,
     content: Vec<AnyElement>,
+    animated: bool,
     on_open_change: Option<OpenChangeHandler>,
 }
 
@@ -33,6 +34,7 @@ impl Collapsible {
             trigger: None,
             children: Vec::new(),
             content: Vec::new(),
+            animated: false,
             on_open_change: None,
         }
     }
@@ -46,6 +48,12 @@ impl Collapsible {
     /// Shown below the always-visible children while the section is open.
     pub fn content(mut self, content: impl IntoElement) -> Self {
         self.content.push(content.into_any_element());
+        self
+    }
+
+    /// Slides the content open and closed by animating its height, e.g. for a trace row.
+    pub fn animated(mut self, animated: bool) -> Self {
+        self.animated = animated;
         self
     }
 
@@ -66,13 +74,15 @@ impl ParentElement for Collapsible {
 }
 
 impl RenderOnce for Collapsible {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let open = self.open;
         let handler = self.on_open_change;
 
         // The content stays laid out while closed, clipped to no height, so its natural height
         // is known before it opens and the panel can grow from 0 to it.
-        let panel = (!self.content.is_empty()).then(|| {
+        let instant = (!self.animated && open && !self.content.is_empty())
+            .then(|| div().flex().flex_col().children(std::mem::take(&mut self.content)));
+        let panel = (self.animated && !self.content.is_empty()).then(|| {
             let child_id =
                 |name: &str| ElementId::NamedChild(Arc::new(self.id.clone()), name.into());
             let height =
@@ -121,6 +131,7 @@ impl RenderOnce for Collapsible {
                 )
             })
             .children(self.children)
+            .children(instant)
             .children(panel)
     }
 }

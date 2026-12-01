@@ -54,7 +54,7 @@ pub fn message_demo(_window: &mut Window, cx: &mut App) -> impl IntoElement {
                 Marker::new("status")
                     .icon(Spinner::new().color(muted))
                     .shimmer(true)
-                    .child("Checking the changelog..."),
+                    .label("Checking the changelog..."),
             ),
         )
 }

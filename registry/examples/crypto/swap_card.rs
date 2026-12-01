@@ -13,7 +13,7 @@ use gpui::{div, prelude::*, px, ClickEvent, Context, Entity, FontWeight, Hsla, S
 use crate::icons::{icon, ARROW_UP_DOWN, CHEVRON_DOWN, SETTINGS_2};
 use crate::theme::ActiveTheme;
 use crate::ui::avatar::{Avatar, AvatarSize};
-use crate::ui::button::{Button, ButtonSize, ButtonVariant};
+use crate::ui::button::{Button, ButtonSize, ButtonStyle, ButtonVariant};
 use crate::ui::dropdown_menu::{DropdownMenu, MenuItem};
 use crate::ui::form::{field, Form, FormExt, Mode, Schema};
 use crate::ui::onchain::{
@@ -185,7 +185,7 @@ impl Render for SwapCardPattern {
             .align(Align::End)
             .width(px(260.0))
             .trigger(
-                Button::new("settings", "")
+                Button::new("settings", "").style(ButtonStyle::NewYork)
                     .variant(ButtonVariant::Ghost)
                     .size(ButtonSize::Sm)
                     .icon_only()
@@ -253,7 +253,7 @@ impl Render for SwapCardPattern {
                 .gap_1()
                 .child(format!("{} {}", format_amount(from.balance, from.decimals, 4), from.symbol))
                 .child(
-                    Button::new("max", "Max").variant(ButtonVariant::Ghost).size(ButtonSize::Xs).on_click(max),
+                    Button::new("max", "Max").style(ButtonStyle::NewYork).variant(ButtonVariant::Ghost).size(ButtonSize::Xs).on_click(max),
                 )
                 .into_any_element(),
             theme.muted,
@@ -331,7 +331,7 @@ impl Render for SwapCardPattern {
                 .child(row("Max slippage", format_bps(self.slippage_bps), theme.foreground))
         });
 
-        let swap = Button::new("swap", problem.clone().unwrap_or_else(|| "Swap".into()))
+        let swap = Button::new("swap", problem.clone().unwrap_or_else(|| "Swap".into())).style(ButtonStyle::NewYork)
             .size(ButtonSize::Lg)
             .disabled(problem.is_some())
             .on_click({
@@ -388,7 +388,7 @@ impl SwapCardPattern {
                 DropdownMenu::new(id, self.menu_open == Some(side))
                     .align(Align::End)
                     .trigger(
-                        Button::new((id, 0usize), token.symbol)
+                        Button::new((id, 0usize), token.symbol).style(ButtonStyle::NewYork)
                             .variant(ButtonVariant::Outline)
                             .rounded_full()
                             .leading(token_icon(token.symbol, px(20.0)))

@@ -6,7 +6,7 @@
 use gpui::{div, prelude::*, px, svg, App, FontWeight, Window};
 
 use crate::theme::ActiveTheme;
-use crate::ui::card::Card;
+use crate::ui::card::{Card, CardStyle};
 use crate::ui::chart::{chart_colors, Chart, ChartKind, ChartSeries};
 use crate::icons::TRENDING_UP;
 
@@ -15,7 +15,7 @@ pub fn chart_bar_negative(_window: &mut Window, cx: &mut App) -> impl IntoElemen
     const VISITORS: [f64; 6] = [186.0, 205.0, -207.0, 173.0, -209.0, 214.0];
     // Fills the preview, so cards in a grid row line up at the top.
     div().size_full().child(
-        Card::new()
+        Card::new().style(CardStyle::NewYork)
             .title("Bar Chart - Negative")
             .description("January - June 2024")
             .child(

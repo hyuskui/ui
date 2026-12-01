@@ -1,7 +1,7 @@
 //! Input Group
 //!
 //! For text or icons inside the border, use `InputGroup` with a `.bare()` input.
-//! @order 9
+//! @order 11
 
 use gpui::{
     canvas, div, point, prelude::*, px, App, Hsla, LineCap, LineJoin, PathBuilder, PathStyle,
@@ -19,7 +19,7 @@ pub fn input_input_group(window: &mut Window, cx: &mut App) -> impl IntoElement 
     });
     let muted = cx.theme().muted_foreground;
 
-    div().w(px(360.)).child(
+    div().w(px(320.)).child(
         Field::new()
             .label("Website URL")
             .child(InputGroup::new(url).leading("https://").trailing(info_icon(muted))),

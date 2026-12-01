@@ -2,7 +2,7 @@
 //!
 //! `disabled(true)` dims the input and ignores focus and typing. Pass the same flag to the
 //! `Field` to dim its label and description.
-//! @order 3
+//! @order 4
 
 use gpui::{div, prelude::*, px, App, Window};
 
@@ -14,7 +14,7 @@ pub fn input_disabled(window: &mut Window, cx: &mut App) -> impl IntoElement {
         TextInput::new(cx).placeholder("Email").disabled(true)
     });
 
-    div().w(px(360.)).child(
+    div().w(px(320.)).child(
         Field::new()
             .label("Email")
             .description("This field is currently disabled.")

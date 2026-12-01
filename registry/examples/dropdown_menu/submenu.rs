@@ -1,6 +1,6 @@
 //! Submenu
 //!
-//! `submenu` adds a row that opens a nested `Submenu` to its right when hovered.
+//! `submenu` adds a row that opens a nested `Submenu` to its right when hovered. Submenus nest.
 //! @order 2
 
 use gpui::{div, prelude::*, px, Context, Window};
@@ -15,10 +15,10 @@ pub struct DropdownMenuSubmenu {
 
 impl Render for DropdownMenuSubmenu {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Wide enough for the submenu to open beside the menu inside the preview.
-        div().h(px(260.0)).w(px(460.0)).child(
+        // Wide enough for both submenus to open beside the menu inside the preview.
+        div().h(px(220.0)).w(px(400.0)).child(
             DropdownMenu::new("dropdown-menu-submenu", self.open)
-                .trigger(Button::new("dropdown-menu-submenu-trigger", "Open").variant(ButtonVariant::Outline))
+                .trigger(Button::new("dropdown-menu-submenu-trigger", "Open").variant(ButtonVariant::Outline).expanded(self.open))
                 .on_open_change(cx.listener(|this, open: &bool, _, cx| {
                     this.open = *open;
                     cx.notify();
@@ -28,10 +28,17 @@ impl Render for DropdownMenuSubmenu {
                     Submenu::new("Invite users")
                         .item(MenuItem::new("Email"))
                         .item(MenuItem::new("Message"))
+                        .submenu(
+                            Submenu::new("More options")
+                                .item(MenuItem::new("Calendly"))
+                                .item(MenuItem::new("Slack"))
+                                .separator()
+                                .item(MenuItem::new("Webhook")),
+                        )
                         .separator()
-                        .item(MenuItem::new("More...")),
+                        .item(MenuItem::new("Advanced...")),
                 )
-                .item(MenuItem::new("New team").shortcut("Ctrl+T")),
+                .item(MenuItem::new("New Team").shortcut("⌘+T")),
         )
     }
 }

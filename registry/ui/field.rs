@@ -2,6 +2,18 @@ use gpui::{div, prelude::*, px, AnyElement, App, FontWeight, SharedString, Windo
 
 use crate::theme::ActiveTheme;
 
+/// Which shadcn style a field is laid out in.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum FieldStyle {
+    /// base-nova, shadcn's current docs: 8px between the label, control and help text.
+    #[default]
+    Nova,
+    /// new-york-v4, which shadcn's blocks still render: 12px between them (`gap-3`), and 6px
+    /// between the label and help text of a horizontal field. Pair it with
+    /// `InputStyle::NewYork` on the control.
+    NewYork,
+}
+
 /// Lays out a label, a control, helper text and an error message, like shadcn/ui's Field.
 ///
 /// The label is plain text rather than a separate Label component so the file stands alone.
@@ -14,7 +26,10 @@ pub struct Field {
     errors: Vec<SharedString>,
     disabled: bool,
     required: bool,
+    invalid: bool,
     horizontal: bool,
+    description_first: bool,
+    style: FieldStyle,
     control: Option<AnyElement>,
 }
 
@@ -26,7 +41,10 @@ impl Field {
             errors: Vec::new(),
             disabled: false,
             required: false,
+            invalid: false,
             horizontal: false,
+            description_first: false,
+            style: FieldStyle::Nova,
             control: None,
         }
     }
@@ -54,13 +72,21 @@ impl Field {
         self
     }
 
-    /// Dims the label and helper text to match a disabled control.
+    /// Dims the label to match a disabled control; help text stays as it is, like shadcn.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
     }
 
     /// Marks the label with a destructive asterisk. Display only: validate in your view.
+    /// Turns the label destructive without an error message, like shadcn's
+    /// `<Field data-invalid>`. Mark the control invalid too, e.g. `TextInput::invalid`. An
+    /// error does this on its own.
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.invalid = invalid;
+        self
+    }
+
     pub fn required(mut self, required: bool) -> Self {
         self.required = required;
         self
@@ -68,6 +94,19 @@ impl Field {
 
     /// Puts the label and helper text on the left and the control on the right, like a
     /// settings row with a `Switch`.
+    /// Puts the description between the label and the control, tucked 4px closer to the
+    /// label, as when shadcn's `FieldDescription` follows the `FieldLabel`.
+    pub fn description_first(mut self, description_first: bool) -> Self {
+        self.description_first = description_first;
+        self
+    }
+
+    /// Lay the field out in another shadcn style, such as [`FieldStyle::NewYork`] for blocks.
+    pub fn style(mut self, style: FieldStyle) -> Self {
+        self.style = style;
+        self
+    }
+
     pub fn horizontal(mut self, horizontal: bool) -> Self {
         self.horizontal = horizontal;
         self
@@ -88,15 +127,20 @@ impl Default for Field {
 impl RenderOnce for Field {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
-        let invalid = !self.errors.is_empty();
+        let invalid = self.invalid || !self.errors.is_empty();
         let label_color = if invalid { theme.destructive } else { theme.foreground };
         let text = |content: SharedString| div().text_sm().line_height(px(20.)).child(content);
+        let new_york = self.style == FieldStyle::NewYork;
+        let gap = if new_york { px(12.) } else { px(8.) };
 
+        // shadcn's nova field: a 14px medium label on a `leading-snug` line, 8px between the
+        // label, the control and the help text.
         let label = self.label.map(|label| {
             div()
                 .flex()
-                .gap_1()
+                .gap_2()
                 .text_sm()
+                .line_height(px(19.25))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(label_color)
                 .when(self.disabled, |this| this.opacity(0.5))
@@ -105,10 +149,13 @@ impl RenderOnce for Field {
                     this.child(div().text_color(theme.destructive).child("*"))
                 })
         });
+        // `FieldDescription` sets `leading-normal`: 21px lines.
         let description = self.description.map(|description| {
-            text(description)
+            div()
+                .text_sm()
+                .line_height(px(21.))
+                .child(description)
                 .text_color(theme.muted_foreground)
-                .when(self.disabled, |this| this.opacity(0.5))
         });
         let destructive = theme.destructive;
         let error = match self.errors.len() {
@@ -129,12 +176,15 @@ impl RenderOnce for Field {
         };
 
         if self.horizontal {
+            // A row: `FieldContent` (label and help text, 2px apart) takes the free space and
+            // the control sits 8px after it. With help text the control lines up with the label.
+            let has_content = description.is_some() || error.is_some();
             return div()
                 .w_full()
                 .flex()
-                .items_center()
-                .justify_between()
-                .gap_4()
+                .when(has_content, |this| this.items_start())
+                .when(!has_content, |this| this.items_center())
+                .gap(gap)
                 .child(
                     div()
                         .flex_1()
@@ -142,7 +192,7 @@ impl RenderOnce for Field {
                         .min_w_0()
                         .flex()
                         .flex_col()
-                        .gap_1()
+                        .gap(if new_york { px(6.) } else { px(2.) })
                         .children(label)
                         .children(description)
                         .children(error),
@@ -150,11 +200,23 @@ impl RenderOnce for Field {
                 .children(self.control);
         }
 
+        if self.description_first {
+            return div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(gap)
+                .children(label)
+                .children(description.map(|description| description.mt(px(-4.))))
+                .children(self.control)
+                .children(error);
+        }
+
         div()
             .w_full()
             .flex()
             .flex_col()
-            .gap_3()
+            .gap(gap)
             .children(label)
             .children(self.control)
             .children(description)
@@ -234,17 +296,20 @@ impl RenderOnce for FieldSet {
             .flex_col()
             .gap_4()
             .when(has_heading, |this| {
+                // shadcn's legend has a 6px bottom margin that a description right after it
+                // cancels (`-mt-1.5`), so the two sit flush.
+                let legend_only = self.description.is_none();
                 this.child(
                     div()
                         .flex()
                         .flex_col()
-                        .gap_1()
+                        .when(legend_only, |this| this.pb(px(6.)))
                         .when(self.disabled, |this| this.opacity(0.5))
                         .when_some(self.legend, |this, legend| {
                             this.child(
                                 div()
-                                    .when(self.label_legend, |this| this.text_sm())
-                                    .when(!self.label_legend, |this| this.text_base())
+                                    .when(self.label_legend, |this| this.text_sm().line_height(px(20.)))
+                                    .when(!self.label_legend, |this| this.text_base().line_height(px(24.)))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(theme.foreground)
                                     .child(legend),
@@ -254,7 +319,7 @@ impl RenderOnce for FieldSet {
                             this.child(
                                 div()
                                     .text_sm()
-                                    .line_height(px(20.))
+                                    .line_height(px(21.))
                                     .text_color(theme.muted_foreground)
                                     .child(description),
                             )

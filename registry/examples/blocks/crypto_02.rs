@@ -9,7 +9,7 @@ use crate::icons::{icon, ARROW_DOWN, ARROW_UP_DOWN, ARROW_UP_RIGHT, COPY, TRENDI
 use crate::theme::{ActiveTheme, Theme};
 use crate::ui::avatar::{Avatar, AvatarSize};
 use crate::ui::badge::{Badge, BadgeVariant};
-use crate::ui::button::{Button, ButtonSize, ButtonVariant};
+use crate::ui::button::{Button, ButtonSize, ButtonStyle, ButtonVariant};
 use crate::ui::card::Card;
 use crate::ui::chart::{Chart, ChartKind, ChartSeries};
 use crate::ui::onchain::{
@@ -113,8 +113,8 @@ impl Render for Crypto02 {
                     .items_center()
                     .gap_2()
                     .child(Badge::new("Sample data").variant(BadgeVariant::Outline))
-                    .child(Button::new("send", "Send").variant(ButtonVariant::Outline).size(ButtonSize::Sm))
-                    .child(Button::new("receive", "Receive").size(ButtonSize::Sm)),
+                    .child(Button::new("send", "Send").style(ButtonStyle::NewYork).variant(ButtonVariant::Outline).size(ButtonSize::Sm))
+                    .child(Button::new("receive", "Receive").style(ButtonStyle::NewYork).size(ButtonSize::Sm)),
             );
 
         let up = change_cents >= 0;

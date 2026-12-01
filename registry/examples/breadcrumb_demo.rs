@@ -1,39 +1,39 @@
-use gpui::{div, prelude::*, Context, Window};
+use gpui::{prelude::*, Context, Window};
 
+use crate::icons::{icon, ELLIPSIS};
 use crate::theme::ActiveTheme;
 use crate::ui::breadcrumb::Breadcrumb;
-
-const TRAIL: [&str; 4] = ["Home", "Docs", "Components", "Breadcrumb"];
+use crate::ui::button::{Button, ButtonSize, ButtonVariant};
+use crate::ui::dropdown_menu::{DropdownMenu, MenuItem};
 
 #[derive(Default)]
-pub struct DocsTrail {
-    visited: Option<usize>,
+pub struct BreadcrumbDemo {
+    open: bool,
 }
 
-impl Render for DocsTrail {
+impl Render for BreadcrumbDemo {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let status = match self.visited.and_then(|ix| TRAIL.get(ix)) {
-            Some(page) => format!("Navigate to {page}"),
-            None => "Click a link".to_string(),
-        };
+        let muted = cx.theme().muted_foreground;
+        // The collapsed levels sit behind a small ghost icon button that opens a menu.
+        let trigger = Button::new("breadcrumb-demo-trigger", "")
+            .variant(ButtonVariant::Ghost)
+            .size(ButtonSize::Sm)
+            .icon_only()
+            .leading(icon(ELLIPSIS).text_color(muted));
+        let menu = DropdownMenu::new("breadcrumb-demo-menu", self.open)
+            .trigger(trigger)
+            .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                this.open = *open;
+                cx.notify();
+            }))
+            .item(MenuItem::new("Documentation"))
+            .item(MenuItem::new("Themes"))
+            .item(MenuItem::new("GitHub"));
 
-        div()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap_4()
-            .child(
-                Breadcrumb::new("trail")
-                    .item(TRAIL[0])
-                    .ellipsis()
-                    .item(TRAIL[2])
-                    .item(TRAIL[3])
-                    .on_select(cx.listener(|this, ix: &usize, _, cx| {
-                        // The ellipsis at index 1 stands in for "Docs".
-                        this.visited = Some(*ix);
-                        cx.notify();
-                    })),
-            )
-            .child(div().text_xs().text_color(cx.theme().muted_foreground).child(status))
+        Breadcrumb::new("breadcrumb-demo")
+            .item("Home")
+            .element(menu)
+            .item("Components")
+            .item("Breadcrumb")
     }
 }

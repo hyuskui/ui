@@ -1,11 +1,11 @@
 use std::{cell::OnceCell, rc::Rc, time::Duration};
 
 use gpui::{
-    anchored, deferred, div, point, prelude::*, px, Anchor, AnyElement, App, Bounds, ElementId,
-    FocusHandle, Pixels, Point, Styled, Window,
+    anchored, deferred, div, point, prelude::*, px, Anchor, AnyElement, App, Bounds, BoxShadow,
+    ElementId, FocusHandle, FontWeight, Hsla, Pixels, Point, SharedString, Size, Styled, Window,
 };
 
-use crate::theme::ActiveTheme;
+use crate::theme::{ActiveTheme, OverlayHost, Theme};
 
 /// Which side of the trigger the content opens on.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -26,7 +26,7 @@ pub enum Align {
     End,
 }
 
-/// Gap between trigger and content, like Radix's `sideOffset`.
+/// Gap between trigger and content, like shadcn's `sideOffset`.
 const SIDE_OFFSET: Pixels = px(4.0);
 /// Content never touches the window edge.
 const WINDOW_MARGIN: Pixels = px(8.0);
@@ -34,20 +34,72 @@ const WINDOW_MARGIN: Pixels = px(8.0);
 /// The content's corner, the trigger corner it sits on, and the gap between them.
 /// `anchored().attach(..)` flips both to the opposite side when the preferred one has no room.
 pub fn placement(side: Side, align: Align) -> (Anchor, Anchor, Point<Pixels>) {
+    placement_with(side, align, SIDE_OFFSET, px(0.0))
+}
+
+/// [`placement`] with shadcn's `sideOffset` (the gap from the trigger) and `alignOffset` (a
+/// shift along the trigger's edge). Like Base UI, the align offset moves start- and
+/// center-aligned content toward the end, and end-aligned content back toward the start.
+pub fn placement_with(
+    side: Side,
+    align: Align,
+    side_offset: Pixels,
+    align_offset: Pixels,
+) -> (Anchor, Anchor, Point<Pixels>) {
     use Anchor::*;
-    match (side, align) {
-        (Side::Bottom, Align::Start) => (TopLeft, BottomLeft, point(px(0.0), SIDE_OFFSET)),
-        (Side::Bottom, Align::Center) => (TopCenter, BottomCenter, point(px(0.0), SIDE_OFFSET)),
-        (Side::Bottom, Align::End) => (TopRight, BottomRight, point(px(0.0), SIDE_OFFSET)),
-        (Side::Top, Align::Start) => (BottomLeft, TopLeft, point(px(0.0), -SIDE_OFFSET)),
-        (Side::Top, Align::Center) => (BottomCenter, TopCenter, point(px(0.0), -SIDE_OFFSET)),
-        (Side::Top, Align::End) => (BottomRight, TopRight, point(px(0.0), -SIDE_OFFSET)),
-        (Side::Right, Align::Start) => (TopLeft, TopRight, point(SIDE_OFFSET, px(0.0))),
-        (Side::Right, Align::Center) => (LeftCenter, RightCenter, point(SIDE_OFFSET, px(0.0))),
-        (Side::Right, Align::End) => (BottomLeft, BottomRight, point(SIDE_OFFSET, px(0.0))),
-        (Side::Left, Align::Start) => (TopRight, TopLeft, point(-SIDE_OFFSET, px(0.0))),
-        (Side::Left, Align::Center) => (RightCenter, LeftCenter, point(-SIDE_OFFSET, px(0.0))),
-        (Side::Left, Align::End) => (BottomRight, BottomLeft, point(-SIDE_OFFSET, px(0.0))),
+    let shift = if align == Align::End { -align_offset } else { align_offset };
+    let (anchor, corner) = match (side, align) {
+        (Side::Bottom, Align::Start) => (TopLeft, BottomLeft),
+        (Side::Bottom, Align::Center) => (TopCenter, BottomCenter),
+        (Side::Bottom, Align::End) => (TopRight, BottomRight),
+        (Side::Top, Align::Start) => (BottomLeft, TopLeft),
+        (Side::Top, Align::Center) => (BottomCenter, TopCenter),
+        (Side::Top, Align::End) => (BottomRight, TopRight),
+        (Side::Right, Align::Start) => (TopLeft, TopRight),
+        (Side::Right, Align::Center) => (LeftCenter, RightCenter),
+        (Side::Right, Align::End) => (BottomLeft, BottomRight),
+        (Side::Left, Align::Start) => (TopRight, TopLeft),
+        (Side::Left, Align::Center) => (RightCenter, LeftCenter),
+        (Side::Left, Align::End) => (BottomRight, BottomLeft),
+    };
+    let offset = match side {
+        Side::Bottom => point(shift, side_offset),
+        Side::Top => point(shift, -side_offset),
+        Side::Right => point(side_offset, shift),
+        Side::Left => point(-side_offset, shift),
+    };
+    (anchor, corner, offset)
+}
+
+/// shadcn's floating-content chrome: `ring-1 ring-foreground/10` and `shadow-md`. A ring is a
+/// spread-only shadow, so unlike a border it sits outside the box and takes no room from it.
+pub fn content_shadow(theme: &Theme) -> Vec<BoxShadow> {
+    vec![
+        box_shadow(theme.foreground.opacity(0.1), 0.0, 0.0, 1.0),
+        box_shadow(gpui::black().opacity(0.1), 4.0, 6.0, -1.0),
+        box_shadow(gpui::black().opacity(0.1), 2.0, 4.0, -2.0),
+    ]
+}
+
+/// `shadows` for content at `opacity`. GPUI fades each primitive on its own rather than the
+/// content as one layer, so a shadow under a half-transparent fill would show through it as a
+/// gray cast; fading the shadows faster than the fill keeps that from showing.
+pub fn fade_shadow(mut shadows: Vec<BoxShadow>, opacity: f32) -> Vec<BoxShadow> {
+    let opacity = opacity.clamp(0.0, 1.0);
+    for shadow in &mut shadows {
+        shadow.color = shadow.color.opacity(opacity * opacity);
+    }
+    shadows
+}
+
+/// A drop shadow (or, with no offset or blur, a ring) in CSS's terms.
+pub fn box_shadow(color: Hsla, offset_y: f32, blur: f32, spread: f32) -> BoxShadow {
+    BoxShadow {
+        color,
+        offset: point(px(0.0), px(offset_y)),
+        blur_radius: px(blur),
+        spread_radius: px(spread),
+        inset: false,
     }
 }
 
@@ -118,6 +170,13 @@ impl Transition {
     pub const POPOVER: Self = Self {
         enter: Duration::from_millis(150),
         exit: Duration::from_millis(150),
+        easing: ease,
+    };
+
+    /// base-nova's popover and hover card content: `duration-100` in and out with CSS `ease`.
+    pub const CONTENT: Self = Self {
+        enter: Duration::from_millis(100),
+        exit: Duration::from_millis(100),
         easing: ease,
     };
 }
@@ -233,6 +292,7 @@ pub struct Popover {
     width: Pixels,
     padded: bool,
     full_width: bool,
+    initial_focus: Option<FocusHandle>,
     on_open_change: Option<OpenChangeHandler>,
 }
 
@@ -243,7 +303,15 @@ struct PopoverState {
     focus: FocusHandle,
     was_open: bool,
     presence: Presence,
+    /// Whether the content was mounted last frame.
+    visible: bool,
+    /// The window size and time when the content last opened, while it waits for a host to
+    /// grow the frame.
+    opened: Option<(Size<Pixels>, Duration)>,
 }
+
+/// How long opening content waits for a host to grow the frame before showing anyway.
+const HOST_WAIT: Duration = Duration::from_millis(150);
 
 impl Popover {
     pub fn new(id: impl Into<ElementId>, open: bool) -> Self {
@@ -257,6 +325,7 @@ impl Popover {
             width: px(288.0),
             padded: true,
             full_width: false,
+            initial_focus: None,
             on_open_change: None,
         }
     }
@@ -289,7 +358,15 @@ impl Popover {
         self
     }
 
-    /// Menus draw their own row padding, so they turn the content padding off.
+    /// Focuses this element, such as the first input of a form, when the popover opens, as
+    /// Base UI focuses the first tabbable element. Without it the content itself takes focus.
+    pub fn initial_focus(mut self, handle: FocusHandle) -> Self {
+        self.initial_focus = Some(handle);
+        self
+    }
+
+    /// Menus draw their own row padding, so they turn off the content's padding and the 10px
+    /// gap it puts between children.
     pub fn padded(mut self, padded: bool) -> Self {
         self.padded = padded;
         self
@@ -319,15 +396,46 @@ impl RenderOnce for Popover {
             focus: cx.focus_handle(),
             was_open: false,
             presence: Presence::default(),
+            visible: false,
+            opened: None,
         });
-        let (trigger_bounds, focus, just_opened, frame) = state.update(cx, |state, cx| {
+        let (trigger_bounds, focus, just_opened, frame, marked) = state.update(cx, |state, cx| {
             let just_opened = open && !state.was_open;
             state.was_open = open;
-            let frame = state.presence.update(open, Transition::POPOVER, window, cx);
-            (state.trigger_bounds, state.focus.clone(), just_opened, frame)
+
+            // As with the hover card: a host that shows the view in a smaller frame, like the
+            // docs previews, grows the frame to the page while an overlay is up. Placed before
+            // that, the content would flip away from the small frame's edge and then jump back,
+            // so opening content waits, unplaced, until the window has grown (or briefly, in
+            // case it never does).
+            let hosted = cx.has_global::<OverlayHost>();
+            let now = animation_clock(cx);
+            let viewport = window.viewport_size();
+            if !open {
+                state.opened = None;
+            } else if state.opened.is_none() && !state.visible {
+                state.opened = Some((viewport, now));
+            }
+            let waiting = open
+                && hosted
+                && state.opened.is_some_and(|(size, at)| size == viewport && now.saturating_sub(at) < HOST_WAIT);
+            if !waiting {
+                state.opened = None;
+            } else {
+                window.request_animation_frame();
+            }
+
+            let frame = state.presence.update(open && !waiting, Transition::CONTENT, window, cx);
+            state.visible = frame.visible();
+            // Counts as an overlay while waiting too, since that is what grows the frame.
+            let marked = state.trigger_bounds.is_some() && (frame.visible() || waiting);
+            (state.trigger_bounds, state.focus.clone(), just_opened, frame, marked)
         });
+        if marked {
+            crate::theme::mark_overlay(cx);
+        }
         if just_opened {
-            focus_when_mounted(focus.clone(), window);
+            focus_when_mounted(self.initial_focus.clone().unwrap_or_else(|| focus.clone()), window);
         }
 
         let theme = cx.theme();
@@ -354,14 +462,14 @@ impl RenderOnce for Popover {
                 .when(open, |this| this.occlude())
                 .track_focus(&focus)
                 .w(self.width)
-                .rounded(theme.radius)
-                .border_1()
-                .border_color(theme.border)
-                .bg(theme.background)
-                .text_color(theme.foreground)
+                .rounded(theme.radius_lg())
+                .bg(theme.card)
+                .text_color(theme.card_foreground)
                 .text_sm()
-                .shadow_md()
-                .when(self.padded, |this| this.p(px(16.0)))
+                .shadow(fade_shadow(content_shadow(theme), frame.value))
+                .when(self.padded, |this| {
+                    this.flex().flex_col().gap(px(10.0)).p(px(10.0)).line_height(px(20.0))
+                })
                 // Mousedown on the trigger is left to its click handler, or it would close
                 // here and reopen on mouseup.
                 .when(open, |this| {
@@ -408,5 +516,65 @@ impl RenderOnce for Popover {
             .id(self.id)
             .children(trigger)
             .children(content)
+    }
+}
+
+/// The title and description at the top of a popover, like shadcn's `PopoverHeader`.
+#[derive(IntoElement, Default)]
+pub struct PopoverHeader {
+    children: Vec<AnyElement>,
+}
+
+impl PopoverHeader {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl ParentElement for PopoverHeader {
+    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
+        self.children.extend(elements);
+    }
+}
+
+impl RenderOnce for PopoverHeader {
+    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+        div().flex().flex_col().gap_0p5().text_sm().children(self.children)
+    }
+}
+
+/// A popover's heading, in medium weight.
+#[derive(IntoElement)]
+pub struct PopoverTitle {
+    text: SharedString,
+}
+
+impl PopoverTitle {
+    pub fn new(text: impl Into<SharedString>) -> Self {
+        Self { text: text.into() }
+    }
+}
+
+impl RenderOnce for PopoverTitle {
+    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+        div().font_weight(FontWeight::MEDIUM).child(self.text)
+    }
+}
+
+/// Supporting text under a popover's title, in the muted color.
+#[derive(IntoElement)]
+pub struct PopoverDescription {
+    text: SharedString,
+}
+
+impl PopoverDescription {
+    pub fn new(text: impl Into<SharedString>) -> Self {
+        Self { text: text.into() }
+    }
+}
+
+impl RenderOnce for PopoverDescription {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        div().text_color(cx.theme().muted_foreground).child(self.text)
     }
 }

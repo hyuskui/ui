@@ -3,7 +3,7 @@ use std::time::Duration;
 use gpui::{div, prelude::*, px, App, FontWeight, Window};
 
 use crate::theme::ActiveTheme;
-use crate::ui::button::{Button, ButtonSize, ButtonVariant};
+use crate::ui::button::{Button, ButtonVariant};
 use crate::ui::hover_card::HoverCard;
 
 pub fn hover_card_demo(_window: &mut Window, cx: &mut App) -> impl IntoElement {
@@ -14,8 +14,7 @@ pub fn hover_card_demo(_window: &mut Window, cx: &mut App) -> impl IntoElement {
         .close_delay(Duration::from_millis(100))
         .trigger(
             Button::new("hover-card-demo-trigger", "Hover Here")
-                .variant(ButtonVariant::Link)
-                .size(ButtonSize::Sm),
+                .variant(ButtonVariant::Link),
         )
         .child(
             div()

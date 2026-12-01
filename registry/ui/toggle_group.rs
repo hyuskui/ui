@@ -49,6 +49,7 @@ pub struct ToggleGroup {
     disabled: bool,
     orientation: ToggleGroupOrientation,
     spacing: Pixels,
+    radius: Option<Pixels>,
     items: Vec<AnyElement>,
     focus_handle: Option<FocusHandle>,
     on_change: Option<ChangeHandler>,
@@ -71,7 +72,9 @@ impl ToggleGroup {
             size: ToggleSize::default(),
             disabled: false,
             orientation: ToggleGroupOrientation::default(),
-            spacing: px(0.0),
+            // shadcn's nova default, `spacing={2}`: items 8px apart, each with its own corners.
+            spacing: px(8.0),
+            radius: None,
             items: Vec::new(),
             focus_handle: None,
             on_change: None,
@@ -109,8 +112,8 @@ impl ToggleGroup {
         self
     }
 
-    /// Space between items. Zero (the default) joins them into one segmented control;
-    /// anything larger gives each item its own rounded corners and border.
+    /// Space between items, 8px by default like shadcn's `spacing={2}`, each item with its own
+    /// corners and border. Zero joins them into one segmented control.
     pub fn spacing(mut self, spacing: impl Into<Pixels>) -> Self {
         self.spacing = spacing.into();
         self
@@ -118,6 +121,13 @@ impl ToggleGroup {
 
     /// Focus the group through this handle, such as `form.focus_handle(..)` or one from
     /// `cx.focus_handle()`, to move focus to it from code. Without one it keeps its own.
+    /// The items' corner radius, in place of the size's own (`rounded-lg`, or
+    /// `min(rounded-md, 12px)` when small), e.g. `theme.radius_xl()` for large square tiles.
+    pub fn radius(mut self, radius: impl Into<Pixels>) -> Self {
+        self.radius = Some(radius.into());
+        self
+    }
+
     pub fn focus_handle(mut self, handle: FocusHandle) -> Self {
         self.focus_handle = Some(handle);
         self
@@ -137,18 +147,17 @@ impl RenderOnce for ToggleGroup {
         let theme = cx.theme().clone();
         let disabled = self.disabled;
         let outline = self.variant == ToggleVariant::Outline;
-        let (hover_bg, hover_fg) = if outline {
-            (theme.accent, theme.accent_foreground)
-        } else {
-            (theme.muted, theme.muted_foreground)
-        };
+        // shadcn's nova toggle: muted on hover and while pressed, with foreground text.
+        let (hover_bg, hover_fg) = (theme.muted, theme.foreground);
         let clear = gpui::transparent_black();
-        let radius = theme.radius;
+        let radius = self.radius.unwrap_or_else(|| self.size.radius(&theme));
         let last = self.items.len().saturating_sub(1);
         let mode = self.mode;
         let selected = Rc::new(self.selected);
         let height = self.size.height();
-        let padding_x = self.size.padding_x();
+        let joined_early = self.spacing <= px(0.0);
+        // Joined items pad 8px (`px-2`), spaced ones 10px.
+        let padding_x = if joined_early { px(8.0) } else { self.size.padding_x() };
         let vertical = self.orientation == ToggleGroupOrientation::Vertical;
         let joined = self.spacing <= px(0.0);
         let count = self.items.len();
@@ -188,10 +197,7 @@ impl RenderOnce for ToggleGroup {
             let (bg, fg) = if hovered {
                 (hover_bg, hover_fg)
             } else if pressed {
-                (theme.accent, theme.accent_foreground)
-            } else if outline {
-                // Opaque so the shadow doesn't show through the items.
-                (theme.background, theme.foreground)
+                (theme.muted, theme.foreground)
             } else {
                 (clear, theme.foreground)
             };
@@ -211,12 +217,12 @@ impl RenderOnce for ToggleGroup {
                 .flex_none()
                 .items_center()
                 .justify_center()
-                .gap_2()
+                .gap_1()
                 // A minimum, so taller content (e.g. a label under a glyph) grows the item.
                 .min_h(height)
                 .min_w(height)
                 .px(padding_x)
-                .text_sm()
+                .text_size(self.size.text_size())
                 .font_weight(FontWeight::MEDIUM)
                 .when(!joined, |this| this.rounded(radius))
                 .when(joined && !vertical, |this| {
@@ -231,7 +237,7 @@ impl RenderOnce for ToggleGroup {
                 // neighbours meet on one 1px line.
                 .when(outline, |this| {
                     if !joined {
-                        this.border_1().shadow_xs()
+                        this.border_1()
                     } else if vertical {
                         this.border_x_1().border_b_1().when(first, |this| this.border_t_1())
                     } else {
@@ -315,8 +321,6 @@ impl RenderOnce for ToggleGroup {
             .when(!vertical, |this| this.items_center())
             .gap(self.spacing)
             .rounded(radius)
-            // Spaced items each carry their own shadow; a group shadow would fill the gaps.
-            .when(outline && joined, |this| this.shadow_xs())
             .when(disabled, |this| this.opacity(0.5).cursor_not_allowed())
             .children(items)
             .children(ring)

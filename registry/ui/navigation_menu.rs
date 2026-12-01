@@ -1,23 +1,56 @@
 use std::{f32::consts::PI, rc::Rc, time::Duration};
 
 use gpui::{
-    anchored, deferred, div, prelude::*, px, radians, svg, AnyElement, App, Bounds, ClickEvent,
-    ElementId, Entity, FocusHandle, FontWeight, Pixels, SharedString, Task, Transformation, Window,
+    anchored, deferred, div, point, prelude::*, px, radians, svg, AnchoredPositionMode, AnyElement, App,
+    Bounds, ClickEvent, ElementId, Entity, FocusHandle, FontWeight, Pixels, SharedString, Task,
+    Transformation, Window,
 };
 
-use crate::theme::ActiveTheme;
-use crate::ui::popover::{animate_overlay, ease, focus_when_mounted, placement, Align, Presence, Side, Transition};
 use crate::icons::CHEVRON_DOWN;
+use crate::theme::ActiveTheme;
+use crate::ui::popover::{
+    animation_clock, box_shadow, cubic_bezier, fade_shadow, focus_when_mounted, Presence, Transition,
+};
 
-/// Radix's defaults: a resting pointer opens a panel, and a short trip off the menu (such as
-/// crossing the gap between a trigger and its panel) doesn't close it.
-const OPEN_DELAY: Duration = Duration::from_millis(200);
-const CLOSE_DELAY: Duration = Duration::from_millis(300);
-/// shadcn's viewport-less panels: `fade-in-0 zoom-in-95` / `fade-out-0 zoom-out-95`, `duration-200`.
+/// Base UI's defaults: a resting pointer opens a panel almost at once, and leaving the menu
+/// closes it almost at once too.
+const OPEN_DELAY: Duration = Duration::from_millis(50);
+const CLOSE_DELAY: Duration = Duration::from_millis(50);
+/// shadcn's `sideOffset={8}` between the trigger row and the panel.
+const SIDE_OFFSET: Pixels = px(8.0);
+/// The panel's `p-1` around each item's content.
+const PANEL_PADDING: Pixels = px(4.0);
+/// How long the panel takes to grow, shrink and slide to another item, and its contents to
+/// cross-fade: base-nova's `duration-[0.35s]`.
+const MORPH: Duration = Duration::from_millis(350);
+
+/// base-nova's `ease-[cubic-bezier(0.22,1,0.36,1)]`, a fast start that settles slowly.
+fn ease_out_quint(t: f32) -> f32 {
+    cubic_bezier(0.22, 1.0, 0.36, 1.0, t)
+}
+
+/// Tailwind's default `transition` curve, which the chevron turns on.
+fn ease_in_out(t: f32) -> f32 {
+    cubic_bezier(0.4, 0.0, 0.2, 1.0, t)
+}
+
+/// The panel opens over 350ms; it closes over 150ms (`data-ending-style:duration-150`).
 const PANEL_TRANSITION: Transition = Transition {
-    enter: Duration::from_millis(200),
-    exit: Duration::from_millis(200),
-    easing: ease,
+    enter: MORPH,
+    exit: Duration::from_millis(150),
+    easing: ease_out_quint,
+};
+/// Contents trade places inside the panel by fading over the same 350ms.
+const CONTENT_TRANSITION: Transition = Transition {
+    enter: MORPH,
+    exit: MORPH,
+    easing: ease_out_quint,
+};
+/// The trigger's chevron turns over 300ms (`transition duration-300`).
+const CHEVRON_TRANSITION: Transition = Transition {
+    enter: Duration::from_millis(300),
+    exit: Duration::from_millis(300),
+    easing: ease_in_out,
 };
 
 type OpenChangeHandler = Rc<dyn Fn(&Option<usize>, &mut Window, &mut App) + 'static>;
@@ -36,7 +69,7 @@ impl NavigationMenuItem {
         Self {
             label: label.into(),
             content: None,
-            width: px(400.0),
+            width: px(384.0),
             on_click: None,
         }
     }
@@ -47,7 +80,7 @@ impl NavigationMenuItem {
         self
     }
 
-    /// Panel width.
+    /// Width of the content, like the `w-96` on shadcn's list; the panel adds 4px around it.
     pub fn width(mut self, width: impl Into<Pixels>) -> Self {
         self.width = width.into();
         self
@@ -62,6 +95,9 @@ impl NavigationMenuItem {
 
 /// A row of site navigation links whose triggers open content panels on hover or click.
 /// The parent view owns which panel is open.
+///
+/// Like shadcn's (Base UI's), all items share one panel: moving between triggers slides and
+/// resizes it to the next item while the contents cross-fade.
 #[derive(IntoElement)]
 pub struct NavigationMenu {
     id: ElementId,
@@ -70,9 +106,29 @@ pub struct NavigationMenu {
     on_open_change: Option<OpenChangeHandler>,
 }
 
-/// Kept across frames: trigger bounds are only known after layout and the panel attaches to
-/// them; the hover-intent timer has to be cancellable when the pointer comes back; the focus
-/// handle has to outlive a frame for Escape to reach the panel.
+/// The panel's left edge and size, the values it morphs between.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Geometry {
+    left: f32,
+    width: f32,
+    height: f32,
+}
+
+impl Geometry {
+    fn lerp(self, to: Self, t: f32) -> Self {
+        let mix = |a: f32, b: f32| a + (b - a) * t;
+        Self {
+            left: mix(self.left, to.left),
+            width: mix(self.width, to.width),
+            height: mix(self.height, to.height),
+        }
+    }
+}
+
+/// Kept across frames: trigger bounds are only known after layout and the panel sits under
+/// them; content heights are only known once laid out and the panel morphs to them; the
+/// hover-intent timer has to be cancellable when the pointer comes back; the focus handle has
+/// to outlive a frame for Escape to reach the panel.
 struct NavigationMenuState {
     trigger_bounds: Vec<Bounds<Pixels>>,
     focus: FocusHandle,
@@ -85,9 +141,36 @@ struct NavigationMenuState {
     /// GPUI reports leaving one trigger and entering the next in either order, so hover is
     /// recorded first and acted on from the combined state.
     hovered_trigger: Option<usize>,
-    content_hovered: bool,
-    /// One per item, so a panel being left fades out while the next fades in.
-    presences: Vec<Presence>,
+    /// The panel, and the strip bridging the gap above it, each report hover on their own.
+    panel_hovered: bool,
+    bridge_hovered: bool,
+    /// The panel fading and zooming in and out as a whole.
+    panel: Presence,
+    /// One per item, so the content being left fades out while the next fades in.
+    contents: Vec<Presence>,
+    /// One per item, for the chevron's turn.
+    chevrons: Vec<Presence>,
+    /// Each content's laid-out height, including the panel's padding.
+    heights: Vec<Option<Pixels>>,
+    /// The item the panel shows or last showed, so it keeps its place while closing.
+    shown: Option<usize>,
+    /// The morph in flight: where it started, where it is going, and when it started.
+    from: Geometry,
+    to: Geometry,
+    since: Duration,
+    /// Whether `to` has the content's real height; until then the panel can't morph from it.
+    to_measured: bool,
+}
+
+impl NavigationMenuState {
+    fn content_hovered(&self) -> bool {
+        self.panel_hovered || self.bridge_hovered
+    }
+
+    fn geometry(&self, now: Duration) -> Geometry {
+        let t = now.saturating_sub(self.since).as_secs_f32() / MORPH.as_secs_f32();
+        self.from.lerp(self.to, ease_out_quint(t.min(1.0)))
+    }
 }
 
 /// Decides what the pointer's position means for the open panel.
@@ -95,7 +178,7 @@ fn sync(state: &Entity<NavigationMenuState>, emit: &OpenChangeHandler, window: &
     let (open, hovered, content_hovered, has_content) = {
         let state = state.read(cx);
         let has_content = state.hovered_trigger.is_some_and(|ix| state.has_content.get(ix) == Some(&true));
-        (state.open, state.hovered_trigger, state.content_hovered, has_content)
+        (state.open, state.hovered_trigger, state.content_hovered(), has_content)
     };
     match hovered {
         Some(ix) if has_content && open == Some(ix) => cancel(state, cx),
@@ -146,6 +229,27 @@ fn cancel(state: &Entity<NavigationMenuState>, cx: &mut App) {
     state.update(cx, |state, _| state.pending = None);
 }
 
+/// Records whether the panel or its bridge is under the pointer, then re-decides.
+fn set_hover(
+    state: &Entity<NavigationMenuState>,
+    emit: &Option<OpenChangeHandler>,
+    bridge: bool,
+    hovered: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    state.update(cx, |state, _| {
+        if bridge {
+            state.bridge_hovered = hovered;
+        } else {
+            state.panel_hovered = hovered;
+        }
+    });
+    if let Some(emit) = emit {
+        sync(state, emit, window, cx);
+    }
+}
+
 impl NavigationMenu {
     pub fn new(id: impl Into<ElementId>, open: Option<usize>) -> Self {
         Self {
@@ -182,71 +286,144 @@ impl RenderOnce for NavigationMenu {
             open: None,
             has_content: Vec::new(),
             hovered_trigger: None,
-            content_hovered: false,
-            presences: Vec::new(),
+            panel_hovered: false,
+            bridge_hovered: false,
+            panel: Presence::default(),
+            contents: Vec::new(),
+            chevrons: Vec::new(),
+            heights: Vec::new(),
+            shown: None,
+            from: Geometry::default(),
+            to: Geometry::default(),
+            since: Duration::ZERO,
+            to_measured: false,
         });
         let has_content: Vec<bool> = self.items.iter().map(|item| item.content.is_some()).collect();
+        let widths: Vec<Pixels> = self.items.iter().map(|item| item.width).collect();
         let item_count = self.items.len();
-        let (trigger_bounds, focus, just_opened, frames) = state.update(cx, |state, cx| {
-            let just_opened = open.is_some() && state.was_open.is_none();
-            state.was_open = open;
-            state.open = open;
-            state.has_content = has_content;
-            // A panel that closed under the pointer never reports the pointer leaving it.
-            if open.is_none() {
-                state.content_hovered = false;
-            }
-            state.presences.resize(item_count, Presence::default());
-            let frames: Vec<_> = state
-                .presences
-                .iter_mut()
-                .enumerate()
-                .map(|(ix, presence)| presence.update(open == Some(ix), PANEL_TRANSITION, window, cx))
-                .collect();
-            (state.trigger_bounds.clone(), state.focus.clone(), just_opened, frames)
-        });
+        let now = animation_clock(cx);
+        let (trigger_bounds, focus, just_opened, panel, contents, chevrons, shown, geometry, measured) =
+            state.update(cx, |state, cx| {
+                let just_opened = open.is_some() && state.was_open.is_none();
+                state.was_open = open;
+                state.open = open;
+                state.has_content = has_content;
+                // A panel that closed under the pointer never reports the pointer leaving it.
+                if open.is_none() {
+                    state.panel_hovered = false;
+                    state.bridge_hovered = false;
+                }
+                state.contents.resize(item_count, Presence::default());
+                state.chevrons.resize(item_count, Presence::default());
+                state.heights.resize(item_count, None);
+
+                let panel = state.panel.update(open.is_some(), PANEL_TRANSITION, window, cx);
+                let contents: Vec<_> = state
+                    .contents
+                    .iter_mut()
+                    .enumerate()
+                    .map(|(ix, presence)| presence.update(open == Some(ix), CONTENT_TRANSITION, window, cx))
+                    .collect();
+                let chevrons: Vec<_> = state
+                    .chevrons
+                    .iter_mut()
+                    .enumerate()
+                    .map(|(ix, presence)| presence.update(open == Some(ix), CHEVRON_TRANSITION, window, cx).value)
+                    .collect();
+
+                if let Some(ix) = open {
+                    state.shown = Some(ix);
+                }
+                // Where the shown item wants the panel: under its trigger, sized to its content.
+                let target = state.shown.and_then(|ix| {
+                    let trigger = state.trigger_bounds.get(ix)?;
+                    Some((
+                        Geometry {
+                            left: trigger.left().into(),
+                            width: f32::from(widths.get(ix).copied()? + PANEL_PADDING * 2.0),
+                            height: state.heights.get(ix).copied().flatten().map(f32::from).unwrap_or(0.0),
+                        },
+                        state.heights.get(ix).copied().flatten().is_some(),
+                    ))
+                });
+                let mut measured = true;
+                if let Some((target, known)) = target {
+                    measured = known;
+                    if target != state.to || known != state.to_measured {
+                        // Opening from closed, or a height first learned, jumps; a switch between
+                        // open items morphs from wherever the panel is now.
+                        let morph = !just_opened && panel.visible() && state.to_measured && known;
+                        state.from = if morph { state.geometry(now) } else { target };
+                        state.to = target;
+                        state.to_measured = known;
+                        state.since = now;
+                    }
+                }
+                let geometry = state.geometry(now);
+                if geometry != state.to {
+                    window.request_animation_frame();
+                }
+                (
+                    state.trigger_bounds.clone(),
+                    state.focus.clone(),
+                    just_opened,
+                    panel,
+                    contents,
+                    chevrons,
+                    state.shown,
+                    geometry,
+                    measured,
+                )
+            });
         if just_opened {
             focus_when_mounted(focus.clone(), window);
         }
 
         let theme = cx.theme();
-        let (accent, accent_fg, bg, fg, border, radius) = (
-            theme.accent,
-            theme.accent_foreground,
-            theme.background,
-            theme.foreground,
-            theme.border,
-            theme.radius,
-        );
+        let (muted, fg, panel_bg, panel_fg, radius) =
+            (theme.muted, theme.foreground, theme.card, theme.card_foreground, theme.radius_lg());
+        // `ring-1 ring-foreground/10` and plain `shadow`.
+        let panel_shadow = vec![
+            box_shadow(theme.foreground.opacity(0.1), 0.0, 0.0, 1.0),
+            box_shadow(gpui::black().opacity(0.1), 1.0, 3.0, 0.0),
+            box_shadow(gpui::black().opacity(0.1), 1.0, 2.0, -1.0),
+        ];
         let emit = self.on_open_change;
 
-        let mut panels = Vec::new();
+        let mut layers = Vec::new();
         let mut triggers = Vec::with_capacity(self.items.len());
         for (ix, item) in self.items.into_iter().enumerate() {
             let is_open = open == Some(ix);
             let has_content = item.content.is_some();
 
+            // shadcn's `navigationMenuTriggerStyle`: `h-9 px-2.5 py-1.5 rounded-lg`, a muted
+            // fill on hover, and half of it while its panel is open.
             let trigger = div()
                 .id(("nav-trigger", ix))
                 .flex()
                 .items_center()
-                .gap_1()
                 .h(px(36.0))
-                .px_4()
-                .rounded(px(6.0))
+                .px(px(10.0))
+                .rounded(radius)
                 .text_sm()
+                .line_height(px(20.0))
                 .font_weight(FontWeight::MEDIUM)
+                .text_color(fg)
                 .cursor_pointer()
-                .when(is_open, |this| this.bg(accent.opacity(0.5)))
-                .hover(move |style| style.bg(accent).text_color(accent_fg))
+                .when(is_open, |this| this.bg(muted.opacity(0.5)))
+                .hover(move |style| style.bg(muted))
                 .child(item.label)
                 .when(has_content, |this| {
+                    // A space then `ml-1`, and `top-px`.
                     this.child(
                         svg()
                             .data(CHEVRON_DOWN)
+                            .flex_none()
                             .size(px(12.0))
+                            .ml(px(3.0))
+                            .mt(px(2.0))
                             .text_color(fg)
-                            .when(is_open, |this| this.with_transformation(Transformation::rotate(radians(PI)))),
+                            .with_transformation(Transformation::rotate(radians(PI * chevrons[ix]))),
                     )
                 })
                 .when_some(emit.clone(), |this, emit| {
@@ -281,68 +458,116 @@ impl RenderOnce for NavigationMenu {
                 });
             triggers.push(trigger);
 
-            let frame = frames[ix];
-            if let (true, Some(content), Some(bounds)) = (frame.visible(), item.content, trigger_bounds.get(ix).copied()) {
-                let (anchor, corner, offset) = placement(Side::Bottom, Align::Start);
-                let all_triggers = trigger_bounds.clone();
-                let hover_state = state.clone();
-                let hover_emit = emit.clone();
-                let outside_emit = emit.clone();
-                let escape_emit = emit.clone();
-                // Only the open panel takes focus and the pointer; one animating out is inert, or
-                // it would report hover it can never take back once unmounted.
-                let content = div()
-                    .id(("nav-content", ix))
-                    .when(is_open, |this| this.occlude().track_focus(&focus))
-                    .w(item.width)
-                    .p_2()
-                    .rounded(radius)
-                    .border_1()
-                    .border_color(border)
-                    .bg(bg)
-                    .text_color(fg)
-                    .text_sm()
-                    .shadow_md()
-                    .when(is_open, |this| {
-                        this.on_hover(move |hovered, window, cx| {
-                            hover_state.update(cx, |state, _| state.content_hovered = *hovered);
-                            if let Some(emit) = &hover_emit {
-                                sync(&hover_state, emit, window, cx);
-                            }
-                        })
-                        // A mousedown on a trigger is left to its click handler, or it would close
-                        // here and reopen on mouseup.
-                        .on_mouse_down_out(move |event, window, cx| {
-                            if !all_triggers.iter().any(|b| b.contains(&event.position)) {
-                                if let Some(emit) = &outside_emit {
-                                    emit(&None, window, cx);
+            let frame = contents[ix];
+            // The shown item stays while the panel fades out, even after its own fade ends.
+            let keep = panel.visible() && (frame.visible() || shown == Some(ix));
+            if let (true, Some(content)) = (keep, item.content) {
+                let opacity = if shown == Some(ix) && open.is_none() { 1.0 } else { frame.value };
+                let measure_state = state.clone();
+                // Laid out at its own size whatever the panel's, so the panel can morph to it.
+                layers.push(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .on_children_prepainted(move |bounds, _, cx| {
+                            let height = bounds.first().map(|b| b.size.height);
+                            measure_state.update(cx, |state, cx| {
+                                if state.heights.get(ix).copied().flatten() != height {
+                                    if let Some(slot) = state.heights.get_mut(ix) {
+                                        *slot = height;
+                                    }
+                                    cx.notify();
                                 }
-                            }
+                            });
                         })
-                        .on_key_down(move |event, window, cx| {
-                            if event.keystroke.key == "escape" {
-                                if let Some(emit) = &escape_emit {
-                                    emit(&None, window, cx);
-                                }
-                                cx.stop_propagation();
-                            }
-                        })
-                    })
-                    .child(content);
-                let content = animate_overlay(content, Side::Bottom, frame, px(0.0));
-                panels.push(
-                    deferred(
-                        anchored()
-                            .attach(bounds, corner)
-                            .anchor(anchor)
-                            .offset(offset)
-                            .snap_to_window_with_margin(px(8.0))
-                            .child(content),
-                    )
-                    .with_priority(1),
+                        .child(
+                            div()
+                                .w(item.width + PANEL_PADDING * 2.0)
+                                .p(PANEL_PADDING)
+                                .opacity(opacity)
+                                .child(content),
+                        ),
                 );
             }
         }
+
+        let row = trigger_bounds.first().copied();
+        let popup = row.filter(|_| panel.visible() && geometry.width > 0.0).map(|row| {
+            // GPUI can't scale, so the `scale-90` the panel zooms from is drawn as its box
+            // growing from 90% about the open trigger's middle, contents left unscaled inside.
+            let scale = 0.9 + 0.1 * panel.value;
+            let origin = shown
+                .and_then(|ix| trigger_bounds.get(ix))
+                .map(|b| f32::from(b.center().x) - geometry.left)
+                .unwrap_or(0.0);
+            let left = geometry.left + origin * (1.0 - scale);
+            let all_triggers = trigger_bounds.clone();
+            let hover_state = state.clone();
+            let hover_emit = emit.clone();
+            let bridge_state = state.clone();
+            let bridge_emit = emit.clone();
+            let outside_emit = emit.clone();
+            let escape_emit = emit.clone();
+            let panel_box = div()
+                .id("nav-panel")
+                .relative()
+                .when(open.is_some(), |this| this.occlude().track_focus(&focus))
+                .w(px(geometry.width * scale))
+                .when(measured, |this| this.h(px(geometry.height * scale)))
+                .overflow_hidden()
+                .rounded(radius)
+                .bg(panel_bg)
+                .text_color(panel_fg)
+                .text_sm()
+                .line_height(px(20.0))
+                .shadow(fade_shadow(panel_shadow, panel.value))
+                .opacity(panel.value.clamp(0.0, 1.0))
+                // Only the open panel takes the pointer; one fading out would report hover it
+                // can never take back once unmounted.
+                .when(open.is_some(), |this| {
+                    this.on_hover(move |hovered, window, cx| {
+                        set_hover(&hover_state, &hover_emit, false, *hovered, window, cx)
+                    })
+                    // A mousedown on a trigger is left to its click handler, or it would close
+                    // here and reopen on mouseup.
+                    .on_mouse_down_out(move |event, window, cx| {
+                        if !all_triggers.iter().any(|b| b.contains(&event.position)) {
+                            if let Some(emit) = &outside_emit {
+                                emit(&None, window, cx);
+                            }
+                        }
+                    })
+                    .on_key_down(move |event, window, cx| {
+                        if event.keystroke.key == "escape" {
+                            if let Some(emit) = &escape_emit {
+                                emit(&None, window, cx);
+                            }
+                            cx.stop_propagation();
+                        }
+                    })
+                })
+                .children(layers);
+            // Base UI's `before:` strip over the gap, so crossing from the trigger to the panel
+            // never counts as leaving the menu.
+            let bridge = div()
+                .id("nav-bridge")
+                .w(px(geometry.width * scale))
+                .h(SIDE_OFFSET)
+                .when(open.is_some(), |this| {
+                    this.on_hover(move |hovered, window, cx| {
+                        set_hover(&bridge_state, &bridge_emit, true, *hovered, window, cx)
+                    })
+                });
+            deferred(
+                anchored()
+                    .position_mode(AnchoredPositionMode::Window)
+                    .position(point(px(left), row.bottom()))
+                    .snap_to_window_with_margin(px(8.0))
+                    .child(div().flex().flex_col().child(bridge).child(panel_box)),
+            )
+            .with_priority(1)
+        });
 
         div()
             .id(self.id)
@@ -351,7 +576,6 @@ impl RenderOnce for NavigationMenu {
                 div()
                     .flex()
                     .items_center()
-                    .gap_1()
                     .on_children_prepainted(move |bounds, _, cx| {
                         state.update(cx, |state, cx| {
                             if state.trigger_bounds != bounds {
@@ -362,16 +586,18 @@ impl RenderOnce for NavigationMenu {
                     })
                     .children(triggers),
             )
-            .children(panels)
+            .children(popup)
     }
 }
 
-/// A link inside a panel: a title with an optional one-line description, like shadcn's `ListItem`.
+/// A link inside a panel: a title with an optional two-line description, like the `ListItem`
+/// in shadcn's demo, or an icon and a label.
 #[derive(IntoElement)]
 pub struct NavigationMenuLink {
     id: ElementId,
     title: SharedString,
     description: Option<SharedString>,
+    icon: Option<&'static [u8]>,
     on_click: Option<ClickHandler>,
 }
 
@@ -381,12 +607,19 @@ impl NavigationMenuLink {
             id: id.into(),
             title: title.into(),
             description: None,
+            icon: None,
             on_click: None,
         }
     }
 
     pub fn description(mut self, description: impl Into<SharedString>) -> Self {
         self.description = Some(description.into());
+        self
+    }
+
+    /// A 16px icon before the title, from [`crate::icons`].
+    pub fn icon(mut self, icon: &'static [u8]) -> Self {
+        self.icon = Some(icon);
         self
     }
 
@@ -399,24 +632,39 @@ impl NavigationMenuLink {
 impl RenderOnce for NavigationMenuLink {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
-        let (accent, accent_fg, muted_fg) = (theme.accent, theme.accent_foreground, theme.muted_foreground);
+        let (muted, fg, muted_fg) = (theme.muted, theme.foreground, theme.muted_foreground);
 
-        div()
+        // `p-2 rounded-md` inside a panel, with a muted fill on hover.
+        let link = div()
             .id(self.id)
             .flex()
-            .flex_col()
-            .gap_1()
+            .gap_2()
             .p_2()
-            .rounded(px(4.0))
+            .rounded(theme.radius_md())
             .text_sm()
+            .line_height(px(20.0))
             .cursor_pointer()
-            .hover(move |style| style.bg(accent).text_color(accent_fg))
+            .hover(move |style| style.bg(muted))
             .when_some(self.on_click, |this, handler| {
                 this.on_click(move |event, window, cx| handler(event, window, cx))
-            })
-            .child(div().font_weight(FontWeight::MEDIUM).line_height(px(16.0)).child(self.title))
-            .when_some(self.description, |this, description| {
-                this.child(div().text_color(muted_fg).line_height(px(20.0)).child(description))
-            })
+            });
+        match self.description {
+            Some(description) => link.child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(div().font_weight(FontWeight::MEDIUM).line_height(px(14.0)).child(self.title))
+                    .child(div().text_color(muted_fg).line_clamp(2).text_ellipsis().child(description)),
+            ),
+            None => link
+                .items_center()
+                .when_some(self.icon, |this, icon| {
+                    this.child(svg().data(icon).flex_none().size(px(16.0)).text_color(fg))
+                })
+                .child(self.title),
+        }
     }
 }

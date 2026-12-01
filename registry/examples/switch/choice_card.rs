@@ -18,30 +18,30 @@ pub struct SwitchChoiceCard {
     on: [bool; 2],
 }
 
-// Starts with the first card on, so `Default` is written out instead of derived.
+// Starts with the second card on, so `Default` is written out instead of derived.
 impl Default for SwitchChoiceCard {
     fn default() -> Self {
-        Self { on: [true, false] }
+        Self { on: [false, true] }
     }
 }
 
 impl Render for SwitchChoiceCard {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let (primary, border, radius) = (theme.primary, theme.border, theme.radius);
+        let (primary, border, radius) = (theme.primary, theme.border, theme.radius_lg());
 
         div()
-            .w(px(400.))
+            .w(px(384.))
             .flex()
             .flex_col()
-            .gap_3()
+            .gap(px(20.))
             .children(OPTIONS.into_iter().enumerate().map(|(ix, (label, description))| {
                 let on = self.on[ix];
                 div()
-                    .p_4()
+                    .p(px(10.))
                     .rounded(radius)
                     .border_1()
-                    .border_color(if on { primary } else { border })
+                    .border_color(if on { primary.opacity(0.3) } else { border })
                     .when(on, |this| this.bg(primary.opacity(0.05)))
                     .child(
                         Switch::new(("switch-choice-card", ix), on)

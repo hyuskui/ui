@@ -16,7 +16,7 @@ pub fn textarea_disabled(window: &mut Window, cx: &mut App) -> impl IntoElement 
             .disabled(true)
     });
 
-    div().w(px(360.)).child(
+    div().w(px(320.)).child(
         Field::new()
             .label("Message")
             .disabled(true)

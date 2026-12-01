@@ -10,7 +10,7 @@ use gpui::{div, prelude::*, px, Context, FontWeight, Window};
 
 use crate::theme::ActiveTheme;
 use crate::ui::avatar::{Avatar, AvatarSize};
-use crate::ui::button::{Button, ButtonSize, ButtonVariant};
+use crate::ui::button::{Button, ButtonSize, ButtonStyle, ButtonVariant};
 use crate::ui::card::Card;
 use crate::ui::form::{field, Form, FormExt, Mode, Schema};
 use crate::ui::input_group::InputGroup;
@@ -84,7 +84,7 @@ impl Render for TokenAmountInputPattern {
         let token = &TOKENS[values.token];
         let value = check(&values).ok().and_then(|units| usd_cents(units, token.decimals, token.price_e8));
 
-        let max = Button::new("max", "Max").variant(ButtonVariant::Secondary).size(ButtonSize::Xs).on_click({
+        let max = Button::new("max", "Max").style(ButtonStyle::NewYork).variant(ButtonVariant::Secondary).size(ButtonSize::Xs).on_click({
             let form = form.clone();
             move |_, window, cx| {
                 let token = &TOKENS[form.read(cx).values().token];
@@ -156,7 +156,7 @@ impl Render for TokenAmountInputPattern {
                     )
                     .footer(
                         div().w_full().child(
-                            Button::new("send", "Continue").on_click(form.handle_submit()),
+                            Button::new("send", "Continue").style(ButtonStyle::NewYork).on_click(form.handle_submit()),
                         ),
                     ),
             )

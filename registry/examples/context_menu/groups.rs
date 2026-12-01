@@ -7,7 +7,7 @@ use gpui::{div, prelude::*, px, App, Context, Window};
 
 use crate::theme::ActiveTheme;
 use crate::ui::context_menu::ContextMenu;
-use crate::ui::dropdown_menu::MenuItem;
+use crate::ui::dropdown_menu::{MenuItem};
 
 #[derive(Default)]
 pub struct ContextMenuGroups {
@@ -23,27 +23,32 @@ impl Render for ContextMenuGroups {
                 cx.notify();
             }))
             .label("File")
-            .item(MenuItem::new("New file").shortcut("Ctrl+N"))
-            .item(MenuItem::new("Open file").shortcut("Ctrl+O"))
-            .item(MenuItem::new("Save").shortcut("Ctrl+S"))
+            .item(MenuItem::new("New File").shortcut("⌘N"))
+            .item(MenuItem::new("Open File").shortcut("⌘O"))
+            .item(MenuItem::new("Save").shortcut("⌘S"))
             .separator()
             .label("Edit")
-            .item(MenuItem::new("Undo").shortcut("Ctrl+Z"))
-            .item(MenuItem::new("Redo").shortcut("Ctrl+Y"))
+            .item(MenuItem::new("Undo").shortcut("⌘Z"))
+            .item(MenuItem::new("Redo").shortcut("⇧⌘Z"))
             .separator()
-            .item(MenuItem::new("Delete").destructive(true))
+            .item(MenuItem::new("Cut").shortcut("⌘X"))
+            .item(MenuItem::new("Copy").shortcut("⌘C"))
+            .item(MenuItem::new("Paste").shortcut("⌘V"))
+            .separator()
+            .item(MenuItem::new("Delete").shortcut("⌫").destructive(true))
     }
 }
 
+/// `aspect-video w-full max-w-xs rounded-xl border border-dashed text-sm`.
 fn area(cx: &App) -> impl IntoElement {
     let theme = cx.theme();
     div()
-        .w(px(300.0))
-        .h(px(150.0))
+        .w(px(320.0))
+        .h(px(180.0))
         .flex()
         .items_center()
         .justify_center()
-        .rounded(theme.radius)
+        .rounded(theme.radius_xl())
         .border_1()
         .border_dashed()
         .border_color(theme.border)

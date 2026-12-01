@@ -4,7 +4,7 @@
 //! like shadcn/ui's `REGEXP_ONLY_DIGITS`. See Alphanumeric for letters too.
 //! @order 1
 
-use gpui::{div, prelude::*, App, Window};
+use gpui::{div, prelude::*, px, App, FontWeight, Window};
 
 use crate::theme::ActiveTheme;
 use crate::ui::input_otp::InputOtp;
@@ -15,13 +15,14 @@ pub fn input_otp_pattern(window: &mut Window, cx: &mut App) -> impl IntoElement 
     div()
         .flex()
         .flex_col()
-        .items_center()
-        .gap_3()
-        .child(code)
+        .gap_2()
         .child(
             div()
                 .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child("Digits only. Try typing a letter."),
+                .line_height(px(19.25))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(cx.theme().foreground)
+                .child("Digits Only"),
         )
+        .child(code)
 }

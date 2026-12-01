@@ -12,7 +12,7 @@ use gpui::{div, prelude::*, px, AnyElement, Context, FontWeight, SharedString, T
 
 use crate::icons::{icon, CHECK, TRIANGLE_ALERT};
 use crate::theme::ActiveTheme;
-use crate::ui::button::{Button, ButtonVariant};
+use crate::ui::button::{Button, ButtonStyle, ButtonVariant};
 use crate::ui::onchain::{format_amount, Address};
 use crate::ui::spinner::{Spinner, SpinnerSize};
 use crate::ui::switch::Switch;
@@ -190,7 +190,7 @@ impl Render for ApproveSwapPattern {
                                 })
                                 .child(
                                     div().pt_1().flex().child(
-                                        Button::new("approve", format!("Approve {approve_limit}"))
+                                        Button::new("approve", format!("Approve {approve_limit}")).style(ButtonStyle::NewYork)
                                             .disabled(busy)
                                             .on_click(cx.listener(|this, _, _, cx| this.run(true, cx))),
                                     ),
@@ -220,7 +220,7 @@ impl Render for ApproveSwapPattern {
                     .when(self.swap == Step::Ready, |this| {
                         this.child(
                             div().pt_2().flex().child(
-                                Button::new("swap", "Swap")
+                                Button::new("swap", "Swap").style(ButtonStyle::NewYork)
                                     .disabled(!approved || busy)
                                     .on_click(cx.listener(|this, _, _, cx| this.run(false, cx))),
                             ),
@@ -246,7 +246,7 @@ impl Render for ApproveSwapPattern {
                     .child(div().text_base().font_weight(FontWeight::SEMIBOLD).child("Swap in two steps"))
                     .when(self.swap == Step::Done, |this| {
                         this.child(
-                            Button::new("reset", "Start over")
+                            Button::new("reset", "Start over").style(ButtonStyle::NewYork)
                                 .variant(ButtonVariant::Ghost)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     *this = Self::default();

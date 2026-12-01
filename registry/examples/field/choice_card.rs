@@ -1,7 +1,7 @@
 //! Choice Card
 //!
 //! `RadioGroup::cards` turns each option into a selectable card with a title and description.
-//! @order 8
+//! @order 9
 
 use gpui::{div, prelude::*, px, Context, Window};
 
@@ -21,20 +21,21 @@ impl Default for FieldChoiceCard {
 
 impl Render for FieldChoiceCard {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().w(px(400.)).child(
+        div().w(px(320.)).child(
             FieldSet::new()
                 .legend("Compute Environment")
+                .label_legend(true)
                 .description("Select the compute environment for your cluster.")
                 .child(
                     RadioGroup::new("field-choice-card", self.environment)
                         .cards(true)
                         .option_with_description(
                             "Kubernetes",
-                            "Run GPU workloads on a K8s configured cluster.",
+                            "Run GPU workloads on a K8s cluster.",
                         )
                         .option_with_description(
                             "Virtual Machine",
-                            "Access a VM configured cluster to run GPU workloads.",
+                            "Access a cluster to run GPU workloads.",
                         )
                         .on_change(cx.listener(|this, ix: &usize, _, cx| {
                             this.environment = Some(*ix);

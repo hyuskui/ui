@@ -14,7 +14,7 @@ pub struct SwitchDescription {
 
 impl Render for SwitchDescription {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().w(px(400.)).child(
+        div().w(px(384.)).child(
             Switch::new("switch-description", self.shared)
                 .label("Share across devices")
                 .description("Focus is shared across devices, and turns off when you leave the app.")

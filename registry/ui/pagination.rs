@@ -13,14 +13,19 @@ type ChangeHandler = Rc<dyn Fn(&usize, &mut Window, &mut App) + 'static>;
 /// An item's transition key, state and target colors, applied once it has its content.
 type Eased = (ElementId, Entity<Ease>, Paint);
 
-const ITEM: Pixels = px(36.0);
+/// shadcn's `icon` button size (`size-8`), which every page link and the ellipsis share.
+const ITEM: Pixels = px(32.0);
+/// `gap-0.5` between items.
+const GAP: Pixels = px(2.0);
 /// Up to this many pages are listed in full; beyond it, runs of pages collapse into an ellipsis.
 const MAX_SLOTS: usize = 7;
 
+/// One place in the row of page links.
 #[derive(Clone, Copy, PartialEq)]
-enum Slot {
+pub enum PaginationSlot {
     Page(usize),
-    Gap,
+    /// A run of pages left out, drawn as an ellipsis.
+    Ellipsis,
 }
 
 /// Page navigation with previous/next links. Pages are numbered from 1. The parent view
@@ -34,6 +39,7 @@ pub struct Pagination {
     controls: bool,
     page_numbers: bool,
     icon_only: bool,
+    slots: Option<Vec<PaginationSlot>>,
 }
 
 impl Pagination {
@@ -46,7 +52,15 @@ impl Pagination {
             controls: true,
             page_numbers: true,
             icon_only: false,
+            slots: None,
         }
+    }
+
+    /// Lists exactly these page links instead of the ones picked from the current page, e.g.
+    /// `1 2 3 …` for a list whose length isn't known yet.
+    pub fn slots(mut self, slots: impl IntoIterator<Item = PaginationSlot>) -> Self {
+        self.slots = Some(slots.into_iter().collect());
+        self
     }
 
     /// Shows the Previous and Next links. On by default; turn off for a bare row of page numbers.
@@ -75,9 +89,9 @@ impl Pagination {
 }
 
 /// Always `MAX_SLOTS` wide once collapsed, so the row doesn't change width as you page.
-fn slots(page: usize, total: usize) -> Vec<Slot> {
+fn slots(page: usize, total: usize) -> Vec<PaginationSlot> {
     if total <= MAX_SLOTS {
-        return (1..=total).map(Slot::Page).collect();
+        return (1..=total).map(PaginationSlot::Page).collect();
     }
     let near_start = page <= 4;
     let near_end = page + 3 >= total;
@@ -88,15 +102,15 @@ fn slots(page: usize, total: usize) -> Vec<Slot> {
     } else {
         (page - 1..=page + 1).collect()
     };
-    let mut slots = vec![Slot::Page(1)];
+    let mut slots = vec![PaginationSlot::Page(1)];
     if !near_start {
-        slots.push(Slot::Gap);
+        slots.push(PaginationSlot::Ellipsis);
     }
-    slots.extend(middle.into_iter().map(Slot::Page));
+    slots.extend(middle.into_iter().map(PaginationSlot::Page));
     if !near_end {
-        slots.push(Slot::Gap);
+        slots.push(PaginationSlot::Ellipsis);
     }
-    slots.push(Slot::Page(total));
+    slots.push(PaginationSlot::Page(total));
     slots
 }
 
@@ -124,10 +138,18 @@ impl RenderOnce for Pagination {
             let key = ElementId::NamedChild(group_id.clone(), id.clone());
             let ease = ease_state(key.clone(), window, cx);
             let hovered = ease.read(cx).hovered && clickable;
+            // nova's ghost button, and its outline one for the current page; both turn muted on
+            // hover. Dark mode's outline is `bg-input/30` with an input-colored border.
+            let light = theme.background.l > 0.5;
+            let hover_bg = if light { theme.muted } else { theme.muted.opacity(0.5) };
             let paint = if active {
-                Paint { bg: theme.background, fg: theme.foreground, border: theme.input }
+                Paint {
+                    bg: if hovered { hover_bg } else if light { theme.background } else { theme.input.opacity(0.3) },
+                    fg: theme.foreground,
+                    border: if light { theme.border } else { theme.input },
+                }
             } else if hovered {
-                Paint { bg: theme.accent, fg: theme.accent_foreground, border: clear }
+                Paint { bg: hover_bg, fg: theme.foreground, border: clear }
             } else {
                 Paint { bg: clear, fg: theme.foreground, border: clear }
             };
@@ -137,15 +159,16 @@ impl RenderOnce for Pagination {
                 .flex_none()
                 .items_center()
                 .justify_center()
-                .gap_1()
+                .gap(px(6.0))
                 .h(ITEM)
                 .min_w(ITEM)
                 .rounded(theme.radius)
                 .text_sm()
+                .line_height(px(20.0))
                 .font_weight(FontWeight::MEDIUM)
-                // Page numbers keep a border, clear until current, so it can fade in.
-                .when(id.starts_with("page-"), |this| this.border_1())
-                .when(active, |this| this.shadow_xs())
+                // Every item keeps a border, clear unless it is the current page, so it can
+                // fade in and sizes match.
+                .border_1()
                 .on_hover(track_hover(&ease))
                 .when(disabled, |this| this.opacity(0.5).cursor_not_allowed())
                 .when(clickable, |this| this.cursor_pointer())
@@ -165,20 +188,23 @@ impl RenderOnce for Pagination {
         let icon_only = self.icon_only;
         let mut children: Vec<AnyElement> = Vec::new();
         if self.controls {
+            // Like shadcn's links, Previous and Next never disable: at either end they stay
+            // live and land on the same page.
             let (previous, ease) =
-                item("previous".into(), (page > 1).then(|| page - 1), false, window, cx);
+                item("previous".into(), Some(page.saturating_sub(1).max(1)), false, window, cx);
             let previous = previous.child(icon(CHEVRON_LEFT));
             let previous = if icon_only {
                 previous
             } else {
-                previous.pl(px(10.0)).pr(px(12.0)).child("Previous")
+                previous.pl(px(6.0)).pr(px(10.0)).child("Previous")
             };
             children.push(finish((previous, ease), cx));
         }
         if self.page_numbers {
-            for (ix, slot) in slots(page, total).into_iter().enumerate() {
+            let listed = self.slots.clone().unwrap_or_else(|| slots(page, total));
+            for (ix, slot) in listed.into_iter().enumerate() {
                 children.push(match slot {
-                    Slot::Page(number) => {
+                    PaginationSlot::Page(number) => {
                         let active = number == page;
                         let (element, ease) = item(
                             format!("page-{number}").into(),
@@ -189,7 +215,7 @@ impl RenderOnce for Pagination {
                         );
                         finish((element.child(number.to_string()), ease), cx)
                     }
-                    Slot::Gap => div()
+                    PaginationSlot::Ellipsis => div()
                         .id(("gap", ix))
                         .flex()
                         .flex_none()
@@ -203,16 +229,16 @@ impl RenderOnce for Pagination {
         }
         if self.controls {
             let (next, ease) =
-                item("next".into(), (page < total).then(|| page + 1), false, window, cx);
+                item("next".into(), Some((page + 1).min(total.max(1))), false, window, cx);
             let next = if icon_only {
                 next
             } else {
-                next.pl(px(12.0)).pr(px(10.0)).child("Next")
+                next.pl(px(10.0)).pr(px(6.0)).child("Next")
             };
             children.push(finish((next.child(icon(CHEVRON_RIGHT)), ease), cx));
         }
 
-        div().id(self.id).flex().items_center().gap_1().children(children)
+        div().id(self.id).flex().items_center().gap(GAP).children(children)
     }
 }
 

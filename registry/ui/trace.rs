@@ -414,7 +414,9 @@ impl RenderOnce for TraceCollapsible {
             .text_color(theme.muted_foreground)
             .children(self.content);
 
+        // shadcn's trace panel animates its height, unlike a plain collapsible.
         let collapsible = Collapsible::new(self.id, self.open)
+            .animated(true)
             .trigger(trigger)
             .content(content);
         div()

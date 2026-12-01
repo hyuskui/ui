@@ -11,7 +11,7 @@ use crate::icons::{icon, INFO, LOCK};
 use crate::theme::{ActiveTheme, Theme};
 use crate::ui::avatar::{Avatar, AvatarSize};
 use crate::ui::badge::{Badge, BadgeVariant};
-use crate::ui::button::{Button, ButtonSize, ButtonVariant};
+use crate::ui::button::{Button, ButtonSize, ButtonStyle, ButtonVariant};
 use crate::ui::card::Card;
 use crate::ui::chart::{Chart, ChartKind, ChartSeries};
 use crate::ui::form::{field, Form, FormExt, Mode, Schema};
@@ -156,7 +156,7 @@ impl Render for Crypto03 {
                     .child(div().text_xs().text_color(theme.muted_foreground).child(usd(rewards))),
             )
             .child(
-                Button::new("claim", if self.claimed { "Claimed" } else { "Claim" })
+                Button::new("claim", if self.claimed { "Claimed" } else { "Claim" }).style(ButtonStyle::NewYork)
                     .variant(ButtonVariant::Outline)
                     .disabled(self.claimed)
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -204,7 +204,7 @@ impl Render for Crypto03 {
             .child(
                 f.field("amount").label(if staking { "Amount to stake" } else { "Amount to unstake" }).child(
                     InputGroup::new(input)
-                        .trailing(Button::new("max", "Max").variant(ButtonVariant::Secondary).size(ButtonSize::Xs).on_click(max))
+                        .trailing(Button::new("max", "Max").style(ButtonStyle::NewYork).variant(ButtonVariant::Secondary).size(ButtonSize::Xs).on_click(max))
                         .trailing(div().text_sm().text_color(theme.muted_foreground).child("ETH")),
                 ),
             )
@@ -251,7 +251,7 @@ impl Render for Crypto03 {
             })
             .child(
                 div().flex().flex_col().child(
-                    Button::new("stake", action.clone()).size(ButtonSize::Lg).on_click(form.handle_submit_with(
+                    Button::new("stake", action.clone()).style(ButtonStyle::NewYork).size(ButtonSize::Lg).on_click(form.handle_submit_with(
                         move |values, _, cx| {
                             if let Ok(units) = parse_units(&values.amount, DECIMALS) {
                                 // The host sends the transaction with `units`, never the display string.

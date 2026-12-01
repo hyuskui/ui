@@ -106,16 +106,36 @@ impl RenderOnce for Switch {
         // here, not after a click.
         let focus_visible = focus_visible(&focus, window, cx);
         let theme = cx.theme();
+        // shadcn's nova switch: a 32x18.4 track (24x14 small) with a 1px border, and a thumb
+        // that fills its height and slides by its own width less 2px.
         let (width, height, thumb) = match self.size {
-            SwitchSize::Sm => (px(24.0), px(14.0), px(10.0)),
-            SwitchSize::Default => (px(32.0), px(18.0), px(14.0)),
+            SwitchSize::Sm => (px(24.0), px(14.0), px(12.0)),
+            SwitchSize::Default => (px(32.0), px(18.4), px(16.0)),
         };
-
-        // The thumb slides across what's left of the track after its 2px padding and border.
-        let border = if invalid { px(2.0) } else { px(0.0) };
-        let travel = width - px(4.0) - border - thumb;
-        let (track_off, track_on) = (theme.input, theme.primary);
-        let (thumb_off, thumb_on) = (theme.background, theme.primary_foreground);
+        let travel = width - px(2.0) - thumb;
+        let dark = theme.background.l < 0.5;
+        // `dark:data-unchecked:bg-input/80`.
+        // Blended onto the background, since GPUI paints a ring's shadow under the whole shape.
+        let track_off = if dark { theme.background.blend(theme.input.opacity(0.8)) } else { theme.input };
+        let track_on = theme.primary;
+        // The thumb is the background color; in dark mode it is the foreground until checked.
+        let (thumb_off, thumb_on) = if dark {
+            (theme.foreground, theme.primary_foreground)
+        } else {
+            (theme.background, theme.background)
+        };
+        let border = if invalid {
+            theme.destructive
+        } else if focus_visible {
+            theme.ring
+        } else {
+            gpui::transparent_black()
+        };
+        let ring = if invalid {
+            Some(theme.destructive.opacity(if dark { 0.4 } else { 0.2 }))
+        } else {
+            focus_visible.then(|| theme.ring.opacity(0.5))
+        };
 
         let track = div()
             .w(width)
@@ -123,27 +143,19 @@ impl RenderOnce for Switch {
             .flex()
             .flex_none()
             .items_center()
-            .px(px(2.0))
             .rounded_full()
-            .when(invalid, |this| {
-                this.border_1().border_color(theme.destructive).shadow(vec![BoxShadow {
-                    color: theme.destructive.opacity(0.2),
-                    offset: point(px(0.), px(0.)),
-                    blur_radius: px(0.),
-                    spread_radius: px(3.),
-                    inset: false,
-                }])
-            })
-            .when(focus_visible && !invalid, |this| {
+            .border_1()
+            .border_color(border)
+            .when_some(ring, |this, color| {
                 this.shadow(vec![BoxShadow {
-                    color: theme.ring.opacity(0.5),
+                    color,
                     offset: point(px(0.), px(0.)),
                     blur_radius: px(0.),
                     spread_radius: px(3.),
                     inset: false,
                 }])
             })
-            // The thumb slides and the track fades together, like shadcn's switch.
+            // The thumb slides and the track fades together, like shadcn's `transition-all`.
             .with_spring("switch-on", SpringAnimation::new(SLIDE).to(on), move |this, phase| {
                 let t = phase.interpolate_clamped(0.0, 1.0);
                 this.bg(Hsla::interpolate(track_off, track_on, t)).child(
@@ -152,40 +164,45 @@ impl RenderOnce for Switch {
                         .ml(travel * t)
                         .size(thumb)
                         .rounded_full()
-                        .bg(Hsla::interpolate(thumb_off, thumb_on, t))
-                        .shadow_sm(),
+                        .bg(Hsla::interpolate(thumb_off, thumb_on, t)),
                 )
             });
 
-        let label = self
-            .label
-            .map(|label| div().when(invalid, |this| this.text_color(theme.destructive)).child(label));
+        let label = self.label.map(|label| {
+            div()
+                .font_weight(FontWeight::MEDIUM)
+                .when(invalid, |this| this.text_color(theme.destructive))
+                .child(label)
+        });
 
         div()
             .id(self.id)
             .when(!disabled, |this| this.track_focus(&focus).end_visible_focus_on_press(&focus, cx))
             .flex()
-            .items_center()
             .gap_2()
             .text_sm()
             .text_color(theme.foreground)
             .when(disabled, |this| this.opacity(0.5).cursor_not_allowed())
             .when(!disabled, |this| this.cursor_pointer())
             .map(|this| match self.description {
-                Some(description) => this.w_full().gap_4().child(
+                Some(description) => this.w_full().items_start().child(
                     div()
                         .flex_1()
                         // Lets long text wrap instead of pushing the switch out of its row.
                         .min_w_0()
                         .flex()
                         .flex_col()
-                        .gap_1()
-                        .line_height(px(20.0))
-                        .children(label.map(|label| label.font_weight(FontWeight::MEDIUM)))
-                        .child(div().text_color(theme.muted_foreground).child(description)),
+                        .gap(px(2.0))
+                        .children(label.map(|label| label.line_height(px(19.25))))
+                        .child(
+                            div()
+                                .line_height(px(21.0))
+                                .text_color(theme.muted_foreground)
+                                .child(description),
+                        ),
                 )
                 .child(track),
-                None => this.child(track).children(label),
+                None => this.items_center().child(track).children(label.map(|label| label.line_height(px(19.25)))),
             })
             .when_some(self.on_toggle.filter(|_| !disabled), |this, handler| {
                 this.on_click(move |event, window, cx| {

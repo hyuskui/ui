@@ -12,7 +12,7 @@ use gpui::{div, prelude::*, px, ClickEvent, Context, FontWeight, SharedString, T
 use crate::icons::{icon, CHEVRON_DOWN, TRIANGLE_ALERT};
 use crate::theme::ActiveTheme;
 use crate::ui::avatar::{Avatar, AvatarSize};
-use crate::ui::button::{Button, ButtonVariant};
+use crate::ui::button::{Button, ButtonStyle, ButtonVariant};
 use crate::ui::dropdown_menu::{DropdownMenu, MenuItem};
 use crate::ui::popover::Align;
 use crate::ui::spinner::{Spinner, SpinnerSize};
@@ -75,7 +75,7 @@ impl Render for NetworkSwitcherPattern {
             Some(ix) => format!("Switching to {}\u{2026}", NETWORKS[ix].name).into(),
             None => network.name.into(),
         };
-        let trigger = Button::new("network", label)
+        let trigger = Button::new("network", label).style(ButtonStyle::NewYork)
             .variant(ButtonVariant::Outline)
             .disabled(self.switching.is_some())
             .leading(match self.switching {

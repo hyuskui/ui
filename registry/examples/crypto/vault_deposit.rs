@@ -13,7 +13,7 @@ use gpui::{div, prelude::*, px, Context, Entity, FontWeight, SharedString, Windo
 use crate::theme::ActiveTheme;
 use crate::ui::avatar::{Avatar, AvatarSize};
 use crate::ui::badge::{Badge, BadgeVariant};
-use crate::ui::button::{Button, ButtonSize, ButtonVariant};
+use crate::ui::button::{Button, ButtonSize, ButtonStyle, ButtonVariant};
 use crate::ui::form::{field, Form, FormExt, Mode, Schema};
 use crate::ui::input_group::InputGroup;
 use crate::ui::onchain::{
@@ -185,7 +185,7 @@ impl Render for VaultDepositPattern {
                 f.field("amount").label(if depositing { "Amount to deposit" } else { "Amount to withdraw" }).child(
                     InputGroup::new(input)
                         .trailing(
-                            Button::new("max", "Max").variant(ButtonVariant::Secondary).size(ButtonSize::Xs).on_click(max),
+                            Button::new("max", "Max").style(ButtonStyle::NewYork).variant(ButtonVariant::Secondary).size(ButtonSize::Xs).on_click(max),
                         )
                         .trailing(div().text_sm().text_color(theme.muted_foreground).child("ETH")),
                 ),
@@ -219,7 +219,7 @@ impl Render for VaultDepositPattern {
             )
             .child(
                 div().flex().flex_col().child(
-                    Button::new("vault-submit", action.clone()).size(ButtonSize::Lg).on_click(form.handle_submit_with(
+                    Button::new("vault-submit", action.clone()).style(ButtonStyle::NewYork).size(ButtonSize::Lg).on_click(form.handle_submit_with(
                         move |values, _, cx| {
                             if let Ok(units) = parse_units(&values.amount, DECIMALS) {
                                 // The host calls the vault's deposit or withdraw with `units`.

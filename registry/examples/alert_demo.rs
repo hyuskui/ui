@@ -1,23 +1,23 @@
 use gpui::{div, prelude::*, px};
 
-use crate::ui::alert::{Alert, AlertIcon, AlertVariant};
+use crate::ui::alert::{Alert, AlertIcon};
 
 pub fn alert_demo() -> impl IntoElement {
     div()
-        .w(px(420.0))
+        .w(px(448.0))
         .flex()
         .flex_col()
         .gap_4()
         .child(
-            Alert::new("Success! Your changes have been saved")
-                .description("This is an alert with icon, title and description.")
+            Alert::new("Payment successful")
+                .description(
+                    "Your payment of $29.99 has been processed. A receipt has been sent to your email address.",
+                )
                 .icon(AlertIcon::CircleCheck),
         )
-        .child(Alert::new("This alert has a title and an icon. No description.").icon(AlertIcon::Info))
         .child(
-            Alert::new("Unable to process your payment.")
-                .description("Please verify your billing information and try again.")
-                .icon(AlertIcon::CircleAlert)
-                .variant(AlertVariant::Destructive),
+            Alert::new("New feature available")
+                .description("We've added dark mode support. You can enable it in your account settings.")
+                .icon(AlertIcon::Info),
         )
 }

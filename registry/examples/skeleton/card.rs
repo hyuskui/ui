@@ -10,14 +10,20 @@ use crate::ui::skeleton::Skeleton;
 
 pub fn skeleton_card() -> impl IntoElement {
     div().w(px(320.0)).child(
-        Card::new().child(
+        Card::new().spacing(px(16.0)).child(
             div()
                 .flex()
                 .flex_col()
-                .gap_2()
-                .child(Skeleton::new("card-title").w(relative(0.66)).h(px(16.0)))
-                .child(Skeleton::new("card-description").w(relative(0.5)).h(px(16.0)))
-                .child(Skeleton::new("card-image").mt_4().w_full().h(px(160.0))),
+                .gap_4()
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(Skeleton::new("card-title").w(relative(2.0 / 3.0)).h(px(16.0)))
+                        .child(Skeleton::new("card-description").w(relative(0.5)).h(px(16.0))),
+                )
+                .child(Skeleton::new("card-image").w_full().aspect_ratio(16.0 / 9.0)),
         ),
     )
 }

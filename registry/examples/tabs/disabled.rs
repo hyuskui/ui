@@ -2,6 +2,7 @@
 //!
 //! Pass indices to `disabled` to dim tabs and ignore clicks on them.
 //! @order 3
+//! @height 288
 
 use gpui::{prelude::*, Context, Window};
 
@@ -17,7 +18,6 @@ impl Render for TabsDisabled {
         Tabs::new("tabs-disabled", self.tab)
             .tab("Home")
             .tab("Disabled")
-            .tab("Settings")
             .disabled([1])
             .on_select(cx.listener(|this, ix: &usize, _, cx| {
                 this.tab = *ix;

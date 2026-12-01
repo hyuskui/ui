@@ -1,39 +1,66 @@
 //! Slider
 //!
 //! A `Slider` in a `Field`, with the description echoing the current value.
-//! @order 3
+//! @order 4
 
-use gpui::{div, prelude::*, px, Context, Window};
+use gpui::{div, prelude::*, px, Context, FontWeight, Window};
 
-use crate::ui::field::Field;
+use crate::theme::ActiveTheme;
 use crate::ui::slider::Slider;
 
 pub struct FieldSlider {
-    budget: f32,
+    range: Vec<f32>,
 }
 
-// Starts mid-range, so `Default` is written out instead of derived.
+// Starts on a range, so `Default` is written out instead of derived.
 impl Default for FieldSlider {
     fn default() -> Self {
-        Self { budget: 500.0 }
+        Self { range: vec![200.0, 800.0] }
     }
 }
 
 impl Render for FieldSlider {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().w(px(360.)).child(
-            Field::new()
-                .label("Price Range")
-                .description(format!("Set your budget: up to ${}.", self.budget))
-                .child(
-                    Slider::new("field-slider-budget", self.budget)
+        let theme = cx.theme();
+        let number = |value: f32| div().font_weight(FontWeight::MEDIUM).child(format!("{value}"));
+
+        // `FieldTitle` and `FieldDescription` above the slider, which sits 8px lower (`mt-2`).
+        div()
+            .w(px(320.))
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .text_sm()
+                    .line_height(px(19.25))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme.foreground)
+                    .child("Price Range"),
+            )
+            .child(
+                div()
+                    .flex()
+                    .text_sm()
+                    .line_height(px(21.))
+                    .text_color(theme.muted_foreground)
+                    .child("Set your budget range ($")
+                    .child(number(self.range[0]))
+                    .child(" - ")
+                    .child(number(self.range[1]))
+                    .child(")."),
+            )
+            .child(
+                div().mt_2().child(
+                    Slider::new("field-slider-range", self.range[0])
+                        .values(self.range.clone())
                         .max(1000.0)
                         .step(10.0)
-                        .on_change(cx.listener(|this, value: &f32, _, cx| {
-                            this.budget = *value;
+                        .on_values_change(cx.listener(|this, values: &Vec<f32>, _, cx| {
+                            this.range = values.clone();
                             cx.notify();
                         })),
                 ),
-        )
+            )
     }
 }

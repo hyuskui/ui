@@ -7,7 +7,7 @@
 use gpui::{div, prelude::*, px, svg, App, Hsla, Svg, Window};
 
 use crate::theme::ActiveTheme;
-use crate::ui::button::{Button, ButtonSize, ButtonVariant};
+use crate::ui::button::{Button, ButtonVariant};
 use crate::icons::{GIT_BRANCH, GIT_FORK};
 
 pub fn button_with_icon(_window: &mut Window, cx: &mut App) -> impl IntoElement {
@@ -19,13 +19,11 @@ pub fn button_with_icon(_window: &mut Window, cx: &mut App) -> impl IntoElement 
         .child(
             Button::new("new-branch", "New Branch")
                 .variant(ButtonVariant::Outline)
-                .size(ButtonSize::Sm)
                 .leading(icon(GIT_BRANCH, fg)),
         )
         .child(
             Button::new("fork", "Fork")
                 .variant(ButtonVariant::Outline)
-                .size(ButtonSize::Sm)
                 .trailing(icon(GIT_FORK, fg)),
         )
 }

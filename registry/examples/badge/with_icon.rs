@@ -6,15 +6,15 @@
 
 use gpui::{div, prelude::*, px, svg, App, Hsla, Svg, Window};
 
+use crate::icons::{BADGE_CHECK, BOOKMARK};
 use crate::theme::ActiveTheme;
 use crate::ui::badge::{Badge, BadgeVariant};
-use crate::icons::{BADGE_CHECK, BOOKMARK};
 
 pub fn badge_with_icon(_window: &mut Window, cx: &mut App) -> impl IntoElement {
     let theme = cx.theme();
     div()
         .flex()
-        .items_center()
+        .flex_wrap()
         .gap_2()
         .child(
             Badge::new("Verified")

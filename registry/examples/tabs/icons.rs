@@ -1,13 +1,13 @@
 //! Icons
 //!
-//! `tab_with_icon` puts an icon before the label. Color the icon to match the tab's state.
+//! `tab_with_icon` puts a 16px icon before the label, tinted like it.
 //! @order 4
+//! @height 288
 
-use gpui::{prelude::*, px, svg, Context, Window};
+use gpui::{prelude::*, Context, Window};
 
-use crate::theme::ActiveTheme;
-use crate::ui::tabs::Tabs;
 use crate::icons::{APP_WINDOW, CODE};
+use crate::ui::tabs::Tabs;
 
 #[derive(Default)]
 pub struct TabsIcons {
@@ -16,15 +16,9 @@ pub struct TabsIcons {
 
 impl Render for TabsIcons {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let tab = self.tab;
-        let icon = |data: &'static [u8], ix: usize| {
-            let color = if ix == tab { theme.foreground } else { theme.muted_foreground };
-            svg().data(data).size(px(16.0)).text_color(color)
-        };
         Tabs::new("tabs-icons", self.tab)
-            .tab_with_icon(icon(APP_WINDOW, 0), "Preview")
-            .tab_with_icon(icon(CODE, 1), "Code")
+            .tab_with_icon(APP_WINDOW, "Preview")
+            .tab_with_icon(CODE, "Code")
             .on_select(cx.listener(|this, ix: &usize, _, cx| {
                 this.tab = *ix;
                 cx.notify();

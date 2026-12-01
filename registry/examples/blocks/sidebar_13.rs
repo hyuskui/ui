@@ -7,10 +7,9 @@ use gpui::{div, prelude::*, px, Context, Window};
 
 use crate::theme::ActiveTheme;
 use crate::ui::breadcrumb::Breadcrumb;
-use crate::ui::button::{Button, ButtonSize};
-use crate::ui::dialog::{close_button, Modal};
-use crate::ui::scroll_area::ScrollArea;
-use crate::ui::sidebar::{Sidebar, SidebarGroup, SidebarMenuButton};
+use crate::ui::button::{Button, ButtonSize, ButtonStyle};
+use crate::ui::dialog::{close_button_new_york, Modal, ModalTransition};
+use crate::ui::sidebar::{SidebarStyle, Sidebar, SidebarGroup, SidebarMenuButton};
 use crate::icons::{BELL, CHECK, GLOBE, HOUSE, KEYBOARD, LINK, LOCK, MAP, MESSAGE_CIRCLE, PAINTBRUSH, SETTINGS_2, VIDEO};
 
 const SECTIONS: [(&str, &[u8]); 12] = [
@@ -35,7 +34,8 @@ pub struct Sidebar13 {
 
 impl Default for Sidebar13 {
     fn default() -> Self {
-        Self { open: false, section: 4 }
+        // Like shadcn's block, the dialog starts open.
+        Self { open: true, section: 4 }
     }
 }
 
@@ -50,7 +50,7 @@ impl Render for Sidebar13 {
             ))
         });
         let view = cx.entity().downgrade();
-        let close = close_button(
+        let close = close_button_new_york(
             "close",
             move |_, cx| {
                 view.update(cx, |this, cx| {
@@ -62,7 +62,7 @@ impl Render for Sidebar13 {
             cx,
         );
         let theme = cx.theme().clone();
-        let tile = || div().flex_none().w_full().h(px(140.0)).rounded(px(12.0)).bg(theme.muted.opacity(0.5));
+        let tile = || div().flex_none().w_full().aspect_ratio(16.0 / 9.0).rounded(theme.radius + px(4.0)).bg(theme.muted.opacity(0.5));
 
         // Settings in a dialog: a sidebar of sections beside the open one.
         let panel = div()
@@ -71,13 +71,14 @@ impl Render for Sidebar13 {
             .w(px(800.0))
             .h(px(500.0))
             .overflow_hidden()
-            .rounded(px(12.0))
+            // DialogContent's `rounded-lg`.
+            .rounded(theme.radius_lg())
             .border_1()
             .border_color(theme.border)
             .bg(theme.background)
             .text_color(theme.foreground)
             .shadow_lg()
-            .child(Sidebar::new("settings-nav", false).group(nav))
+            .child(Sidebar::new("settings-nav", false).style(SidebarStyle::NewYork).group(nav))
             .child(
                 div()
                     .flex_1()
@@ -94,17 +95,21 @@ impl Render for Sidebar13 {
                             .child(Breadcrumb::new("trail").item("Settings").item(SECTIONS[self.section].0)),
                     )
                     .child(
-                        ScrollArea::new("settings-content")
+                        div()
+                            .id("settings-content")
                             .flex_1()
                             .min_h_0()
+                            .overflow_y_scroll()
                             .child(div().flex().flex_col().gap_4().p_4().pt_0().children((0..10).map(|_| tile()))),
                     ),
             )
-            .child(div().absolute().top(px(12.0)).right(px(12.0)).child(close));
+            .child(close);
 
         div().size_full().flex().items_center().justify_center().bg(theme.background).child(
             Modal::new("settings", self.open)
-                .trigger(Button::new("open-dialog", "Open Dialog").size(ButtonSize::Sm))
+                .scrim_color(gpui::black().opacity(0.5))
+                .transition(ModalTransition::DIALOG_NEW_YORK)
+                .trigger(Button::new("open-dialog", "Open Dialog").style(ButtonStyle::NewYork).size(ButtonSize::Sm))
                 .panel(panel)
                 .on_open_change(cx.listener(|this, open: &bool, _, cx| {
                     this.open = *open;

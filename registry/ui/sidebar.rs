@@ -1,7 +1,11 @@
-use std::{f32::consts::FRAC_PI_2, rc::Rc, sync::Arc};
+use std::{
+    f32::consts::{FRAC_PI_2, PI},
+    rc::Rc,
+    sync::Arc,
+};
 
 use gpui::{
-    canvas, div, point, prelude::*, px, svg, AnimationExt, AnyElement, App, ClickEvent, ElementId,
+    black, canvas, div, point, prelude::*, px, radians, rems, svg, Transformation, AnimationExt, AnyElement, App, BoxShadow, ClickEvent, ElementId,
     Entity, FontWeight, Hsla, PathBuilder, Pixels, SharedString, SpringAnimation, SpringConfig, Window,
 };
 
@@ -39,6 +43,37 @@ pub enum SidebarVariant {
     Inset,
 }
 
+/// Which shadcn style the sidebar follows. They differ only in spacing and the floating panel's
+/// edge.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum SidebarStyle {
+    /// base-nova, the style of shadcn's component docs: rows and groups sit flush, and a floating
+    /// panel has a ring.
+    #[default]
+    Nova,
+    /// new-york-v4, the style ui.shadcn.com/blocks renders: 4px between rows, 8px between groups,
+    /// and a bordered floating panel.
+    NewYork,
+}
+
+impl SidebarStyle {
+    /// `SidebarMenu`'s gap between rows.
+    fn menu_gap(self) -> Pixels {
+        match self {
+            SidebarStyle::Nova => px(0.0),
+            SidebarStyle::NewYork => px(4.0),
+        }
+    }
+
+    /// `SidebarContent`'s gap between groups.
+    fn content_gap(self) -> Pixels {
+        match self {
+            SidebarStyle::Nova => px(0.0),
+            SidebarStyle::NewYork => px(8.0),
+        }
+    }
+}
+
 /// What collapsing does, as shadcn's `collapsible` prop.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum SidebarCollapsible {
@@ -61,6 +96,8 @@ pub enum SidebarSide {
 pub enum SidebarMenuButtonSize {
     #[default]
     Default,
+    /// 28px with 12px text, for secondary links such as Support and Feedback.
+    Sm,
     /// Taller, with the icon on a filled tile: for the app switcher in the header or the
     /// account row in the footer.
     Lg,
@@ -82,6 +119,12 @@ pub struct SidebarMenuButton {
     trailing: Option<AnyElement>,
     items: Vec<SidebarMenuButton>,
     collapsible: Option<bool>,
+    /// Icons shown at the end of a collapsible row while it is closed and open, in place of
+    /// the turning chevron.
+    toggle_icons: Option<(&'static [u8], &'static [u8])>,
+    medium: bool,
+    dimmed: bool,
+    flat_submenu: bool,
     on_click: Option<ClickHandler>,
 }
 
@@ -98,8 +141,37 @@ impl SidebarMenuButton {
             trailing: None,
             items: Vec::new(),
             collapsible: None,
+            toggle_icons: None,
+            medium: false,
+            dimmed: false,
+            flat_submenu: false,
             on_click: None,
         }
+    }
+
+    /// Shows `closed` or `open` at the end of a collapsible row instead of a turning chevron,
+    /// e.g. a plus and a minus.
+    pub fn toggle_icons(mut self, closed: &'static [u8], open: &'static [u8]) -> Self {
+        self.toggle_icons = Some((closed, open));
+        self
+    }
+
+    /// A medium-weight label, for a section heading that is also a row.
+    pub fn medium(mut self) -> Self {
+        self.medium = true;
+        self
+    }
+
+    /// Draws the label and icon at 70% of the text color, for a secondary row such as "More".
+    pub fn dimmed(mut self) -> Self {
+        self.dimmed = true;
+        self
+    }
+
+    /// Draws the submenu flush under the row, without the indented guide line.
+    pub fn flat_submenu(mut self) -> Self {
+        self.flat_submenu = true;
+        self
     }
 
     /// SVG bytes, drawn at 16px and tinted with the text color.
@@ -156,17 +228,24 @@ impl SidebarMenuButton {
 
     fn render(self, collapsed: bool, window: &mut Window, cx: &mut App) -> AnyElement {
         let theme = cx.theme();
-        let (accent, accent_fg, fg, muted_fg, primary, primary_fg, border) = (
+        let (accent, accent_fg, fg, primary, primary_fg, border, radius) = (
             theme.accent,
             theme.accent_foreground,
             theme.foreground,
-            theme.muted_foreground,
             theme.primary,
             theme.primary_foreground,
             theme.border,
+            theme.radius,
         );
         let lg = self.size == SidebarMenuButtonSize::Lg;
-        let text = if self.active { accent_fg } else { fg };
+        let sm = self.size == SidebarMenuButtonSize::Sm;
+        let text = if self.active {
+            accent_fg
+        } else if self.dimmed {
+            fg.opacity(0.7)
+        } else {
+            fg
+        };
 
         // A collapsible row keeps whether it's open between frames.
         let open_state = self.collapsible.filter(|_| !self.items.is_empty()).map(|default_open| {
@@ -187,7 +266,8 @@ impl SidebarMenuButton {
                     .items_center()
                     .justify_center()
                     .size(px(32.0))
-                    .rounded(px(8.0))
+                    // `rounded-lg`: the theme's radius.
+                    .rounded(radius)
                     .bg(primary)
                     .child(glyph.text_color(primary_fg))
                     .into_any_element()
@@ -198,12 +278,25 @@ impl SidebarMenuButton {
 
         let label = SharedString::clone(&self.label);
         let id = self.id.clone();
-        let chevron = open_state.as_ref().map(|_| {
-            div().flex_none().size(px(16.0)).ml_auto().with_spring(
-                ElementId::NamedChild(Arc::new(id.clone()), "chevron".into()),
-                SpringAnimation::new(OPEN_SPRING).to(open),
-                move |this, phase| this.child(chevron_right(text, phase.interpolate_clamped(0.0, FRAC_PI_2))),
-            )
+        let toggle_icons = self.toggle_icons;
+        let chevron = open_state.as_ref().map(|_| match toggle_icons {
+            Some((closed, opened)) => svg()
+                .data(if open { opened } else { closed })
+                .flex_none()
+                .size(px(16.0))
+                .ml_auto()
+                .text_color(text)
+                .into_any_element(),
+            None => div()
+                .flex_none()
+                .size(px(16.0))
+                .ml_auto()
+                .with_spring(
+                    ElementId::NamedChild(Arc::new(id.clone()), "chevron".into()),
+                    SpringAnimation::new(OPEN_SPRING).to(open),
+                    move |this, phase| this.child(chevron_right(text, phase.interpolate_clamped(0.0, FRAC_PI_2))),
+                )
+                .into_any_element(),
         });
         let on_click = self.on_click;
         let toggle = open_state.clone();
@@ -214,7 +307,8 @@ impl SidebarMenuButton {
             .items_center()
             .gap_2()
             .overflow_hidden()
-            .rounded(px(6.0))
+            // `rounded-md`: two steps under the theme's radius.
+            .rounded(radius - px(2.0))
             .text_sm()
             .text_color(text)
             .cursor_pointer()
@@ -223,9 +317,11 @@ impl SidebarMenuButton {
                 (true, true) => this.size(px(32.0)),
                 (true, false) => this.size(px(32.0)).justify_center(),
                 (false, true) => this.w_full().h(px(48.0)).p_2(),
+                (false, false) if sm => this.w_full().h(px(28.0)).p_2().text_xs(),
                 (false, false) => this.w_full().h(px(32.0)).p_2(),
             })
-            .when(self.active, |this| this.bg(accent).font_weight(FontWeight::MEDIUM))
+            .when(self.active || self.medium, |this| this.font_weight(FontWeight::MEDIUM))
+            .when(self.active, |this| this.bg(accent))
             .hover(move |style| style.bg(accent).text_color(accent_fg))
             .when(on_click.is_some() || toggle.is_some(), |this| {
                 this.on_click(move |event, window, cx| {
@@ -248,14 +344,16 @@ impl SidebarMenuButton {
                         .flex_col()
                         .flex_1()
                         .min_w_0()
+                        // A two-line row is `text-sm leading-tight`: 17.5px and 15px lines.
+                        .when(self.description.is_some(), |this| this.line_height(rems(1.25)))
                         .child(
                             div()
                                 .truncate()
-                                .when(lg, |this| this.font_weight(FontWeight::SEMIBOLD))
+                                .when(lg || self.description.is_some(), |this| this.font_weight(FontWeight::MEDIUM))
                                 .child(self.label),
                         )
                         .when_some(self.description, |this, description| {
-                            this.child(div().truncate().text_xs().text_color(muted_fg).child(description))
+                            this.child(div().truncate().text_xs().line_height(px(15.0)).child(description))
                         }),
                 )
                 .when_some(self.badge, |this, badge| {
@@ -281,23 +379,28 @@ impl SidebarMenuButton {
             .flex()
             .flex_col()
             .gap_1()
-            .mx(px(14.0))
-            .px(px(10.0))
             .py(px(2.0))
-            .border_l_1()
-            .border_color(border)
+            .map(|this| {
+                if self.flat_submenu {
+                    // `ml-0 border-l-0 px-1.5`.
+                    this.mr(px(14.0)).px(px(6.0))
+                } else {
+                    // `mx-3.5 translate-x-px`: the guide line sits 1px right of center under the icon.
+                    this.ml(px(15.0)).mr(px(13.0)).px(px(10.0)).border_l_1().border_color(border)
+                }
+            })
             .children(items);
         let panel = match open_state {
             Some(_) => expand(ElementId::NamedChild(Arc::new(self.id), "panel".into()), open, sub, window, cx),
             None => sub.into_any_element(),
         };
-        div().flex().flex_col().gap_1().child(button).child(panel).into_any_element()
+        div().flex().flex_col().child(button).child(panel).into_any_element()
     }
 
     /// A submenu row: label only, a little shorter than a top-level row.
     fn render_sub(self, _window: &mut Window, cx: &mut App) -> AnyElement {
         let theme = cx.theme();
-        let (accent, accent_fg, fg) = (theme.accent, theme.accent_foreground, theme.foreground);
+        let (accent, accent_fg, fg, radius) = (theme.accent, theme.accent_foreground, theme.foreground, theme.radius);
         let on_click = self.on_click;
         div()
             .id(self.id)
@@ -307,14 +410,14 @@ impl SidebarMenuButton {
             .gap_2()
             .h(px(28.0))
             .px_2()
-            .rounded(px(6.0))
+            .rounded(radius - px(2.0))
             .text_sm()
             .text_color(if self.active { accent_fg } else { fg })
             .cursor_pointer()
             .when(self.active, |this| this.bg(accent).font_weight(FontWeight::MEDIUM))
             .hover(move |style| style.bg(accent).text_color(accent_fg))
             .when_some(on_click, |this, handler| this.on_click(move |event, window, cx| handler(event, window, cx)))
-            .when_some(self.icon, |this, icon| this.child(svg().data(icon).flex_none().size(px(16.0)).text_color(fg)))
+            .when_some(self.icon, |this, icon| this.child(svg().data(icon).flex_none().size(px(16.0)).text_color(accent_fg)))
             .child(div().flex_1().min_w_0().truncate().child(self.label))
             .when_some(self.badge, |this, badge| this.child(div().flex_none().text_xs().child(badge)))
             .into_any_element()
@@ -327,11 +430,15 @@ pub struct SidebarGroup {
     buttons: Vec<SidebarMenuButton>,
     children: Vec<AnyElement>,
     collapsible: Option<bool>,
+    menu_gap: Option<Pixels>,
+    pinned_bottom: bool,
+    compact: bool,
+    separator: bool,
 }
 
 impl SidebarGroup {
     pub fn new() -> Self {
-        Self { label: None, buttons: Vec::new(), children: Vec::new(), collapsible: None }
+        Self { label: None, buttons: Vec::new(), children: Vec::new(), collapsible: None, menu_gap: None, pinned_bottom: false, compact: false, separator: false }
     }
 
     /// A small heading, hidden while the sidebar is collapsed.
@@ -351,7 +458,31 @@ impl SidebarGroup {
         self
     }
 
-    /// Makes the label a toggle that opens and closes the group. Needs a label.
+    /// A full-width 1px line between groups, like shadcn's `SidebarSeparator className="mx-0"`.
+    pub fn separator() -> Self {
+        Self { separator: true, ..Self::new() }
+    }
+
+    /// Drops the group's vertical padding (`py-0`), for groups stacked between separators.
+    pub fn compact(mut self) -> Self {
+        self.compact = true;
+        self
+    }
+
+    /// Pushes the group to the bottom of the sidebar's content, like shadcn's `mt-auto`.
+    pub fn pinned_bottom(mut self) -> Self {
+        self.pinned_bottom = true;
+        self
+    }
+
+    /// Space between the group's rows, in place of the style's (none in nova, 4px in new-york).
+    pub fn menu_gap(mut self, gap: impl Into<Pixels>) -> Self {
+        self.menu_gap = Some(gap.into());
+        self
+    }
+
+    /// Makes the label a toggle that opens and closes the group, shown like a row: 14px text
+    /// that highlights on hover. Needs a label.
     pub fn collapsible(mut self, default_open: bool) -> Self {
         self.collapsible = Some(default_open);
         self
@@ -373,8 +504,11 @@ pub struct Sidebar {
     id: ElementId,
     collapsed: bool,
     variant: SidebarVariant,
+    style: SidebarStyle,
     side: SidebarSide,
     collapsible: SidebarCollapsible,
+    width: Pixels,
+    header_border: bool,
     header: Vec<SidebarMenuButton>,
     header_children: Vec<AnyElement>,
     groups: Vec<SidebarGroup>,
@@ -388,8 +522,11 @@ impl Sidebar {
             id: id.into(),
             collapsed,
             variant: SidebarVariant::default(),
+            style: SidebarStyle::default(),
             side: SidebarSide::default(),
             collapsible: SidebarCollapsible::default(),
+            width: WIDTH,
+            header_border: false,
             header: Vec::new(),
             header_children: Vec::new(),
             groups: Vec::new(),
@@ -405,6 +542,25 @@ impl Sidebar {
 
     pub fn side(mut self, side: SidebarSide) -> Self {
         self.side = side;
+        self
+    }
+
+    /// The shadcn style to follow; nova by default. Use [`SidebarStyle::NewYork`] to match the
+    /// blocks on ui.shadcn.com/blocks.
+    pub fn style(mut self, style: SidebarStyle) -> Self {
+        self.style = style;
+        self
+    }
+
+    /// Draws a line under the header and fixes it at 64px, like shadcn's calendar sidebar.
+    pub fn header_border(mut self, header_border: bool) -> Self {
+        self.header_border = header_border;
+        self
+    }
+
+    /// The open width, like setting shadcn's `--sidebar-width`. Defaults to 256px.
+    pub fn width(mut self, width: impl Into<Pixels>) -> Self {
+        self.width = width.into();
         self
     }
 
@@ -455,13 +611,22 @@ impl RenderOnce for Sidebar {
         let child_id = |name: String| ElementId::NamedChild(Arc::new(sidebar_id.clone()), name.into());
         let theme = cx.theme();
         // shadcn's `--sidebar` sits a step off the page background; half of `muted` lands there
-        // in both themes without a dedicated token.
-        let (bg, border, muted_fg, fg) =
-            (theme.muted.opacity(0.5), theme.border, theme.muted_foreground, theme.foreground);
+        // in both themes without a dedicated token. Blended to an opaque color, so a floating
+        // panel's shadow doesn't show through it.
+        let (bg, border, fg, accent, radius) = (
+            theme.background.blend(theme.muted.opacity(0.5)),
+            theme.border,
+            theme.foreground,
+            theme.accent,
+            theme.radius,
+        );
+        // Group labels are `text-sidebar-foreground/70`.
+        let label_fg = fg.opacity(0.7);
 
-        let stack = |buttons: Vec<SidebarMenuButton>, window: &mut Window, cx: &mut App| {
+        let style = self.style;
+        let stack = |buttons: Vec<SidebarMenuButton>, gap: Pixels, window: &mut Window, cx: &mut App| {
             let rows: Vec<AnyElement> = buttons.into_iter().map(|button| button.render(collapsed, window, cx)).collect();
-            div().flex().flex_col().gap_1().children(rows)
+            div().flex().flex_col().gap(gap).children(rows)
         };
         let header = (!self.header.is_empty() || !self.header_children.is_empty()).then(|| {
             div()
@@ -469,7 +634,9 @@ impl RenderOnce for Sidebar {
                 .flex_col()
                 .gap_2()
                 .p_2()
-                .child(stack(self.header, window, cx))
+                .when(self.header_border, |this| this.flex_none().h(px(64.0)).border_b_1().border_color(border))
+                // An empty menu would still take a gap above the free-form children.
+                .when(!self.header.is_empty(), |this| this.child(stack(self.header, style.menu_gap(), window, cx)))
                 .children(self.header_children)
         });
         let footer = (!self.footer.is_empty() || !self.footer_children.is_empty()).then(|| {
@@ -478,21 +645,27 @@ impl RenderOnce for Sidebar {
                 .flex_col()
                 .gap_2()
                 .p_2()
-                .child(stack(self.footer, window, cx))
+                // An empty menu would still take a gap above the free-form children.
+                .when(!self.footer.is_empty(), |this| this.child(stack(self.footer, style.menu_gap(), window, cx)))
                 .children(self.footer_children)
         });
 
         let mut groups: Vec<AnyElement> = Vec::new();
         for (ix, group) in self.groups.into_iter().enumerate() {
+            if group.separator {
+                groups.push(div().flex_none().h(px(1.0)).w_full().bg(border).into_any_element());
+                continue;
+            }
             let open_state = group.collapsible.filter(|_| group.label.is_some()).map(|default_open| {
                 window.use_keyed_state(child_id(format!("group-open-{ix}")), cx, move |_, _| default_open)
             });
             let open = open_state.as_ref().map_or(true, |state| *state.read(cx));
+            // The label is followed directly by the menu, then any free-form content.
+            let has_buttons = !group.buttons.is_empty();
             let body = div()
                 .flex()
                 .flex_col()
-                .gap_1()
-                .child(stack(group.buttons, window, cx))
+                .when(has_buttons, |this| this.child(stack(group.buttons, group.menu_gap.unwrap_or(style.menu_gap()), window, cx)))
                 .children(group.children);
             let body = match &open_state {
                 Some(_) if !collapsed => expand(child_id(format!("group-panel-{ix}")), open, body, window, cx),
@@ -503,11 +676,13 @@ impl RenderOnce for Sidebar {
                     .flex()
                     .flex_col()
                     .p_2()
+                    .when(group.compact, |this| this.py_0())
+                    .when(group.pinned_bottom, |this| this.mt_auto())
                     .when_some(group.label, |this, label| {
                         // Like shadcn's `transition-[margin,opacity]`, the label slides up under
                         // the group above and fades out, rather than disappearing at once.
                         this.child(
-                            group_label(label, muted_fg, fg, open_state, open, child_id(format!("group-chevron-{ix}")))
+                            group_label(label, label_fg, fg, accent, radius, open_state, open, child_id(format!("group-chevron-{ix}")))
                                 .with_spring(
                                     child_id(format!("group-label-{ix}")),
                                     SpringAnimation::new(COLLAPSE_SPRING).to(collapsed),
@@ -524,22 +699,38 @@ impl RenderOnce for Sidebar {
         }
 
         let floating = self.variant == SidebarVariant::Floating;
+        let padded = self.variant != SidebarVariant::Sidebar;
+        let width = self.width;
         let panel = div()
             .flex()
             .flex_col()
             .h_full()
             // Off canvas the panel keeps its width while the outer box shrinks around it.
-            .when(offcanvas, |this| this.w(WIDTH - if floating { px(16.0) } else { px(0.0) }).flex_none())
+            .when(offcanvas, |this| this.w(width - if padded { px(16.0) } else { px(0.0) }).flex_none())
             .when(!offcanvas, |this| this.w_full())
             .overflow_hidden()
             .bg(bg)
-            .when(floating, |this| this.rounded(px(8.0)).border_1().border_color(border).shadow_sm())
+            .when(floating, |this| {
+                // new-york draws the floating panel's edge as a border; nova as a ring, which
+                // takes no room.
+                this.rounded(radius).map(|this| match style {
+                    SidebarStyle::NewYork => this.border_1().border_color(border).shadow_sm(),
+                    SidebarStyle::Nova => this.shadow(vec![
+                        BoxShadow { color: border, offset: point(px(0.0), px(0.0)), blur_radius: px(0.0), spread_radius: px(1.0), inset: false },
+                        BoxShadow { color: black().opacity(0.05), offset: point(px(0.0), px(1.0)), blur_radius: px(2.0), spread_radius: px(0.0), inset: false },
+                    ]),
+                })
+            })
             .children(header)
+            // shadcn's content scrolls with `no-scrollbar`: no visible bar.
             .child(
                 ScrollArea::new(child_id("content".into()))
+                    .scrollbar(false)
+                    .fill_height(true)
                     .flex_1()
                     .min_h_0()
-                    .child(div().flex().flex_col().children(groups)),
+                    .w_full()
+                    .child(div().flex().flex_col().flex_1().gap(style.content_gap()).children(groups)),
             )
             .children(footer);
 
@@ -555,8 +746,8 @@ impl RenderOnce for Sidebar {
             .map(|this| match (self.variant, self.side) {
                 (SidebarVariant::Sidebar, SidebarSide::Left) => this.border_r_1().border_color(border),
                 (SidebarVariant::Sidebar, SidebarSide::Right) => this.border_l_1().border_color(border),
-                (SidebarVariant::Floating, _) => this.p_2(),
-                (SidebarVariant::Inset, _) => this,
+                // Floating and inset sidebars sit 8px in from the window edges.
+                (SidebarVariant::Floating | SidebarVariant::Inset, _) => this.p_2(),
             })
             .child(panel)
             // A freshly mounted spring starts at its target, so the sidebar doesn't animate in.
@@ -565,9 +756,9 @@ impl RenderOnce for Sidebar {
                 SpringAnimation::new(COLLAPSE_SPRING).to(hidden),
                 move |this, phase| {
                     // A floating sidebar's padding sits outside the panel's own width.
-                    let pad = if floating { px(16.0) } else { px(0.0) };
+                    let pad = if padded { px(16.0) } else { px(0.0) };
                     let shut = if offcanvas { px(0.0) } else { WIDTH_ICON + pad };
-                    this.w(phase.interpolate_clamped(WIDTH, shut))
+                    this.w(phase.interpolate_clamped(width, shut))
                         .when(offcanvas, |this| this.border_color(border.opacity(1.0 - phase.interpolate_clamped(0.0, 1.0))))
                 },
             )
@@ -578,7 +769,9 @@ impl RenderOnce for Sidebar {
 fn group_label(
     label: SharedString,
     color: Hsla,
-    hover_color: Hsla,
+    fg: Hsla,
+    accent: Hsla,
+    radius: Pixels,
     open_state: Option<Entity<bool>>,
     open: bool,
     chevron_id: ElementId,
@@ -591,15 +784,14 @@ fn group_label(
         .items_center()
         .h(GROUP_LABEL_HEIGHT)
         .px_2()
-        .rounded(px(6.0))
-        .text_xs()
+        .rounded(radius - px(2.0))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(color)
         .whitespace_nowrap()
+        .map(|this| if toggle { this.text_sm().text_color(fg) } else { this.text_xs().text_color(color) })
         .child(div().flex_1().child(label))
         .when_some(open_state, |this, state| {
             this.cursor_pointer()
-                .hover(move |style| style.text_color(hover_color))
+                .hover(move |style| style.bg(accent))
                 .on_click(move |_, _, cx| {
                     state.update(cx, |open, cx| {
                         *open = !*open;
@@ -611,7 +803,7 @@ fn group_label(
             this.child(div().flex_none().size(px(16.0)).with_spring(
                 ElementId::NamedChild(Arc::new(chevron_id), "turn".into()),
                 SpringAnimation::new(OPEN_SPRING).to(open),
-                move |this, phase| this.child(chevron_right(color, phase.interpolate_clamped(0.0, FRAC_PI_2))),
+                move |this, phase| this.child(chevron_right(fg, phase.interpolate_clamped(0.0, FRAC_PI_2))),
             ))
         })
 }
@@ -704,7 +896,8 @@ impl RenderOnce for SidebarInset {
             .m_2()
             .ml_0()
             .overflow_hidden()
-            .rounded(px(12.0))
+            // `rounded-xl`: four steps over the theme's radius.
+            .rounded(theme.radius + px(4.0))
             .bg(theme.background)
             .shadow_sm()
             .children(self.children)
@@ -715,12 +908,19 @@ impl RenderOnce for SidebarInset {
 #[derive(IntoElement)]
 pub struct SidebarTrigger {
     id: ElementId,
+    side: SidebarSide,
     on_click: Option<ClickHandler>,
 }
 
 impl SidebarTrigger {
     pub fn new(id: impl Into<ElementId>) -> Self {
-        Self { id: id.into(), on_click: None }
+        Self { id: id.into(), side: SidebarSide::Left, on_click: None }
+    }
+
+    /// The side of the sidebar it toggles; for a right sidebar the icon is turned around.
+    pub fn side(mut self, side: SidebarSide) -> Self {
+        self.side = side;
+        self
     }
 
     pub fn on_click(mut self, handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
@@ -740,12 +940,20 @@ impl RenderOnce for SidebarTrigger {
             .items_center()
             .justify_center()
             .size(px(28.0))
-            .rounded(px(6.0))
+            .rounded(theme.radius - px(2.0))
             .cursor_pointer()
             .hover(move |style| style.bg(accent))
             .when_some(self.on_click, |this, handler| {
                 this.on_click(move |event, window, cx| handler(event, window, cx))
             })
-            .child(svg().data(PANEL_LEFT).size(px(16.0)).text_color(fg))
+            .child(
+                svg()
+                    .data(PANEL_LEFT)
+                    .size(px(16.0))
+                    .text_color(fg)
+                    .when(self.side == SidebarSide::Right, |this| {
+                        this.with_transformation(Transformation::rotate(radians(PI)))
+                    }),
+            )
     }
 }

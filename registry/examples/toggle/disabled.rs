@@ -1,6 +1,6 @@
 //! Disabled
 //!
-//! `disabled(true)` dims the toggle and ignores clicks, whether it is pressed or not.
+//! `disabled(true)` dims the toggle and ignores clicks.
 //! @order 4
 
 use gpui::{div, prelude::*};
@@ -14,7 +14,7 @@ pub fn toggle_disabled() -> impl IntoElement {
         .gap_2()
         .child(Toggle::new("toggle-disabled-default", false).disabled(true).child("Disabled"))
         .child(
-            Toggle::new("toggle-disabled-outline", true)
+            Toggle::new("toggle-disabled-outline", false)
                 .variant(ToggleVariant::Outline)
                 .disabled(true)
                 .child("Disabled"),

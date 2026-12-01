@@ -1,8 +1,8 @@
 //! Invalid
 //!
-//! `invalid(true)` draws the destructive border, like `aria-invalid`. Give the `Field` an
-//! `error` so the label and message match.
-//! @order 4
+//! `invalid(true)` draws the destructive border and ring, like `aria-invalid`. Mark the `Field`
+//! invalid too so its label turns destructive.
+//! @order 5
 
 use gpui::{div, prelude::*, px, App, Window};
 
@@ -14,10 +14,11 @@ pub fn input_invalid(window: &mut Window, cx: &mut App) -> impl IntoElement {
         TextInput::new(cx).placeholder("Error").invalid(true)
     });
 
-    div().w(px(360.)).child(
+    div().w(px(320.)).child(
         Field::new()
             .label("Invalid Input")
-            .error("This field contains validation errors.")
+            .invalid(true)
+            .description("This field contains validation errors.")
             .child(input),
     )
 }

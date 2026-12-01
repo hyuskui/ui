@@ -1,23 +1,30 @@
 //! Radio
 //!
 //! A `RadioGroup` under a `FieldSet` legend.
-//! @order 6
+//! @order 7
 
 use gpui::{div, prelude::*, px, Context, Window};
 
 use crate::ui::field::FieldSet;
 use crate::ui::radio_group::RadioGroup;
 
-#[derive(Default)]
 pub struct FieldRadio {
     plan: Option<usize>,
 }
 
+impl Default for FieldRadio {
+    /// Monthly starts selected, like `defaultValue="monthly"`.
+    fn default() -> Self {
+        Self { plan: Some(0) }
+    }
+}
+
 impl Render for FieldRadio {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().w(px(360.)).child(
+        div().w(px(320.)).child(
             FieldSet::new()
                 .legend("Subscription Plan")
+                .label_legend(true)
                 .description("Yearly and lifetime plans offer significant savings.")
                 .child(
                     RadioGroup::new("field-radio-plan", self.plan)

@@ -6,7 +6,6 @@
 use gpui::{prelude::*, px, svg, Context, Window};
 
 use crate::theme::ActiveTheme;
-use crate::ui::toggle::ToggleVariant;
 use crate::ui::toggle_group::{ToggleGroup, ToggleGroupMode, ToggleGroupOrientation};
 use crate::icons::{BOLD, ITALIC, UNDERLINE};
 
@@ -26,8 +25,8 @@ impl Render for ToggleGroupVertical {
         let fg = cx.theme().foreground;
         let icon = |data: &'static [u8]| svg().data(data).size(px(16.0)).text_color(fg);
         ToggleGroup::new("toggle-group-vertical", ToggleGroupMode::Multiple)
-            .variant(ToggleVariant::Outline)
             .orientation(ToggleGroupOrientation::Vertical)
+            .spacing(px(4.0))
             .selected(self.selected.clone())
             .item(icon(BOLD))
             .item(icon(ITALIC))

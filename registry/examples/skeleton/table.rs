@@ -10,10 +10,10 @@ use crate::ui::skeleton::Skeleton;
 
 pub fn skeleton_table() -> impl IntoElement {
     div()
-        .w(px(400.0))
+        .w(px(384.0))
         .flex()
         .flex_col()
-        .gap_4()
+        .gap_2()
         .children((0..5usize).map(|row| {
             div()
                 .flex()

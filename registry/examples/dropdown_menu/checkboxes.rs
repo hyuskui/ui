@@ -27,24 +27,24 @@ impl Default for DropdownMenuCheckboxes {
 
 impl Render for DropdownMenuCheckboxes {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().h(px(220.0)).w(px(224.0)).child(
+        div().h(px(170.0)).w(px(224.0)).child(
             DropdownMenu::new("dropdown-menu-checkboxes", self.open)
-                .trigger(Button::new("dropdown-menu-checkboxes-trigger", "Open").variant(ButtonVariant::Outline))
+                .trigger(Button::new("dropdown-menu-checkboxes-trigger", "Open").variant(ButtonVariant::Outline).expanded(self.open))
+                .width(px(160.0))
                 .on_open_change(cx.listener(|this, open: &bool, _, cx| {
                     this.open = *open;
                     cx.notify();
                 }))
                 .label("Appearance")
-                .separator()
                 .item(
-                    MenuItem::new("Status bar")
+                    MenuItem::new("Status Bar")
                         .checked(self.status_bar)
                         .on_select(cx.listener(|this, _: &ClickEvent, _, cx| {
                             this.status_bar = !this.status_bar;
                             cx.notify();
                         })),
                 )
-                .item(MenuItem::new("Activity bar").checked(false).disabled(true))
+                .item(MenuItem::new("Activity Bar").checked(false).disabled(true))
                 .item(
                     MenuItem::new("Panel")
                         .checked(self.panel)

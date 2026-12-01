@@ -6,14 +6,9 @@
 
 use gpui::{div, prelude::*};
 
-use crate::ui::spinner::{Spinner, SpinnerSize};
 use crate::icons::LOADER;
+use crate::ui::spinner::Spinner;
 
 pub fn spinner_customization() -> impl IntoElement {
-    div()
-        .flex()
-        .items_center()
-        .gap_4()
-        .child(Spinner::new().icon(LOADER))
-        .child(Spinner::new().size(SpinnerSize::Lg).icon(LOADER))
+    div().flex().items_center().gap_4().child(Spinner::new().icon(LOADER))
 }

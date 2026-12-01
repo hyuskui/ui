@@ -4,12 +4,12 @@
 //! of the current section.
 //! @order 3
 
-use gpui::{div, prelude::*, px, svg, Context, Window};
+use gpui::{div, prelude::*, px, Context, Window};
 
+use crate::icons::{icon, CHEVRON_DOWN};
 use crate::theme::ActiveTheme;
 use crate::ui::breadcrumb::Breadcrumb;
 use crate::ui::dropdown_menu::{DropdownMenu, MenuItem};
-use crate::icons::CHEVRON_DOWN;
 
 #[derive(Default)]
 pub struct BreadcrumbDropdown {
@@ -18,8 +18,7 @@ pub struct BreadcrumbDropdown {
 
 impl Render for BreadcrumbDropdown {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let (fg, muted) = (theme.foreground, theme.muted_foreground);
+        let muted = cx.theme().muted_foreground;
 
         let trigger = div()
             .id("breadcrumb-dropdown-trigger")
@@ -27,13 +26,11 @@ impl Render for BreadcrumbDropdown {
             .items_center()
             .gap_1()
             .cursor_pointer()
-            .hover(move |style| style.text_color(fg))
             .child("Components")
-            .child(svg().data(CHEVRON_DOWN).size(px(14.0)).text_color(muted));
+            .child(icon(CHEVRON_DOWN).size(px(14.0)).text_color(muted));
 
         let menu = DropdownMenu::new("breadcrumb-dropdown-menu", self.open)
             .trigger(trigger)
-            .width(px(160.0))
             .on_open_change(cx.listener(|this, open: &bool, _, cx| {
                 this.open = *open;
                 cx.notify();
@@ -42,12 +39,21 @@ impl Render for BreadcrumbDropdown {
             .item(MenuItem::new("Themes"))
             .item(MenuItem::new("GitHub"));
 
-        // Top-aligned so the menu has room to open downward in the preview.
-        div().h(px(200.0)).child(
-            Breadcrumb::new("breadcrumb-dropdown")
-                .item("Home")
-                .element(menu)
-                .item("Breadcrumb"),
-        )
+        Breadcrumb::new("breadcrumb-dropdown")
+            .item("Home")
+            .element(menu)
+            .item("Breadcrumb")
+            .separator(move || dot(muted))
     }
+}
+
+/// Lucide's dot at 14px: a 2.3px disc in the middle of the icon's box.
+fn dot(color: gpui::Hsla) -> impl IntoElement {
+    div()
+        .flex_none()
+        .size(px(14.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(div().size(px(14.0 * 4.0 / 24.0)).rounded_full().bg(color))
 }

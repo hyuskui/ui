@@ -1,7 +1,7 @@
 //! Button
 //!
-//! A spinner in a button's `leading` or `trailing` slot shows that its action is running. Color
-//! it to match the button's text.
+//! A spinner in a button's `leading` slot shows that its action is running. Color it to match
+//! the button's text.
 //! @order 3
 
 use gpui::{div, prelude::*, App, Window};
@@ -35,6 +35,6 @@ pub fn spinner_button(_window: &mut Window, cx: &mut App) -> impl IntoElement {
                 .variant(ButtonVariant::Secondary)
                 .size(ButtonSize::Sm)
                 .disabled(true)
-                .trailing(Spinner::new().color(theme.secondary_foreground)),
+                .leading(Spinner::new().color(theme.secondary_foreground)),
         )
 }

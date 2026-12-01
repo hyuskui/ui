@@ -1,18 +1,27 @@
 use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use gpui::{
-    div, prelude::*, px, svg, AnimationExt, App, ElementId, Entity, FontWeight, Hsla, Interpolate,
-    Pixels, SharedString, SpringAnimation, SpringAnimationElement, SpringConfig, Window,
+    div, prelude::*, px, svg, AnimationExt, App, ElementId, Entity, FontWeight, Hsla,
+    Interpolate, Pixels, SharedString, SpringAnimation, SpringAnimationElement, SpringConfig,
+    Window,
 };
 
+use crate::icons::{CHEVRON_DOWN, CHEVRON_LEFT, CHEVRON_RIGHT};
 use crate::theme::ActiveTheme;
-use crate::icons::{CHEVRON_LEFT, CHEVRON_RIGHT};
+use crate::ui::popover::{Align, Popover, Side};
 
-const CELL: Pixels = px(32.0);
-const PADDING: Pixels = px(12.0);
+/// shadcn's `--cell-size`: `--spacing(7)`.
+pub const CELL_SIZE: Pixels = px(28.0);
+/// The `p-2` around the month grid.
+const PADDING: Pixels = px(8.0);
+/// The gap between months shown side by side (`gap-4`).
+const MONTH_GAP: Pixels = px(16.0);
 
-/// The calendar's outer width, for sizing a popover or card around it.
-pub const CALENDAR_WIDTH: Pixels = px(7.0 * 32.0 + 2.0 * 12.0);
+/// The calendar's outer width at the default cell size, for sizing a popover or card around it.
+pub const CALENDAR_WIDTH: Pixels = px(7.0 * 28.0 + 2.0 * 8.0);
+
+pub const MONTH_SHORT_NAMES: [&str; 12] =
+    ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 pub const MONTH_NAMES: [&str; 12] = [
     "January", "February", "March", "April", "May", "June", "July", "August", "September",
@@ -145,6 +154,22 @@ impl CivilDate {
     pub fn month_name(self) -> &'static str {
         MONTH_NAMES[(self.month.clamp(1, 12) - 1) as usize]
     }
+
+    /// The first day of the week containing this day.
+    pub fn start_of_week(self, week_starts_on: Weekday) -> Self {
+        let back = (self.weekday().index() + 7 - week_starts_on.index()) % 7;
+        self.add_days(-(back as i64))
+    }
+
+    /// The week number as react-day-picker shows it with `showWeekNumber` (date-fns `getWeek`):
+    /// week 1 is the week that contains January 1.
+    pub fn week_number(self, week_starts_on: Weekday) -> u32 {
+        let start = self.start_of_week(week_starts_on);
+        let first_of = |year: i32| CivilDate { year, month: 1, day: 1 }.start_of_week(week_starts_on);
+        // The week belongs to next year once it reaches the week holding next January 1.
+        let year = if start >= first_of(self.year + 1) { self.year + 1 } else { self.year };
+        ((start.to_days() - first_of(year).to_days()) / 7 + 1) as u32
+    }
 }
 
 /// A date range being picked. `end` stays `None` until the second click.
@@ -180,6 +205,18 @@ impl DateRange {
 
 type DateHandler = Rc<dyn Fn(&CivilDate, &mut Window, &mut App) + 'static>;
 type RangeHandler = Rc<dyn Fn(&DateRange, &mut Window, &mut App) + 'static>;
+type DayTest = Rc<dyn Fn(CivilDate) -> bool + 'static>;
+type DayNote = Rc<dyn Fn(CivilDate) -> Option<SharedString> + 'static>;
+
+/// How the month is named above the grid.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CaptionLayout {
+    /// "December 2026".
+    #[default]
+    Label,
+    /// A month and a year dropdown, like react-day-picker's `captionLayout="dropdown"`.
+    Dropdown,
+}
 
 /// A month grid for picking a single date or a range. The parent view owns the displayed
 /// month and the selection: `on_month_change` and `on_select` / `on_range_change` ask it to
@@ -195,10 +232,22 @@ pub struct Calendar {
     on_select: Option<DateHandler>,
     on_range_change: Option<RangeHandler>,
     on_month_change: Option<DateHandler>,
+    months: usize,
+    cell: Pixels,
+    padding: Pixels,
+    caption: CaptionLayout,
+    start_month: Option<CivilDate>,
+    end_month: Option<CivilDate>,
+    week_numbers: bool,
+    fixed_weeks: bool,
+    long_months: bool,
+    disabled: Option<DayTest>,
+    struck: Option<DayTest>,
+    note: Option<DayNote>,
 }
 
 impl Calendar {
-    /// `month` is any day in the month to show.
+    /// `month` is any day in the (first) month to show.
     pub fn new(id: impl Into<ElementId>, month: CivilDate) -> Self {
         Self {
             id: id.into(),
@@ -210,6 +259,18 @@ impl Calendar {
             on_select: None,
             on_range_change: None,
             on_month_change: None,
+            months: 1,
+            cell: CELL_SIZE,
+            padding: PADDING,
+            caption: CaptionLayout::default(),
+            start_month: None,
+            end_month: None,
+            week_numbers: false,
+            fixed_weeks: false,
+            long_months: false,
+            disabled: None,
+            struck: None,
+            note: None,
         }
     }
 
@@ -260,35 +321,121 @@ impl Calendar {
         self.on_month_change = Some(Rc::new(handler));
         self
     }
+
+    /// How many months to show side by side (`numberOfMonths`).
+    pub fn months(mut self, months: usize) -> Self {
+        self.months = months.max(1);
+        self
+    }
+
+    /// The size of a day cell (`--cell-size`), 28px by default.
+    pub fn cell_size(mut self, cell: impl Into<Pixels>) -> Self {
+        self.cell = cell.into();
+        self
+    }
+
+    /// The padding around the grid, 8px by default; 0 inside a card.
+    pub fn padding(mut self, padding: impl Into<Pixels>) -> Self {
+        self.padding = padding.into();
+        self
+    }
+
+    pub fn caption_layout(mut self, caption: CaptionLayout) -> Self {
+        self.caption = caption;
+        self
+    }
+
+    /// The earliest month to navigate to.
+    pub fn start_month(mut self, month: Option<CivilDate>) -> Self {
+        self.start_month = month.map(CivilDate::first_of_month);
+        self
+    }
+
+    /// The latest month to navigate to.
+    pub fn end_month(mut self, month: Option<CivilDate>) -> Self {
+        self.end_month = month.map(CivilDate::first_of_month);
+        self
+    }
+
+    /// Adds a column with each week's number (`showWeekNumber`).
+    pub fn week_numbers(mut self, show: bool) -> Self {
+        self.week_numbers = show;
+        self
+    }
+
+    /// Always draws six weeks, so the height doesn't change between months (`fixedWeeks`).
+    pub fn fixed_weeks(mut self, fixed: bool) -> Self {
+        self.fixed_weeks = fixed;
+        self
+    }
+
+    /// Names months in full in the dropdown caption ("December" rather than "Dec").
+    pub fn long_month_names(mut self, long: bool) -> Self {
+        self.long_months = long;
+        self
+    }
+
+    /// Days that can't be picked: dimmed and inert.
+    pub fn disabled(mut self, test: impl Fn(CivilDate) -> bool + 'static) -> Self {
+        self.disabled = Some(Rc::new(test));
+        self
+    }
+
+    /// Days that can't be picked because they are taken: struck through at full strength,
+    /// like shadcn's booked dates.
+    pub fn booked(mut self, test: impl Fn(CivilDate) -> bool + 'static) -> Self {
+        self.struck = Some(Rc::new(test));
+        self
+    }
+
+    /// A small second line under a day's number, such as a price.
+    pub fn day_note(mut self, note: impl Fn(CivilDate) -> Option<SharedString> + 'static) -> Self {
+        self.note = Some(Rc::new(note));
+        self
+    }
 }
 
 impl RenderOnce for Calendar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let month = self.month;
         let calendar_id = Arc::new(self.id.clone());
         let clear = gpui::transparent_black();
+        let cell = self.cell;
+        // `--cell-radius` is `rounded-md`; day and nav buttons keep the button's `rounded-lg`.
+        let cell_radius = theme.radius_md();
+        let button_radius = theme.radius_lg();
+        let first_month = self.month;
+        let last_month = first_month.add_months(self.months as i32 - 1);
+        // A dropdown caption bounds the years it offers, as react-day-picker does: up to the end
+        // of the current year unless told otherwise.
+        let this_year = self.today.map_or(first_month.year, |today| today.year);
+        let (start_month, end_month) = match self.caption {
+            CaptionLayout::Dropdown => (
+                Some(self.start_month.unwrap_or(CivilDate { year: this_year - 100, month: 1, day: 1 })),
+                Some(self.end_month.unwrap_or(CivilDate { year: this_year, month: 12, day: 1 })),
+            ),
+            CaptionLayout::Label => (self.start_month, self.end_month),
+        };
+        let can_go_back = start_month.is_none_or(|start| first_month > start);
+        let can_go_forward = end_month.is_none_or(|end| last_month < end);
 
-        // Ghost buttons, like shadcn's: the hover background eases in and out.
-        let mut nav_button = |id: &'static str, icon: &'static [u8], target: CivilDate| {
-            let handler = self.on_month_change.clone();
+        // Ghost icon buttons, like shadcn's: the hover background eases in and out.
+        let mut nav_button = |id: &'static str, icon: &'static [u8], target: CivilDate, enabled: bool| {
+            let handler = self.on_month_change.clone().filter(|_| enabled);
             let key = ElementId::NamedChild(calendar_id.clone(), id.into());
             let ease = ease_state(key.clone(), window, cx);
-            let hovered = ease.read(cx).hovered;
-            let paint = Paint {
-                bg: if hovered { theme.accent } else { clear },
-                fg: theme.foreground,
-                border: clear,
-            };
+            let hovered = ease.read(cx).hovered && enabled;
+            let paint = Paint { bg: if hovered { theme.muted } else { clear }, fg: theme.foreground, border: clear };
             let button = div()
                 .id(id)
                 .flex()
                 .flex_none()
                 .items_center()
                 .justify_center()
-                .size(CELL)
-                .rounded(theme.radius)
-                .cursor_pointer()
+                .size(cell)
+                .rounded(button_radius)
+                .when(enabled, |this| this.cursor_pointer())
+                .when(!enabled, |this| this.opacity(0.5))
                 .on_hover(track_hover(&ease))
                 .when_some(handler, |this, handler| {
                     this.on_click(move |_, window, cx| handler(&target, window, cx))
@@ -296,153 +443,386 @@ impl RenderOnce for Calendar {
                 .child(svg().data(icon).flex_none().size(px(16.0)).text_color(theme.foreground));
             ease_to(button, key, &ease, paint, cx, |this, paint| this.bg(paint.bg))
         };
-
-        let previous = nav_button("previous-month", CHEVRON_LEFT, month.add_months(-1));
-        let next = nav_button("next-month", CHEVRON_RIGHT, month.add_months(1));
-        let header = div()
+        let previous = nav_button("previous-month", CHEVRON_LEFT, first_month.add_months(-1), can_go_back);
+        let next = nav_button("next-month", CHEVRON_RIGHT, first_month.add_months(1), can_go_forward);
+        // react-day-picker lays the nav over the captions, across every month shown.
+        let nav = div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
             .flex()
             .items_center()
             .justify_between()
-            .h(CELL)
             .child(previous)
-            .child(
-                div()
-                    .text_sm()
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(SharedString::from(format!("{} {}", month.month_name(), month.year))),
-            )
             .child(next);
-
-        let weekdays = div().flex().children((0..7).map(|offset| {
-            let weekday = Weekday::ALL[(self.week_starts_on.index() + offset) % 7];
-            div()
-                .w(CELL)
-                .flex()
-                .justify_center()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .child(weekday.short_name())
-        }));
-
-        // Leading days from the previous month fill the first week; only as many weeks are
-        // drawn as the month spans, as react-day-picker does without `fixedWeeks`.
-        let lead = (month.weekday().index() + 7 - self.week_starts_on.index()) % 7;
-        let first_cell = month.add_days(-(lead as i64));
-        let weeks = (lead + days_in_month(month.year, month.month) as usize).div_ceil(7);
 
         let range = self.range;
         let complete_range = range.and_then(|r| r.start.zip(r.end));
+        let grid_width = cell * (7 + self.week_numbers as usize) as f32;
 
-        let mut day_cell = |ix: usize| {
-            let day = first_cell.add_days(ix as i64);
-            let outside = !day.same_month(month);
-            let (is_start, is_end, in_range) = match range {
-                Some(range) => (
-                    range.start == Some(day),
-                    range.end == Some(day),
-                    range.contains(day),
-                ),
-                None => (false, false, false),
+        let mut month_views = Vec::with_capacity(self.months);
+        for index in 0..self.months {
+            let month = first_month.add_months(index as i32);
+
+            let caption = match self.caption {
+                CaptionLayout::Label => div()
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .line_height(px(20.0))
+                    .child(SharedString::from(format!("{} {}", month.month_name(), month.year)))
+                    .into_any_element(),
+                CaptionLayout::Dropdown => {
+                    let (start, end) = (start_month.unwrap_or(month), end_month.unwrap_or(month));
+                    let names = if self.long_months { MONTH_NAMES } else { MONTH_SHORT_NAMES };
+                    let months: Vec<(SharedString, CivilDate)> = (1..=12u8)
+                        .map(|m| CivilDate { year: month.year, month: m, day: 1 })
+                        .filter(|m| *m >= start && *m <= end)
+                        .map(|m| (names[(m.month.clamp(1, 12) - 1) as usize].into(), m))
+                        .collect();
+                    let years: Vec<(SharedString, CivilDate)> = (start.year..=end.year)
+                        .rev()
+                        .map(|year| {
+                            let target = CivilDate { year, month: month.month, day: 1 }.clamp(start, end);
+                            (year.to_string().into(), target)
+                        })
+                        .collect();
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .gap_1p5()
+                        .child(self.dropdown(
+                            ("month-dropdown", index),
+                            names[(month.month.clamp(1, 12) - 1) as usize].into(),
+                            months,
+                            month,
+                            window,
+                            cx,
+                        ))
+                        .child(self.dropdown(
+                            ("year-dropdown", index),
+                            month.year.to_string().into(),
+                            years,
+                            month,
+                            window,
+                            cx,
+                        ))
+                        .into_any_element()
+                }
             };
-            let selected = match range {
-                Some(_) => is_start || is_end,
-                None => self.selected == Some(day),
-            };
-            let is_today = self.today == Some(day);
-            // The band between range ends: square inside, rounded only where it begins and ends.
-            let band = complete_range.is_some_and(|(start, end)| start != end) && in_range;
+            let caption = div().flex().items_center().justify_center().w_full().h(cell).px(cell).child(caption);
 
-            let on_select = self.on_select.clone();
-            let on_range_change = self.on_range_change.clone();
-            let on_month_change = self.on_month_change.clone();
-
-            // Keyed by date, so cells of a newly shown month mount fresh instead of fading.
-            let key = ElementId::NamedChild(
-                calendar_id.clone(),
-                format!("day-{}-{}-{}", day.year, day.month, day.day).into(),
-            );
-            let ease = ease_state(key.clone(), window, cx);
-            let hovered = ease.read(cx).hovered && !selected;
-            // Selection and hover ease like shadcn's day buttons (`transition-all`).
-            let (bg, fg) = if selected {
-                (theme.primary, theme.primary_foreground)
-            } else if hovered {
-                (theme.accent, theme.accent_foreground)
-            } else if band {
-                // The band behind the cell already carries the accent.
-                (clear, theme.accent_foreground)
-            } else if is_today {
-                (theme.accent, theme.accent_foreground)
-            } else if outside {
-                (clear, theme.muted_foreground)
-            } else {
-                (clear, theme.foreground)
-            };
-            let paint = Paint { bg, fg, border: clear };
-
-            let day_button = div()
-                .id(("day", ix))
-                .size_full()
+            let weekdays = div()
                 .flex()
-                .items_center()
-                .justify_center()
-                .rounded(theme.radius)
-                .text_sm()
-                .when(is_today || selected, |this| this.font_weight(FontWeight::MEDIUM))
-                .cursor_pointer()
-                .on_hover(track_hover(&ease))
-                .on_click(move |_, window, cx| {
-                    match range {
-                        Some(range) => {
-                            if let Some(handler) = &on_range_change {
-                                handler(&range.extend(day), window, cx);
-                            }
-                        }
-                        None => {
-                            if let Some(handler) = &on_select {
-                                handler(&day, window, cx);
-                            }
-                        }
-                    }
-                    // Picking a neighbouring month's day brings that month into view.
-                    if outside {
-                        if let Some(handler) = &on_month_change {
-                            handler(&day.first_of_month(), window, cx);
-                        }
-                    }
-                })
-                .child(SharedString::from(day.day.to_string()));
+                .when(self.week_numbers, |this| this.child(div().w(cell).flex_none()))
+                .children((0..7).map(|offset| {
+                    let weekday = Weekday::ALL[(self.week_starts_on.index() + offset) % 7];
+                    div()
+                        .flex_1()
+                        .flex()
+                        .justify_center()
+                        // shadcn's `text-[0.8rem]`.
+                        .text_size(px(12.8))
+                        .line_height(px(22.4))
+                        .text_color(theme.muted_foreground)
+                        .child(weekday.short_name())
+                }));
 
-            div()
-                .size(CELL)
-                .flex_none()
-                .when(band, |this| {
-                    this.bg(theme.accent)
-                        .when(is_start, |this| this.rounded_l(theme.radius))
-                        .when(is_end, |this| this.rounded_r(theme.radius))
-                })
-                .child(ease_to(day_button, key, &ease, paint, cx, |this, paint| {
-                    this.bg(paint.bg).text_color(paint.fg)
-                }))
-        };
+            // Leading days from the previous month fill the first week; only as many weeks are
+            // drawn as the month spans unless `fixed_weeks` asks for six.
+            let lead = (month.weekday().index() + 7 - self.week_starts_on.index()) % 7;
+            let first_cell = month.add_days(-(lead as i64));
+            let weeks = if self.fixed_weeks {
+                6
+            } else {
+                (lead + days_in_month(month.year, month.month) as usize).div_ceil(7)
+            };
 
-        let mut rows = Vec::with_capacity(weeks);
-        for week in 0..weeks {
-            let cells: Vec<_> = (0..7).map(|col| day_cell(week * 7 + col)).collect();
-            rows.push(div().flex().children(cells));
+            let mut rows = Vec::with_capacity(weeks);
+            for week in 0..weeks {
+                let mut row = div().flex().mt_2();
+                if self.week_numbers {
+                    let number = first_cell.add_days(week as i64 * 7).week_number(self.week_starts_on);
+                    row = row.child(
+                        div()
+                            .size(cell)
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(12.8))
+                            .text_color(theme.muted_foreground)
+                            .child(SharedString::from(format!("{number:02}"))),
+                    );
+                }
+                for col in 0..7 {
+                    let ix = week * 7 + col;
+                    let day = first_cell.add_days(ix as i64);
+                    let outside = !day.same_month(month);
+                    let (is_start, is_end, in_range) = match range {
+                        Some(range) => (range.start == Some(day), range.end == Some(day), range.contains(day)),
+                        None => (false, false, false),
+                    };
+                    let complete = complete_range.is_some_and(|(start, end)| start != end);
+                    let middle = complete && in_range && !is_start && !is_end;
+                    let edge = complete && (is_start || is_end);
+                    let selected = match range {
+                        Some(_) => in_range,
+                        None => self.selected == Some(day),
+                    };
+                    let primary = match range {
+                        Some(_) => is_start || is_end,
+                        None => selected,
+                    };
+                    let is_today = self.today == Some(day);
+                    // Days past the months you can navigate to are left blank, as
+                    // react-day-picker hides them.
+                    let hidden = start_month.is_some_and(|start| day < start)
+                        || end_month.is_some_and(|end| day.first_of_month() > end);
+                    if hidden {
+                        row = row.child(div().size(cell).flex_none());
+                        continue;
+                    }
+                    let struck = self.struck.as_ref().is_some_and(|test| test(day));
+                    let disabled = struck || self.disabled.as_ref().is_some_and(|test| test(day));
+                    let note = self.note.as_ref().filter(|_| !outside).and_then(|note| note(day));
+
+                    let on_select = self.on_select.clone();
+                    let on_range_change = self.on_range_change.clone();
+                    let on_month_change = self.on_month_change.clone();
+
+                    // Keyed by date, so cells of a newly shown month mount fresh instead of fading.
+                    let key = ElementId::NamedChild(
+                        calendar_id.clone(),
+                        format!("day-{}-{}-{}-{}", index, day.year, day.month, day.day).into(),
+                    );
+                    let ease = ease_state(key.clone(), window, cx);
+                    let hovered = ease.read(cx).hovered && !primary && !disabled;
+                    let fg_rest = if outside || disabled { theme.muted_foreground } else { theme.foreground };
+                    // Selection and hover ease like shadcn's day buttons (`transition-all`).
+                    let (bg, fg) = if primary {
+                        (theme.primary, theme.primary_foreground)
+                    } else if middle {
+                        (theme.muted, theme.foreground)
+                    } else if hovered {
+                        (theme.muted, theme.foreground)
+                    } else {
+                        (clear, fg_rest)
+                    };
+                    let paint = Paint { bg, fg, border: clear };
+                    // A selected cell at the start or end of a week rounds its outer side.
+                    let first_col = col == 0;
+                    let last_col = col == 6;
+
+                    let mut day_button = div()
+                        .id(("day", index * 64 + ix))
+                        .size_full()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .items_center()
+                        .justify_center()
+                        .text_sm()
+                        .line_height(px(14.0))
+                        .map(|this| {
+                            if middle {
+                                this.when(first_col, |this| this.rounded_l(cell_radius))
+                                    .when(last_col, |this| this.rounded_r(cell_radius))
+                            } else if edge {
+                                this.rounded(cell_radius)
+                            } else {
+                                this.rounded(button_radius)
+                            }
+                        })
+                        .when(!disabled, |this| this.cursor_pointer())
+                        .on_hover(track_hover(&ease))
+                        .child(
+                            div()
+                                .when(struck, |this| {
+                                    this.line_through()
+                                })
+                                .child(SharedString::from(day.day.to_string())),
+                        )
+                        .children(note.map(|note| div().text_xs().opacity(0.7).child(note)));
+                    if !disabled {
+                        day_button = day_button.on_click(move |_, window, cx| {
+                            match range {
+                                Some(range) => {
+                                    if let Some(handler) = &on_range_change {
+                                        handler(&range.extend(day), window, cx);
+                                    }
+                                }
+                                None => {
+                                    if let Some(handler) = &on_select {
+                                        handler(&day, window, cx);
+                                    }
+                                }
+                            }
+                            // Picking a neighbouring month's day brings that month into view.
+                            if outside {
+                                if let Some(handler) = &on_month_change {
+                                    handler(&day.first_of_month(), window, cx);
+                                }
+                            }
+                        });
+                    }
+
+                    // The cell behind the button: today's muted square, and the muted band
+                    // that joins a range's ends to its middle.
+                    let cell_bg = if edge || (is_today && !middle) { theme.muted } else { clear };
+                    let half = cell / 2.0;
+                    row = row.child(
+                        div()
+                            .relative()
+                            .size(cell)
+                            .flex_none()
+                            .when(disabled && !struck, |this| this.opacity(0.5))
+                            .bg(cell_bg)
+                            .map(|this| {
+                                if edge {
+                                    this.when(is_start, |this| this.rounded_l(cell_radius))
+                                        .when(is_end, |this| this.rounded_r(cell_radius))
+                                } else if is_today && !selected {
+                                    this.rounded(cell_radius)
+                                } else {
+                                    this
+                                }
+                            })
+                            // The `after:` strip carries the band under the end's rounded side.
+                            .when(edge, |this| {
+                                this.child(
+                                    div()
+                                        .absolute()
+                                        .top_0()
+                                        .bottom_0()
+                                        .w(half.min(px(16.0)))
+                                        .bg(theme.muted)
+                                        .when(is_start && !is_end, |this| this.right_0())
+                                        .when(is_end && !is_start, |this| this.left_0()),
+                                )
+                            })
+                            .child(
+                                div().relative().size_full().child(ease_to(day_button, key, &ease, paint, cx, |this, paint| {
+                                    this.bg(paint.bg).text_color(paint.fg)
+                                })),
+                            ),
+                    );
+                }
+                rows.push(row);
+            }
+
+            month_views.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .w(grid_width)
+                    .child(caption)
+                    .child(div().flex().flex_col().child(weekdays).children(rows)),
+            );
         }
-        let grid = div().flex().flex_col().gap_2().children(rows);
 
         div()
             .id(self.id)
-            .flex()
-            .flex_col()
-            .gap_4()
-            .p(PADDING)
-            .w(CALENDAR_WIDTH)
+            .p(self.padding)
             .text_color(theme.foreground)
-            .child(header)
-            .child(div().flex().flex_col().gap_2().child(weekdays).child(grid))
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .gap(MONTH_GAP)
+                    .children(month_views)
+                    .child(nav),
+            )
+    }
+}
+
+impl Calendar {
+    /// One of the dropdown caption's pickers: the current value with a chevron, opening a list
+    /// of the months or years to jump to.
+    fn dropdown(
+        &self,
+        id: (&'static str, usize),
+        label: SharedString,
+        options: Vec<(SharedString, CivilDate)>,
+        current: CivilDate,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let key = ElementId::NamedChild(Arc::new(self.id.clone()), format!("{}-{}", id.0, id.1).into());
+        let open_state = window.use_keyed_state(key.clone(), cx, |_, _| false);
+        let open = *open_state.read(cx);
+        let handler = self.on_month_change.clone();
+        let selected_label = label.clone();
+
+        let trigger = div()
+            .id(key.clone())
+            .flex()
+            .items_center()
+            .gap_1()
+            .rounded(theme.radius_md())
+            .text_sm()
+            .font_weight(FontWeight::MEDIUM)
+            .line_height(px(20.0))
+            .cursor_pointer()
+            .child(label)
+            .child(svg().data(CHEVRON_DOWN).size(px(14.0)).text_color(theme.muted_foreground));
+
+        let list_state = open_state.clone();
+        let items = options.into_iter().enumerate().map(move |(ix, (text, target))| {
+            let handler = handler.clone();
+            let close = list_state.clone();
+            let chosen = text == selected_label;
+            div()
+                .id(("option", ix))
+                .flex()
+                .items_center()
+                .h(px(28.0))
+                .px_2()
+                .rounded(theme.radius_md())
+                .text_sm()
+                .cursor_pointer()
+                .when(chosen, |this| this.font_weight(FontWeight::MEDIUM))
+                .hover(|this| this.bg(theme.accent))
+                .on_click(move |_, window, cx| {
+                    close.update(cx, |open, cx| {
+                        *open = false;
+                        cx.notify();
+                    });
+                    if target != current {
+                        if let Some(handler) = &handler {
+                            handler(&target, window, cx);
+                        }
+                    }
+                })
+                .child(text)
+        });
+
+        let toggle = open_state.clone();
+        Popover::new(key, open)
+            .side(Side::Bottom)
+            .align(Align::Start)
+            .width(px(96.0))
+            .padded(false)
+            .on_open_change(move |open, _, cx| {
+                toggle.update(cx, |state, cx| {
+                    *state = *open;
+                    cx.notify();
+                })
+            })
+            .trigger(trigger)
+            .child(
+                div()
+                    .id("options")
+                    .max_h(px(240.0))
+                    .overflow_y_scroll()
+                    .p_1()
+                    .flex()
+                    .flex_col()
+                    .children(items),
+            )
     }
 }
 

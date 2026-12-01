@@ -12,16 +12,16 @@ pub struct RadioGroupChoiceCard {
     plan: Option<usize>,
 }
 
-// Starts on "Pro", so `Default` is written out instead of derived.
+// Starts on "Plus", so `Default` is written out instead of derived.
 impl Default for RadioGroupChoiceCard {
     fn default() -> Self {
-        Self { plan: Some(1) }
+        Self { plan: Some(0) }
     }
 }
 
 impl Render for RadioGroupChoiceCard {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().w(px(360.)).child(
+        div().w(px(384.)).child(
             RadioGroup::new("radio-group-choice-card", self.plan)
                 .cards(true)
                 .option_with_description("Plus", "For individuals and small teams.")

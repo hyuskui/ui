@@ -12,11 +12,10 @@ pub fn badge_variants() -> impl IntoElement {
     div()
         .flex()
         .flex_wrap()
-        .items_center()
         .gap_2()
         .child(Badge::new("Default"))
         .child(Badge::new("Secondary").variant(BadgeVariant::Secondary))
         .child(Badge::new("Destructive").variant(BadgeVariant::Destructive))
         .child(Badge::new("Outline").variant(BadgeVariant::Outline))
-        .child(Badge::new("Ghost").variant(BadgeVariant::Ghost))
+        .child(Badge::new("Ghost").id("ghost").variant(BadgeVariant::Ghost))
 }

@@ -10,7 +10,7 @@ use gpui::{div, prelude::*, px, Context, FontWeight, SharedString, Window};
 
 use crate::icons::{icon, ARROW_RIGHT};
 use crate::theme::ActiveTheme;
-use crate::ui::button::{Button, ButtonSize, ButtonVariant};
+use crate::ui::button::{Button, ButtonSize, ButtonStyle, ButtonVariant};
 use crate::ui::form::{field, Form, FormExt, Mode, Schema};
 use crate::ui::input_group::InputGroup;
 use crate::ui::onchain::{format_amount, format_bps, format_units, mul_div, parse_units, AmountError, BPS};
@@ -150,7 +150,7 @@ impl Render for BridgeCardPattern {
                     .gap_2()
                     .child(div().flex().flex_col().gap_1p5().child(label("From")).child(from_select))
                     .child(
-                        Button::new("swap-chains", "")
+                        Button::new("swap-chains", "").style(ButtonStyle::NewYork)
                             .variant(ButtonVariant::Ghost)
                             .icon_only()
                             .leading(icon(ARROW_RIGHT).size(px(16.0)).text_color(theme.foreground))
@@ -164,7 +164,7 @@ impl Render for BridgeCardPattern {
             .child(
                 f.field("amount").label("Amount").child(
                     InputGroup::new(input)
-                        .trailing(Button::new("max", "Max").variant(ButtonVariant::Secondary).size(ButtonSize::Xs).on_click(max))
+                        .trailing(Button::new("max", "Max").style(ButtonStyle::NewYork).variant(ButtonVariant::Secondary).size(ButtonSize::Xs).on_click(max))
                         .trailing(div().text_sm().text_color(theme.muted_foreground).child("USDC")),
                 ),
             )
@@ -191,7 +191,7 @@ impl Render for BridgeCardPattern {
             )
             .child(
                 div().flex().flex_col().child(
-                    Button::new("bridge", format!("Bridge to {to_name}")).size(ButtonSize::Lg).on_click(form.handle_submit_with(
+                    Button::new("bridge", format!("Bridge to {to_name}")).style(ButtonStyle::NewYork).size(ButtonSize::Lg).on_click(form.handle_submit_with(
                         move |values, _, cx| {
                             if let Ok(units) = parse_units(&values.amount, DECIMALS) {
                                 // The host builds the bridge transaction from `units`.

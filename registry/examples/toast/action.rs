@@ -26,12 +26,12 @@ impl Render for ToastAction {
             .items_center()
             .gap_4()
             .child(
-                Button::new("toast-action-trigger", "Archive email")
+                Button::new("toast-action-trigger", "Show Toast")
                     .variant(ButtonVariant::Outline)
                     .on_click(move |_, _, cx| {
                         let view = view.clone();
                         toast(
-                            Toast::new("Email archived").action("Undo", move |_, _, cx| {
+                            Toast::new("Event created").action("Undo", move |_, _, cx| {
                                 // The toast can outlive the view, so hold it weakly.
                                 view.update(cx, |this, cx| {
                                     this.undone += 1;

@@ -9,21 +9,27 @@ use crate::theme::ActiveTheme;
 use crate::ui::breadcrumb::Breadcrumb;
 use crate::ui::popover::{Align, Popover, Side};
 use crate::ui::separator::Separator;
-use crate::ui::sidebar::{Sidebar, SidebarCollapsible, SidebarGroup, SidebarMenuButton, SidebarTrigger};
+use crate::ui::sidebar::{SidebarStyle, Sidebar, SidebarCollapsible, SidebarGroup, SidebarMenuButton, SidebarTrigger};
 use crate::icons::{BLOCKS, CALENDAR, CHEVRON_DOWN, CIRCLE_HELP, COMMAND, ELLIPSIS, FILE, FOLDER, HOUSE, INBOX, SEARCH, SETTINGS_2, SPARKLES, STAR, TRASH_2};
 
-const FAVORITES: [&str; 5] = [
+const FAVORITES: [&str; 10] = [
     "Project Management & Task Tracking",
-    "Family Recipe Collection",
+    "Family Recipe Collection & Meal Planning",
     "Fitness Tracker & Workout Routines",
     "Book Notes & Reading List",
-    "Sustainable Gardening Tips",
+    "Sustainable Gardening Tips & Plant Care",
+    "Language Learning Progress & Resources",
+    "Home Renovation Ideas & Budget Tracker",
+    "Personal Finance & Investment Portfolio",
+    "Movie & TV Show Watchlist with Reviews",
+    "Daily Habit Tracker & Goal Setting",
 ];
-const WORKSPACES: [(&str, &[&str]); 4] = [
-    ("Personal Life Management", &["Daily Journal & Reflection", "Health & Wellness Tracking", "Personal Growth & Learning Goals"]),
+const WORKSPACES: [(&str, &[&str]); 5] = [
+    ("Personal Life Management", &["Daily Journal & Reflection", "Health & Wellness Tracker", "Personal Growth & Learning Goals"]),
     ("Professional Development", &["Career Objectives & Milestones", "Skill Acquisition & Training Log", "Networking Contacts & Events"]),
     ("Creative Projects", &["Writing Ideas & Story Outlines", "Art & Design Portfolio", "Music Composition & Practice Log"]),
-    ("Home Management", &["Household Budget & Expense Tracking", "Home Maintenance Schedule", "Family Calendar & Event Planning"]),
+    ("Home Management", &["Household Budget & Expense Tracking", "Home Maintenance Schedule & Tasks", "Family Calendar & Event Planning"]),
+    ("Travel & Adventure", &["Trip Planning & Itineraries", "Travel Bucket List & Inspiration", "Travel Journal & Photo Gallery"]),
 ];
 
 /// The page's actions menu, in groups.
@@ -34,11 +40,17 @@ const ACTIONS: [&[&str]; 4] = [
     &["Import", "Export"],
 ];
 
-#[derive(Default)]
 pub struct Sidebar10 {
     collapsed: bool,
     starred: bool,
     actions_open: bool,
+}
+
+impl Default for Sidebar10 {
+    /// Like shadcn's block, the page's actions menu starts open.
+    fn default() -> Self {
+        Self { collapsed: false, starred: false, actions_open: true }
+    }
 }
 
 impl Render for Sidebar10 {
@@ -51,26 +63,32 @@ impl Render for Sidebar10 {
             .button(SidebarMenuButton::new("inbox", "Inbox").icon(INBOX).badge("10"));
         let favorites = FAVORITES.iter().enumerate().fold(SidebarGroup::new().label("Favorites"), |group, (ix, name)| {
             group.button(SidebarMenuButton::new(("favorite", ix), *name).icon(FILE))
-        });
+        })
+        .button(SidebarMenuButton::new("more-favorites", "More").icon(ELLIPSIS).dimmed());
         let workspaces = WORKSPACES.iter().enumerate().fold(SidebarGroup::new().label("Workspaces"), |group, (ix, (name, pages))| {
             let row = pages.iter().enumerate().fold(
                 SidebarMenuButton::new(("workspace", ix), *name).icon(FOLDER).collapsible(false),
                 |row, (page_ix, page)| row.item(SidebarMenuButton::new(("workspace-page", ix * 10 + page_ix), *page)),
             );
             group.button(row)
-        });
+        })
+        .button(SidebarMenuButton::new("more-workspaces", "More").icon(ELLIPSIS).dimmed());
 
-        let sidebar = Sidebar::new("sidebar", self.collapsed)
+        let sidebar = Sidebar::new("sidebar", self.collapsed).style(SidebarStyle::NewYork)
             .collapsible(SidebarCollapsible::Offcanvas)
             .header(SidebarMenuButton::new("team", "Acme Inc").icon(COMMAND).trailing(svg().data(CHEVRON_DOWN).size(px(16.0))))
             .group(quick)
             .group(favorites)
             .group(workspaces)
-            .footer(SidebarMenuButton::new("calendar", "Calendar").icon(CALENDAR))
-            .footer(SidebarMenuButton::new("settings", "Settings").icon(SETTINGS_2))
-            .footer(SidebarMenuButton::new("templates", "Templates").icon(BLOCKS))
-            .footer(SidebarMenuButton::new("trash", "Trash").icon(TRASH_2))
-            .footer(SidebarMenuButton::new("help", "Help").icon(CIRCLE_HELP));
+            .group(
+                SidebarGroup::new()
+                    .pinned_bottom()
+                    .button(SidebarMenuButton::new("calendar", "Calendar").icon(CALENDAR))
+                    .button(SidebarMenuButton::new("settings", "Settings").icon(SETTINGS_2))
+                    .button(SidebarMenuButton::new("templates", "Templates").icon(BLOCKS))
+                    .button(SidebarMenuButton::new("trash", "Trash").icon(TRASH_2))
+                    .button(SidebarMenuButton::new("help", "Help").icon(CIRCLE_HELP)),
+            );
 
         let trigger = SidebarTrigger::new("toggle").on_click(cx.listener(|this, _, _, cx| {
             this.collapsed = !this.collapsed;
@@ -160,7 +178,7 @@ impl Render for Sidebar10 {
                             .items_center()
                             .gap_2()
                             .text_sm()
-                            .child(div().text_color(theme.muted_foreground).font_weight(FontWeight::MEDIUM).child("Edited Oct 08"))
+                            .child(div().text_color(theme.muted_foreground).font_weight(FontWeight::MEDIUM).child("Edit Oct 08"))
                             .child(star)
                             .child(actions),
                     ),

@@ -1,6 +1,5 @@
 use gpui::{
-    div, img, prelude::*, px, AnyElement, App, FontWeight, Hsla, Pixels, SharedString, SharedUri,
-    Window,
+    div, img, prelude::*, px, svg, AnyElement, App, Hsla, Pixels, SharedString, SharedUri, Window,
 };
 
 use crate::theme::ActiveTheme;
@@ -32,7 +31,8 @@ impl From<Pixels> for AvatarSize {
     }
 }
 
-/// Space the group's background shows around each avatar, so overlaps read as separate faces.
+/// shadcn's `ring-2 ring-background` around grouped avatars and the badge, so overlaps read as
+/// separate faces.
 const RING: Pixels = px(2.0);
 
 /// A round image with initials shown while it loads or when it is missing.
@@ -42,7 +42,9 @@ pub struct Avatar {
     fallback: SharedString,
     size: AvatarSize,
     badge: Option<Option<Hsla>>,
+    badge_icon: Option<&'static [u8]>,
     grayscale: bool,
+    radius: Option<Pixels>,
 }
 
 impl Avatar {
@@ -52,7 +54,9 @@ impl Avatar {
             fallback: fallback.into(),
             size: AvatarSize::default(),
             badge: None,
+            badge_icon: None,
             grayscale: false,
+            radius: None,
         }
     }
 
@@ -72,9 +76,17 @@ impl Avatar {
         self
     }
 
+    /// Rounds the corners by `radius` instead of drawing a circle, e.g. `theme.radius_lg()` for
+    /// shadcn's `rounded-lg` avatar. The image, fallback and outline follow it; the badge stays
+    /// a round dot on the corner.
+    pub fn radius(mut self, radius: impl Into<Pixels>) -> Self {
+        self.radius = Some(radius.into());
+        self
+    }
+
     /// A status dot at the bottom right, in the theme's primary color.
     pub fn badge(mut self) -> Self {
-        self.badge = Some(None);
+        self.badge = Some(self.badge.flatten());
         self
     }
 
@@ -83,38 +95,70 @@ impl Avatar {
         self.badge = Some(Some(color.into()));
         self
     }
+
+    /// An 8px icon inside the badge, such as a plus, drawn in the primary foreground color.
+    /// Small avatars hide it, like shadcn: their 8px dot has no room for it.
+    pub fn badge_icon(mut self, svg: &'static [u8]) -> Self {
+        self.badge = Some(self.badge.flatten());
+        self.badge_icon = Some(svg);
+        self
+    }
 }
 
 impl RenderOnce for Avatar {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
-        let (bg, fg, ring, primary) =
-            (theme.muted, theme.muted_foreground, theme.background, theme.primary);
+        let (bg, fg, ring, primary, primary_fg, border) = (
+            theme.muted,
+            theme.muted_foreground,
+            theme.background,
+            theme.primary,
+            theme.primary_foreground,
+            theme.border,
+        );
+        let dark = theme.background.l < 0.5;
         let size = self.size.pixels();
+        // A radius of half the size or more is a circle, shadcn's default `rounded-full`.
+        let corner = self.radius.unwrap_or(size / 2.0);
         let initials = self.fallback;
         let text_small = size < px(28.0);
         let fallback = move || {
             // GPUI's overflow_hidden does not clip to rounded corners, so round the fill too.
             div()
                 .size_full()
-                .rounded_full()
+                .rounded(corner)
                 .flex()
                 .items_center()
                 .justify_center()
                 .bg(bg)
                 .text_color(fg)
                 .map(|this| if text_small { this.text_xs() } else { this.text_sm() })
-                .font_weight(FontWeight::MEDIUM)
                 .child(initials.clone())
                 .into_any_element()
         };
 
+        // shadcn outlines every avatar with a 1px `border-border` that blends `darken` in light
+        // mode and `lighten` in dark mode. Over the fallback fill and over any image in dark
+        // mode that blend equals plain `border`. GPUI can't blend over a light image, so a 10%
+        // black line stands in: invisible on dark edges, the border gray on white ones.
+        let outline = if self.src.is_some() && !dark {
+            gpui::black().opacity(0.1)
+        } else {
+            border
+        };
+
         let face = div()
             .size_full()
-            .rounded_full()
+            .rounded(corner)
             .overflow_hidden()
             .map(|this| match self.src {
-                Some(src) => this.child(img(src).size_full().rounded_full().grayscale(self.grayscale).with_fallback(fallback)),
+                Some(src) => this.child(
+                    img(src)
+                        .size_full()
+                        .rounded(corner)
+                        .grayscale(self.grayscale)
+                        .with_fallback(fallback),
+                ),
                 None => this.child(fallback()),
             });
 
@@ -123,21 +167,51 @@ impl RenderOnce for Avatar {
             .size(size)
             .flex_none()
             .child(face)
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(corner)
+                    .border_1()
+                    .border_color(outline),
+            )
             .when_some(self.badge, |this, color| {
-                // Scales with the avatar: 10px on the default 32px size, like shadcn's size-2.5.
-                let dot = (size * 0.3125).max(px(8.0));
+                let (dot, icon) = match self.size {
+                    AvatarSize::Sm => (px(8.0), None),
+                    AvatarSize::Default => (px(10.0), self.badge_icon),
+                    AvatarSize::Lg => (px(12.0), self.badge_icon),
+                    AvatarSize::Custom(size) => (
+                        px((size.as_f32() * 0.3125).round().max(8.0)),
+                        self.badge_icon.filter(|_| size >= px(32.0)),
+                    ),
+                };
+                // The dot sits flush with the avatar's bottom right corner and its ring spills
+                // past the edge, like shadcn's `right-0 bottom-0 ring-2`.
                 this.child(
                     div()
                         .absolute()
-                        .right(px(-RING.as_f32() / 2.0))
-                        .bottom(px(-RING.as_f32() / 2.0))
+                        .right(-RING)
+                        .bottom(-RING)
                         .size(dot + RING * 2.0)
                         .rounded_full()
                         .bg(ring)
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(div().size(dot).rounded_full().bg(color.unwrap_or(primary))),
+                        .child(
+                            div()
+                                .size(dot)
+                                .rounded_full()
+                                .bg(color.unwrap_or(primary))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .when_some(icon, |this, icon| {
+                                    this.child(
+                                        svg().data(icon).size(px(8.0)).text_color(primary_fg),
+                                    )
+                                }),
+                        ),
                 )
             })
     }
@@ -149,6 +223,7 @@ impl RenderOnce for Avatar {
 pub struct AvatarGroup {
     avatars: Vec<AnyElement>,
     count: Option<SharedString>,
+    count_icon: Option<&'static [u8]>,
     size: AvatarSize,
 }
 
@@ -169,9 +244,15 @@ impl AvatarGroup {
         self
     }
 
-    /// Any label in the count bubble, e.g. an icon glyph or "99+".
+    /// Any label in the count bubble, e.g. "99+".
     pub fn count_label(mut self, label: impl Into<SharedString>) -> Self {
         self.count = Some(label.into());
+        self
+    }
+
+    /// An icon in the count bubble instead of a label, such as a plus to invite more people.
+    pub fn count_icon(mut self, svg: &'static [u8]) -> Self {
+        self.count_icon = Some(svg);
         self
     }
 }
@@ -190,10 +271,13 @@ impl RenderOnce for AvatarGroup {
         // shadcn's -space-x-2: each avatar overlaps the previous one by 8px.
         let overlap = px(-8.0) - RING;
 
+        // The ring is a box-shadow in CSS and takes no space, so the negative margin cancels
+        // the padding that draws it here: the group lays out exactly like the bare avatars.
         let ringed = move |ix: usize, child: AnyElement| {
             div()
                 .flex_none()
                 .rounded_full()
+                .m(-RING)
                 .p(RING)
                 .bg(ring)
                 .when(ix > 0, |this| this.ml(overlap))
@@ -206,7 +290,12 @@ impl RenderOnce for AvatarGroup {
             .enumerate()
             .map(|(ix, child)| ringed(ix, child).into_any_element())
             .collect();
-        if let Some(label) = self.count {
+        if self.count.is_some() || self.count_icon.is_some() {
+            let icon_size = match self.size {
+                AvatarSize::Sm => px(12.0),
+                AvatarSize::Lg => px(20.0),
+                _ => px(16.0),
+            };
             let bubble = div()
                 .size(size)
                 .rounded_full()
@@ -215,8 +304,11 @@ impl RenderOnce for AvatarGroup {
                 .items_center()
                 .justify_center()
                 .text_color(muted_fg)
-                .map(|this| if size < px(28.0) { this.text_xs() } else { this.text_sm() })
-                .child(label)
+                .text_sm()
+                .children(self.count)
+                .when_some(self.count_icon, |this, icon| {
+                    this.child(svg().data(icon).size(icon_size).text_color(muted_fg))
+                })
                 .into_any_element();
             let ix = items.len();
             items.push(ringed(ix, bubble).into_any_element());

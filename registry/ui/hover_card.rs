@@ -1,31 +1,32 @@
 use std::time::Duration;
 
 use gpui::{
-    anchored, canvas, deferred, div, point, prelude::*, px, AnyElement, App, Bounds, BoxShadow,
-    Context, DispatchPhase, ElementId, HitboxBehavior, Hsla, MouseExitEvent, MouseMoveEvent,
-    Pixels, Point, ScrollEvent, Size, Task, Window,
+    anchored, canvas, deferred, div, prelude::*, px, AnyElement, App, Bounds, Context,
+    DispatchPhase, ElementId, HitboxBehavior, MouseExitEvent, MouseMoveEvent, Pixels, Point,
+    ScrollEvent, Size, Task, Window,
 };
 
 use crate::theme::{ActiveTheme, OverlayHost};
-use crate::ui::popover::{animate_overlay, animation_clock, ease, placement, Align, Presence, Side, Transition, SLIDE_IN};
+use crate::ui::popover::{
+    animate_overlay, animation_clock, box_shadow, content_shadow, fade_shadow, placement, placement_with, Align,
+    Presence, Side, Transition, SLIDE_IN,
+};
 
-/// Radix's defaults: a deliberate hover opens the card, a brief exit doesn't close it.
-const OPEN_DELAY: Duration = Duration::from_millis(700);
+/// Base UI's preview card defaults: a deliberate hover opens the card, a brief exit doesn't
+/// close it.
+const OPEN_DELAY: Duration = Duration::from_millis(600);
 const CLOSE_DELAY: Duration = Duration::from_millis(300);
+/// shadcn's `HoverCardContent` defaults: 4px from the trigger, and shifted 4px along it.
+const SIDE_OFFSET: Pixels = px(4.0);
+const ALIGN_OFFSET: Pixels = px(4.0);
 /// How long an opening card waits for a host to grow the frame before showing anyway.
 const HOST_WAIT: Duration = Duration::from_millis(150);
-/// shadcn's hover card animates in and out over 100ms (`duration-100`), quicker than a popover.
-const TRANSITION: Transition = Transition {
-    enter: Duration::from_millis(100),
-    exit: Duration::from_millis(100),
-    easing: ease,
-};
 
 /// How the card itself looks.
 #[derive(Clone, Copy, Default, PartialEq)]
 pub enum HoverCardVariant {
-    /// shadcn's default style: 10px corners, 10px padding, a faint ring in place of a border,
-    /// and a medium shadow.
+    /// shadcn's base-nova style: `rounded-lg` corners, 10px padding, the popover background, a
+    /// faint ring in place of a border, and a medium shadow.
     #[default]
     Default,
     /// shadcn's Rhea style: 22px corners, a faint ring in place of the border, and a large
@@ -134,7 +135,7 @@ impl HoverCard {
         self
     }
 
-    /// How long the pointer must rest on the trigger before the card opens. Defaults to 700ms.
+    /// How long the pointer must rest on the trigger before the card opens. Defaults to 600ms.
     pub fn open_delay(mut self, delay: Duration) -> Self {
         self.open_delay = delay;
         self
@@ -185,7 +186,7 @@ impl RenderOnce for HoverCard {
                 window.request_animation_frame();
             }
 
-            let frame = state.presence.update(state.open && !waiting, TRANSITION, window, cx);
+            let frame = state.presence.update(state.open && !waiting, Transition::CONTENT, window, cx);
             state.visible = frame.visible();
             // Counts as an overlay while waiting too, since that is what grows the frame.
             let marked = state.trigger_bounds.is_some() && (frame.visible() || waiting);
@@ -202,21 +203,21 @@ impl RenderOnce for HoverCard {
         let shadows = if rhea {
             let ring = theme.foreground.opacity(if theme.background.l > 0.5 { 0.05 } else { 0.1 });
             vec![
-                shadow(ring, 0.0, 0.0, 1.0),
-                shadow(gpui::black().opacity(0.1), 10.0, 15.0, -3.0),
-                shadow(gpui::black().opacity(0.1), 4.0, 6.0, -4.0),
+                box_shadow(ring, 0.0, 0.0, 1.0),
+                box_shadow(gpui::black().opacity(0.1), 10.0, 15.0, -3.0),
+                box_shadow(gpui::black().opacity(0.1), 4.0, 6.0, -4.0),
             ]
         } else {
-            vec![
-                shadow(theme.foreground.opacity(0.1), 0.0, 0.0, 1.0),
-                shadow(gpui::black().opacity(0.1), 4.0, 6.0, -1.0),
-                shadow(gpui::black().opacity(0.1), 2.0, 4.0, -2.0),
-            ]
+            fade_shadow(content_shadow(theme), frame.value)
         };
 
         let side = self.side;
         let card = trigger_bounds.filter(|_| frame.visible()).map(|bounds| {
-            let (anchor, corner, offset) = placement(self.side, self.align);
+            let (anchor, corner, offset) = if rhea {
+                placement(self.side, self.align)
+            } else {
+                placement_with(self.side, self.align, SIDE_OFFSET, ALIGN_OFFSET)
+            };
             let hover_state = state.clone();
             deferred(
                 anchored()
@@ -229,15 +230,16 @@ impl RenderOnce for HoverCard {
                             .id("hover-card-content")
                             .when(frame.opening, |this| this.occlude())
                             .w(self.width)
-                            .bg(theme.background)
-                            .text_color(theme.foreground)
                             .text_sm()
                             .map(|this| {
                                 if rhea {
-                                    this.p_4().rounded(px(22.0))
+                                    this.bg(theme.background).text_color(theme.foreground).p_4().rounded(px(22.0))
                                 } else {
-                                    // `rounded-lg`, one step above the theme's radius.
-                                    this.p(px(10.0)).rounded(theme.radius + px(2.0))
+                                    this.bg(theme.card)
+                                        .text_color(theme.card_foreground)
+                                        .p(px(10.0))
+                                        .line_height(px(20.0))
+                                        .rounded(theme.radius_lg())
                                 }
                             })
                             .shadow(shadows)
@@ -342,15 +344,5 @@ impl RenderOnce for HoverCard {
             .child(trigger)
             .child(pointer)
             .children(card)
-    }
-}
-
-fn shadow(color: Hsla, offset_y: f32, blur: f32, spread: f32) -> BoxShadow {
-    BoxShadow {
-        color,
-        offset: point(px(0.0), px(offset_y)),
-        blur_radius: px(blur),
-        spread_radius: px(spread),
-        inset: false,
     }
 }

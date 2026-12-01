@@ -6,14 +6,14 @@
 use gpui::{div, prelude::*, px, svg, App, FontWeight, Window};
 
 use crate::theme::ActiveTheme;
-use crate::ui::card::Card;
+use crate::ui::card::{Card, CardStyle};
 use crate::ui::chart::{Chart, ChartKind, ChartSeries, Indicator};
 use crate::icons::TRENDING_UP;
 
 pub fn chart_bar_multiple(_window: &mut Window, cx: &mut App) -> impl IntoElement {
     // Fills the preview, so cards in a grid row line up at the top.
     div().size_full().child(
-        Card::new()
+        Card::new().style(CardStyle::NewYork)
             .title("Bar Chart - Multiple")
             .description("January - June 2024")
             .child(

@@ -1,62 +1,76 @@
 //! Form
 //!
-//! A complete form: fields in a grid, a multi-line address and actions at the end. Submit is
-//! enabled once every required field has a value.
-//! @order 10
+//! A complete form: name, email with help text, phone and country side by side, an address and
+//! the actions.
+//! @order 13
 
-use gpui::{div, prelude::*, px, App, Window};
+use gpui::{div, prelude::*, px, App, SharedString, Window};
 
 use crate::ui::button::{Button, ButtonVariant};
 use crate::ui::field::Field;
 use crate::ui::input::TextInput;
+use crate::ui::select::{Select, SelectOption};
+
+const COUNTRIES: [(&str, &str); 3] = [("us", "United States"), ("uk", "United Kingdom"), ("ca", "Canada")];
 
 pub fn input_form(window: &mut Window, cx: &mut App) -> impl IntoElement {
-    let name = window.use_keyed_state("input-form-name", cx, |_, cx| {
-        TextInput::new(cx).placeholder("Jordan Lee")
-    });
+    let name = window.use_keyed_state("input-form-name", cx, |_, cx| TextInput::new(cx).placeholder("Evil Rabbit"));
     let email = window.use_keyed_state("input-form-email", cx, |_, cx| {
-        TextInput::new(cx).placeholder("name@example.com")
+        TextInput::new(cx).placeholder("john@example.com")
     });
     let phone = window.use_keyed_state("input-form-phone", cx, |_, cx| {
         TextInput::new(cx).placeholder("+1 (555) 123-4567")
     });
-    let address = window.use_keyed_state("input-form-address", cx, |_, cx| {
-        TextInput::new(cx).placeholder("123 Main St").multi_line(2)
-    });
+    let address = window.use_keyed_state("input-form-address", cx, |_, cx| TextInput::new(cx).placeholder("123 Main St"));
+    let country = window.use_keyed_state("input-form-country", cx, |_, _| SharedString::from("us"));
+    let open = window.use_keyed_state("input-form-country-open", cx, |_, _| false);
 
-    let complete = [&name, &email]
+    let select = COUNTRIES
         .iter()
-        .all(|input| !input.read(cx).text().trim().is_empty());
-    let inputs = [name.clone(), email.clone(), phone.clone(), address.clone()];
+        .fold(
+            Select::new("input-form-country-select", Some(country.read(cx).clone()), *open.read(cx)).width(px(184.)),
+            |select, (value, label)| select.option(SelectOption::new(*value, *label)),
+        )
+        .on_open_change({
+            let open = open.clone();
+            move |next, _, cx| open.update(cx, |open, cx| {
+                *open = *next;
+                cx.notify();
+            })
+        })
+        .on_change(move |value: &SharedString, _, cx| {
+            country.update(cx, |country, cx| {
+                *country = value.clone();
+                cx.notify();
+            })
+        });
 
+    // `FieldGroup`: 20px between fields; the phone and country share a row 16px apart.
     div()
-        .w(px(420.))
+        .w(px(384.))
         .flex()
         .flex_col()
-        .gap_6()
-        .child(Field::new().label("Name").required(true).child(name))
+        .gap_5()
+        .child(Field::new().label("Name").child(name))
+        .child(
+            Field::new()
+                .label("Email")
+                .description("We'll never share your email with anyone.")
+                .child(email),
+        )
         .child(
             div()
                 .flex()
                 .gap_4()
-                .child(div().flex_1().child(Field::new().label("Email").required(true).child(email)))
-                .child(div().flex_1().child(Field::new().label("Phone").child(phone))),
+                .child(div().flex_1().child(Field::new().label("Phone").child(phone)))
+                .child(div().flex_1().child(Field::new().label("Country").child(select))),
         )
         .child(Field::new().label("Address").child(address))
         .child(
             div()
                 .flex()
-                .justify_end()
                 .gap_2()
-                .child(
-                    Button::new("input-form-cancel", "Cancel")
-                        .variant(ButtonVariant::Outline)
-                        .on_click(move |_, window, cx| {
-                            for input in &inputs {
-                                input.update(cx, |input, cx| input.set_text("", window, cx));
-                            }
-                        }),
-                )
-                .child(Button::new("input-form-submit", "Submit").disabled(!complete)),
+                .child(Button::new("input-form-cancel", "Cancel").variant(ButtonVariant::Outline))
+                .child(Button::new("input-form-submit", "Submit")),
         )
 }

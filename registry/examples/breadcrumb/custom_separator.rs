@@ -15,5 +15,16 @@ pub fn breadcrumb_custom_separator(_window: &mut Window, cx: &mut App) -> impl I
         .item("Home")
         .item("Components")
         .item("Breadcrumb")
-        .separator(move || div().flex_none().size(px(4.0)).rounded_full().bg(color))
+        .separator(move || dot(color))
+}
+
+/// Lucide's dot at 14px: a 2.3px disc in the middle of the icon's box.
+fn dot(color: gpui::Hsla) -> impl IntoElement {
+    div()
+        .flex_none()
+        .size(px(14.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(div().size(px(14.0 * 4.0 / 24.0)).rounded_full().bg(color))
 }

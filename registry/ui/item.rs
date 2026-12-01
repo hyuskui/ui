@@ -105,7 +105,7 @@ impl Item {
         self
     }
 
-    /// Overrides the corner radius, which defaults to the theme's plus 2px (shadcn's rounded-lg).
+    /// Overrides the corner radius, which defaults to shadcn's rounded-lg.
     pub fn radius(mut self, radius: impl Into<Pixels>) -> Self {
         self.radius = Some(radius.into());
         self
@@ -177,8 +177,7 @@ impl RenderOnce for Item {
             .gap(gap)
             .px(pad_x)
             .py(pad_y)
-            // rounded-lg: the theme radius is shadcn's rounded-md, 2px tighter.
-            .rounded(self.radius.unwrap_or(theme.radius + px(2.0)))
+            .rounded(self.radius.unwrap_or(theme.radius_lg()))
             // Every variant keeps a 1px border so rows line up when variants are mixed.
             .border_1()
             .border_color(gpui::transparent_black())

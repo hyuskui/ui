@@ -171,6 +171,9 @@ pub struct Chart {
     tooltip_label: bool,
     indicator: Indicator,
     bar_radius: Pixels,
+    grid: bool,
+    recharts_ticks: bool,
+    x_label_every: Option<usize>,
     format: Option<Formatter>,
 }
 
@@ -202,6 +205,9 @@ impl Chart {
             tooltip_label: true,
             indicator: Indicator::Dot,
             bar_radius: px(4.0),
+            grid: true,
+            recharts_ticks: false,
+            x_label_every: None,
             format: None,
         }
     }
@@ -279,6 +285,27 @@ impl Chart {
     /// Height of the plot, without axis labels and legend.
     pub fn height(mut self, height: Pixels) -> Self {
         self.height = height;
+        self
+    }
+
+    /// The value grid lines behind the plot, like Recharts' `<CartesianGrid vertical={false} />`.
+    /// On by default.
+    pub fn grid(mut self, grid: bool) -> Self {
+        self.grid = grid;
+        self
+    }
+
+    /// Picks the value axis's step the way Recharts does (a rough step of 76 rounds to 80, not
+    /// 100), so bars stand at the same heights as in a Recharts chart with the same data.
+    pub fn recharts_ticks(mut self, recharts_ticks: bool) -> Self {
+        self.recharts_ticks = recharts_ticks;
+        self
+    }
+
+    /// Labels every `n`-th category on the bottom axis, counting back from the last one, like
+    /// Recharts' `preserveEnd` interval. By default the step is picked from the category count.
+    pub fn x_label_every(mut self, n: usize) -> Self {
+        self.x_label_every = Some(n.max(1));
         self
     }
 
@@ -449,6 +476,18 @@ fn default_value_text(value: f64) -> SharedString {
     if value.fract() == 0.0 && value.abs() < 1e15 { format!("{value:.0}").into() } else { format!("{value:.2}").into() }
 }
 
+/// Tailwind's `shadow-xl`, the tooltip's shadow in nova.
+fn tooltip_shadow() -> Vec<gpui::BoxShadow> {
+    let layer = |y: f32, blur: f32, spread: f32| gpui::BoxShadow {
+        color: gpui::black().opacity(0.1),
+        offset: gpui::point(px(0.0), px(y)),
+        blur_radius: px(blur),
+        spread_radius: px(spread),
+        inset: false,
+    };
+    vec![layer(20.0, 25.0, -5.0), layer(8.0, 10.0, -6.0)]
+}
+
 /// A small mark in a series' color, as the tooltip and legend show it.
 fn swatch(indicator: Indicator, color: Hsla) -> Option<gpui::AnyElement> {
     let mark = match indicator {
@@ -458,6 +497,110 @@ fn swatch(indicator: Indicator, color: Hsla) -> Option<gpui::AnyElement> {
         Indicator::Dashed => div().w(px(0.0)).h(px(16.0)).border_l_1().border_dashed().border_color(color),
     };
     Some(mark.flex_none().into_any_element())
+}
+
+/// A chart tooltip on its own, as shadcn's `ChartTooltipContent` draws it: an optional label,
+/// then a row per series with its indicator, name and value. With one row and a line or dashed
+/// indicator, the label sits beside the indicator, above the name.
+#[derive(IntoElement)]
+pub struct ChartTooltipContent {
+    label: Option<SharedString>,
+    rows: Vec<(SharedString, SharedString, Hsla)>,
+    indicator: Indicator,
+    width: Option<Pixels>,
+}
+
+impl ChartTooltipContent {
+    pub fn new() -> Self {
+        Self { label: None, rows: Vec::new(), indicator: Indicator::Dot, width: None }
+    }
+
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// One series: its name, its value as shown, and its color.
+    pub fn row(mut self, name: impl Into<SharedString>, value: impl Into<SharedString>, color: Hsla) -> Self {
+        self.rows.push((name.into(), value.into(), color));
+        self
+    }
+
+    pub fn indicator(mut self, indicator: Indicator) -> Self {
+        self.indicator = indicator;
+        self
+    }
+
+    /// A fixed width instead of shrinking to fit, from a minimum of 128px.
+    pub fn width(mut self, width: impl Into<Pixels>) -> Self {
+        self.width = Some(width.into());
+        self
+    }
+}
+
+impl Default for ChartTooltipContent {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl RenderOnce for ChartTooltipContent {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = cx.theme();
+        let nest = self.rows.len() == 1 && self.indicator != Indicator::Dot;
+        let label = |label: SharedString| div().font_weight(FontWeight::MEDIUM).text_color(theme.foreground).child(label);
+        let rows = self.rows.into_iter().map(|(name, value, color)| {
+            // Line and dashed marks stretch to the row's height; a dot sits centered.
+            let mark = match self.indicator {
+                Indicator::None => None,
+                Indicator::Dot => Some(div().size(px(10.0)).rounded(px(2.0)).bg(color)),
+                Indicator::Line => Some(div().w(px(4.0)).rounded(px(2.0)).bg(color)),
+                Indicator::Dashed => Some(div().w(px(0.0)).border_1().border_dashed().border_color(color)),
+            };
+            div()
+                .flex()
+                .w_full()
+                .gap_2()
+                .map(|this| if self.indicator == Indicator::Dot { this.items_center() } else { this.items_stretch() })
+                .children(mark.map(|mark| mark.flex_none()))
+                .child(
+                    // `leading-none`
+                    div()
+                        .flex_1()
+                        .flex()
+                        .justify_between()
+                        .items_end()
+                        .line_height(px(12.0))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(6.0))
+                                .when_some(self.label.clone().filter(|_| nest), |this, text| this.child(label(text)))
+                                .child(div().text_color(theme.muted_foreground).child(name)),
+                        )
+                        .child(div().font_family(MONO).font_weight(FontWeight::MEDIUM).text_color(theme.foreground).child(value)),
+                )
+        });
+        // nova's `cn-chart-tooltip`.
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .min_w(px(128.0))
+            .when_some(self.width, |this, width| this.w(width))
+            .px(px(10.0))
+            .py(px(6.0))
+            .rounded(theme.radius_lg())
+            .border_1()
+            .border_color(theme.border.opacity(0.5))
+            .bg(theme.background)
+            .shadow(tooltip_shadow())
+            .text_xs()
+            .line_height(px(16.0))
+            .when_some(self.label.clone().filter(|_| !nest), |this, text| this.child(label(text)))
+            .children(rows)
+    }
 }
 
 impl RenderOnce for Chart {
@@ -505,7 +648,11 @@ impl RenderOnce for Chart {
                 .flatten()
                 .flatten()
                 .fold((0.0f64, 0.0f64), |(lo, hi), span| (lo.min(span.lo), hi.max(span.hi)));
-            LinearScale::nice(lo, hi, TICKS)
+            if self.recharts_ticks {
+                LinearScale::recharts(lo, hi, TICKS)
+            } else {
+                LinearScale::nice(lo, hi, TICKS)
+            }
         };
         let ticks = scale.ticks();
 
@@ -555,6 +702,7 @@ impl RenderOnce for Chart {
                 inside_labels: self.inside_labels && horizontal,
                 active: self.active,
                 bar_radius: self.bar_radius,
+                grid: self.grid,
             };
             canvas(
                 |_, _, _| {},
@@ -621,31 +769,35 @@ impl RenderOnce for Chart {
             let rows = self.series.iter().enumerate().filter(|(s, _)| visible[*s]).filter_map(|(s, series)| {
                 let value = values[s][ix]?;
                 Some(
+                    // `leading-none` rows.
                     div()
                         .flex()
                         .items_center()
                         .gap_2()
+                        .line_height(px(12.0))
                         .children(match series.icon {
                             Some(icon) => Some(svg().data(icon).flex_none().size(px(12.0)).text_color(theme.muted_foreground).into_any_element()),
                             None => swatch(self.indicator, colors[s][ix]),
                         })
                         .child(div().flex_1().text_color(theme.muted_foreground).child(series.label.clone()))
-                        .child(div().pl_4().font_family(MONO).text_color(theme.foreground).child(value_text(value))),
+                        .child(div().pl_4().font_family(MONO).font_weight(FontWeight::MEDIUM).text_color(theme.foreground).child(value_text(value))),
                 )
             });
+            // nova's `cn-chart-tooltip`: `min-w-32 gap-1.5 rounded-lg border border-border/50
+            // px-2.5 py-1.5 text-xs shadow-xl`.
             let card = div()
                 .absolute()
-                .min_w(px(136.0))
+                .min_w(px(128.0))
                 .flex()
                 .flex_col()
                 .gap(px(6.0))
                 .px(px(10.0))
-                .py(px(8.0))
-                .rounded(theme.radius)
+                .py(px(6.0))
+                .rounded(theme.radius_lg())
                 .border_1()
-                .border_color(theme.border)
+                .border_color(theme.border.opacity(0.5))
                 .bg(theme.background)
-                .shadow_lg()
+                .shadow(tooltip_shadow())
                 .when(self.tooltip_label, |this| {
                     let category = &self.categories[ix];
                     let title = self.tooltip_title.as_ref().map_or_else(|| category.clone(), |title| title(category));
@@ -704,7 +856,8 @@ impl RenderOnce for Chart {
 
         // The axis along the bottom: categories for vertical charts, values for horizontal bars.
         // Many categories (a day per point) get every n-th label, so labels never overlap.
-        let every = count.div_ceil(MAX_X_LABELS).max(1);
+        let every = self.x_label_every.unwrap_or_else(|| count.div_ceil(MAX_X_LABELS).max(1));
+        let from_end = self.x_label_every.is_some();
         let bottom_axis = self.x_axis.then(|| {
             let row = div().pt_2().when_some(left_width, |this, width| this.pl(width));
             if horizontal {
@@ -728,7 +881,9 @@ impl RenderOnce for Chart {
                         .flex()
                         .justify_center()
                         .whitespace_nowrap()
-                        .when(ix % every == 0, |this| this.child(category.clone()))
+                        .when(if from_end { (count - 1 - ix) % every == 0 } else { ix % every == 0 }, |this| {
+                            this.child(category.clone())
+                        })
                 }))
             }
         });
@@ -814,6 +969,7 @@ struct PlotStyle {
     inside_labels: bool,
     active: Option<usize>,
     bar_radius: Pixels,
+    grid: bool,
 }
 
 /// How far a chart's draw-in has run, and the points it runs from.
@@ -881,7 +1037,7 @@ fn paint_plot(
     value_text: &dyn Fn(f64) -> SharedString,
     theme: &Theme,
 ) {
-    let PlotStyle { kind, stacked, horizontal, curve, dots, gradient, labels, category_labels, inside_labels, active, bar_radius } = style;
+    let PlotStyle { kind, stacked, horizontal, curve, dots, gradient, labels, category_labels, inside_labels, active, bar_radius, grid } = style;
     let PlotData { spans, visible, colors, base_colors, ticks, categories } = data;
     let count = spans.first().map_or(0, Vec::len);
     let ox = f32::from(bounds.origin.x);
@@ -897,7 +1053,7 @@ fn paint_plot(
         // Values run left to right, categories top to bottom.
         let bands = BandScale { count, length: height };
         let x = |value: f64| ox + width * (1.0 - scale.ratio(value));
-        for &tick in ticks {
+        for &tick in ticks.iter().filter(|_| grid) {
             let left = x(tick).round().min(ox + width - 1.0);
             window.paint_quad(fill(rect(left, oy, left + 1.0, oy + height), theme.border));
         }
@@ -934,7 +1090,7 @@ fn paint_plot(
     let x = |ix: usize| ox + bands.center(ix);
 
     // Grid lines are 1px quads, not stroked paths, so they stay crisp on every backend.
-    for &tick in ticks {
+    for &tick in ticks.iter().filter(|_| grid) {
         let top = y(tick).round().min(oy + height - 1.0);
         window.paint_quad(fill(rect(ox, top, ox + width, top + 1.0), theme.border));
     }
@@ -1774,26 +1930,27 @@ impl RenderOnce for RadarChart {
                 .absolute()
                 .top_0()
                 .right_0()
-                .min_w(px(120.0))
+                .min_w(px(128.0))
                 .flex()
                 .flex_col()
                 .gap(px(6.0))
                 .px(px(10.0))
-                .py(px(8.0))
-                .rounded(theme.radius)
+                .py(px(6.0))
+                .rounded(theme.radius_lg())
                 .border_1()
-                .border_color(theme.border)
+                .border_color(theme.border.opacity(0.5))
                 .bg(theme.background)
-                .shadow_lg()
+                .shadow(tooltip_shadow())
                 .child(div().font_weight(FontWeight::MEDIUM).text_color(theme.foreground).child(self.categories[ix].clone()))
                 .children(self.series.iter().enumerate().map(|(s, series)| {
                     div()
                         .flex()
                         .items_center()
                         .gap_2()
+                        .line_height(px(12.0))
                         .children(swatch(Indicator::Dot, colors[s]))
                         .child(div().flex_1().text_color(theme.muted_foreground).child(series.label.clone()))
-                        .child(div().pl_4().font_family(MONO).text_color(theme.foreground).child(value_text(values[s][ix])))
+                        .child(div().pl_4().font_family(MONO).font_weight(FontWeight::MEDIUM).text_color(theme.foreground).child(value_text(values[s][ix])))
                 }))
         });
 
@@ -2065,6 +2222,35 @@ pub mod scale {
             let (lo, hi) = if hi > lo { (lo, hi) } else { (0.0, 1.0) };
             let step = nice_number(nice_number(hi - lo, false) / ticks.saturating_sub(1).max(1) as f64, true);
             Self { min: (lo / step).floor() * step, max: (hi / step).ceil() * step, step }
+        }
+
+        /// Recharts' `getNiceTickValues` for an auto domain: the rough step's leading digits are
+        /// rounded up to a multiple of 0.05 (0.1 for single-digit steps), and the step grows
+        /// until `ticks` ticks cover `lo..=hi`.
+        pub fn recharts(lo: f64, hi: f64, ticks: usize) -> Self {
+            let (lo, hi) = (lo.min(0.0), hi.max(0.0));
+            let (lo, hi) = if hi > lo { (lo, hi) } else { (0.0, 1.0) };
+            let ticks = ticks.max(2);
+            let mut correction = 0.0;
+            loop {
+                let rough = (hi - lo) / (ticks - 1) as f64;
+                let digits = rough.abs().log10().floor() + 1.0;
+                let unit = 10f64.powf(digits);
+                let ratio_scale = if digits == 1.0 { 0.1 } else { 0.05 };
+                let ratio = ((rough / unit) / ratio_scale).ceil() * ratio_scale + correction * ratio_scale;
+                let step = ratio * unit;
+                let below = ((0.0 - lo) / step).ceil();
+                let up = ((hi - 0.0) / step).ceil();
+                let count = below + up + 1.0;
+                if count > ticks as f64 {
+                    correction += 1.0;
+                    continue;
+                }
+                // Spare ticks go on top for positive data, below for all-negative data.
+                let spare = ticks as f64 - count;
+                let (below, up) = if hi > 0.0 { (below, up + spare) } else { (below + spare, up) };
+                return Self { min: -below * step, max: up * step, step };
+            }
         }
 
         /// Distance from the top as a fraction of the axis: 0 at `max`, 1 at `min`.

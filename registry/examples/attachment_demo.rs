@@ -156,7 +156,7 @@ impl Render for AttachmentDemo {
                     .child(div().flex_1().min_w_0().children(composer))
                     .child(
                         Button::new("send", "")
-                            .size(ButtonSize::Sm)
+                            .size(ButtonSize::Md)
                             .icon_only()
                             .rounded_full()
                             .leading(icon(ARROW_UP, primary_fg)),

@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use gpui::{
-    div, prelude::*, px, relative, AnimationExt, App, Bounds, ElementId, EmptyView, FocusHandle,
+    div, prelude::*, px, relative, AnimationExt, App, Bounds, ElementId, EmptyView, FocusHandle, Hsla,
     KeyDownEvent, MouseButton, Pixels, Point, SpringAnimation, SpringConfig, SpringPlayback, Window,
 };
 
@@ -10,9 +10,10 @@ use crate::theme::{focus_visible, ActiveTheme, FocusRing};
 type ChangeHandler = Rc<dyn Fn(&f32, &mut Window, &mut App) + 'static>;
 type ValuesChangeHandler = Rc<dyn Fn(&Vec<f32>, &mut Window, &mut App) + 'static>;
 
-const THUMB: Pixels = px(16.0);
-const TRACK_HEIGHT: Pixels = px(6.0);
-const RING: Pixels = px(4.0);
+/// shadcn's nova slider: a 12px thumb on a 4px track, with a 3px ring on hover, focus or drag.
+const THUMB: Pixels = px(12.0);
+const TRACK_HEIGHT: Pixels = px(4.0);
+const RING: Pixels = px(3.0);
 /// Critically damped and quick (~150ms), like shadcn's `transition-[color,box-shadow]`; also
 /// carries the thumb and fill to a clicked or keyed value.
 const EASE: SpringConfig = SpringConfig::new(900.0, 60.0, 1.0);
@@ -225,8 +226,13 @@ impl RenderOnce for Slider {
         let keyboard_focused = focus_visible(&focus, window, cx);
 
         let theme = cx.theme();
+        // A disabled slider is drawn at half strength. shadcn fades the whole control as one
+        // layer, so the thumb still hides the fill under it; GPUI fades each element on its
+        // own, so the colors are blended onto the background instead.
+        let faded = |color: Hsla| if disabled { theme.background.blend(color.opacity(0.5)) } else { color };
         let ring = theme.ring.opacity(0.5);
-        let primary = theme.primary;
+        let primary = faded(theme.primary);
+        let (track_bg, thumb_border) = (faded(theme.muted), faded(theme.ring));
         // Clicks and keys glide the thumb and fill to the new value; a drag follows the pointer
         // exactly.
         let playback = if cx.has_active_drag() {
@@ -275,7 +281,8 @@ impl RenderOnce for Slider {
         // keyboard focus.
         let thumbs = values.iter().enumerate().map(|(ix, &value)| {
             let fraction = scale.fraction(value);
-            let ringed = !disabled && (hovered == Some(ix) || (keyboard_focused && ix == active));
+            let dragging = cx.has_active_drag() && ix == active;
+            let ringed = !disabled && (hovered == Some(ix) || dragging || (keyboard_focused && ix == active));
             let state = state.clone();
             div()
                 .id(("thumb", ix))
@@ -315,9 +322,9 @@ impl RenderOnce for Slider {
                         .size(THUMB)
                         .rounded_full()
                         .border_1()
-                        .border_color(primary)
-                        .bg(theme.background)
-                        .shadow_sm(),
+                        .border_color(thumb_border)
+                        // `bg-white` in both themes.
+                        .bg(gpui::white()),
                 )
                 .with_spring(("thumb-at", ix), glide(fraction), move |this, fraction| {
                     if vertical {
@@ -328,12 +335,17 @@ impl RenderOnce for Slider {
                 })
         });
 
-        // Each end of the fill glides with its thumb.
-        let fill = div().absolute().top_0().left_0().size_full().with_spring(
-            "fill-from",
-            glide(fill_from),
-            move |this, from| {
-                this.child(div().absolute().rounded_full().bg(primary).with_spring(
+        // Each end of the fill glides with its thumb. The fill runs between thumb centers, so it
+        // sits in a lane inset by half a thumb at each end; a lone thumb's fill also covers the
+        // half thumb before the lane, from the very start of the track.
+        let half = THUMB / 2.0;
+        let lone = values.len() == 1;
+        let fill = div()
+            .absolute()
+            .when(vertical, |this| this.left_0().right_0().top(half).bottom(half))
+            .when(!vertical, |this| this.top_0().bottom_0().left(half).right(half))
+            .with_spring("fill-from", glide(fill_from), move |this, from| {
+                this.child(div().absolute().bg(primary).with_spring(
                     "fill-to",
                     glide(fill_to),
                     move |this, to| {
@@ -345,15 +357,23 @@ impl RenderOnce for Slider {
                         }
                     },
                 ))
-            },
-        );
+            });
+        let lead = lone.then(|| {
+            div()
+                .absolute()
+                .bg(primary)
+                .when(vertical, |this| this.left_0().right_0().bottom_0().h(half))
+                .when(!vertical, |this| this.top_0().bottom_0().left_0().w(half))
+        });
 
         let track = div()
             .relative()
             .rounded_full()
-            .bg(theme.muted)
+            .overflow_hidden()
+            .bg(track_bg)
             .when(vertical, |this| this.h_full().w(TRACK_HEIGHT))
             .when(!vertical, |this| this.w_full().h(TRACK_HEIGHT))
+            .children(lead)
             .child(fill);
 
         // Inset by one thumb so `relative(fraction)` lands the thumb's leading edge on
@@ -381,9 +401,11 @@ impl RenderOnce for Slider {
             .flex()
             .items_center()
             .justify_center()
-            .when(vertical, |this| this.h_full().w(THUMB).flex_col())
-            .when(!vertical, |this| this.w_full().h(THUMB))
-            .when(disabled, |this| this.opacity(0.5).cursor_not_allowed())
+            // As tall as the thumb for pointer hits, but laid out as the 4px track, like
+            // shadcn's slider: the thumb overhangs it.
+            .when(vertical, |this| this.h_full().w(THUMB).mx(-(THUMB - TRACK_HEIGHT) / 2.0).flex_col())
+            .when(!vertical, |this| this.w_full().h(THUMB).my(-(THUMB - TRACK_HEIGHT) / 2.0))
+            .when(disabled, |this| this.cursor_not_allowed())
             .when(!disabled, |this| this.cursor_pointer())
             .child(track)
             .child(thumb_lane)

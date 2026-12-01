@@ -1,10 +1,10 @@
 //! Invalid
 //!
-//! `invalid(true)` draws a destructive border, ring and label, like `aria-invalid`. Here it
-//! clears once the box is checked.
+//! `invalid(true)` draws a destructive border, ring and label, like `aria-invalid`. Once
+//! checked, the box fills with the primary color and keeps the ring.
 //! @order 1
 
-use gpui::{prelude::*, Context, Window};
+use gpui::{div, prelude::*, px, Context, Window};
 
 use crate::ui::checkbox::Checkbox;
 
@@ -15,12 +15,14 @@ pub struct CheckboxInvalid {
 
 impl Render for CheckboxInvalid {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        Checkbox::new("checkbox-invalid", self.accepted)
-            .label("Accept terms and conditions")
-            .invalid(!self.accepted)
-            .on_toggle(cx.listener(|this, checked: &bool, _, cx| {
-                this.accepted = *checked;
-                cx.notify();
-            }))
+        div().w(px(224.)).child(
+            Checkbox::new("checkbox-invalid", self.accepted)
+                .label("Accept terms and conditions")
+                .invalid(true)
+                .on_toggle(cx.listener(|this, checked: &bool, _, cx| {
+                    this.accepted = *checked;
+                    cx.notify();
+                })),
+        )
     }
 }

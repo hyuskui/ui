@@ -1,15 +1,25 @@
-use std::sync::Arc;
+use std::{cell::Cell, rc::Rc, sync::Arc, time::Duration};
 
 use gpui::{
-    div, prelude::*, px, relative, AnimationExt, App, ElementId, FontWeight, SharedString,
-    SpringAnimation, SpringConfig, Window,
+    div, prelude::*, px, relative, Animation, AnimationExt, App, ElementId, FontWeight,
+    SharedString, Window,
 };
 
 use crate::theme::ActiveTheme;
+use crate::ui::popover::cubic_bezier;
 
-/// Stands in for shadcn's `transition-all` (150ms): critically damped (damping =
-/// 2 * sqrt(stiffness)), so the bar glides to a new value without overshooting it.
-const FILL_SPRING: SpringConfig = SpringConfig::new(900.0, 60.0, 1.0);
+/// shadcn's `transition-all`: 150ms on Tailwind's default curve, cubic-bezier(0.4, 0, 0.2, 1).
+const FILL: Duration = Duration::from_millis(150);
+
+/// Where an animated bar is heading and where its current run started.
+struct Fill {
+    from: f32,
+    to: f32,
+    /// Bumped on every new value so the animation restarts.
+    run: usize,
+    /// The width last drawn, so a value that changes mid-run starts from where the bar is.
+    shown: Rc<Cell<f32>>,
+}
 
 /// A horizontal progress bar. `value` is a percentage from 0 to 100; anything outside is clamped.
 #[derive(IntoElement)]
@@ -52,31 +62,65 @@ impl Progress {
 }
 
 impl RenderOnce for Progress {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.theme();
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = cx.theme().clone();
         // NaN would otherwise survive `clamp` and reach layout.
         let fraction = if self.value.is_nan() { 0.0 } else { (self.value / 100.0).clamp(0.0, 1.0) };
 
-        let fill = div().absolute().left_0().top_0().bottom_0().rounded_full().bg(theme.primary);
-        // A freshly mounted spring starts at its target, so a bar doesn't fill up on first paint.
+        // The track clips its indicator to its rounded ends in CSS, so the indicator shows a square
+        // right edge until it is full. GPUI doesn't clip to rounded corners, so round the left
+        // end here, and the right end only once the bar is full.
+        let fill = div()
+            .absolute()
+            .left_0()
+            .top_0()
+            .bottom_0()
+            .rounded_l_full()
+            .when(fraction >= 1.0, |this| this.rounded_r_full())
+            .bg(theme.primary);
+        // A freshly mounted bar starts at its value, so it doesn't fill up on first paint.
         let fill = match self.id {
-            Some(id) => fill
-                .with_spring(
-                    ElementId::NamedChild(Arc::new(id), "fill".into()),
-                    SpringAnimation::new(FILL_SPRING).to(fraction),
-                    |this, width| this.w(relative(width.clamp(0.0, 1.0))),
+            Some(id) => {
+                let key = ElementId::NamedChild(Arc::new(id.clone()), "fill".into());
+                let state = window.use_keyed_state(key, cx, move |_, _| Fill {
+                    from: fraction,
+                    to: fraction,
+                    run: 0,
+                    shown: Rc::new(Cell::new(fraction)),
+                });
+                if state.read(cx).to != fraction {
+                    state.update(cx, |fill, _| {
+                        fill.from = fill.shown.get();
+                        fill.to = fraction;
+                        fill.run += 1;
+                    });
+                }
+                let (from, to, run, shown) = {
+                    let fill = state.read(cx);
+                    (fill.from, fill.to, fill.run, fill.shown.clone())
+                };
+                fill.with_animation(
+                    ElementId::NamedChild(Arc::new(id), format!("fill-{run}").into()),
+                    Animation::new(FILL).with_easing(|t| cubic_bezier(0.4, 0.0, 0.2, 1.0, t)),
+                    move |this, t| {
+                        let width = from + (to - from) * t;
+                        shown.set(width);
+                        this.w(relative(width.clamp(0.0, 1.0)))
+                    },
                 )
-                .into_any_element(),
+                .into_any_element()
+            }
             None => fill.w(relative(fraction)).into_any_element(),
         };
 
+        // nova: a 4px `bg-muted` track.
         let bar = div()
             .relative()
             .w_full()
-            .h(px(8.0))
+            .h(px(4.0))
             .rounded_full()
             .overflow_hidden()
-            .bg(theme.primary.opacity(0.2))
+            .bg(theme.muted)
             .child(fill);
 
         if self.label.is_none() && !self.show_value {
@@ -84,6 +128,7 @@ impl RenderOnce for Progress {
         }
 
         let percent = format!("{}%", (fraction * 100.0).round());
+        // shadcn wraps the label, the value (`ml-auto`) and the full-width track with `gap-3`.
         div()
             .flex()
             .flex_col()
@@ -93,12 +138,13 @@ impl RenderOnce for Progress {
                 div()
                     .flex()
                     .items_center()
-                    .justify_between()
-                    .gap_2()
                     .text_sm()
-                    .child(div().font_weight(FontWeight::MEDIUM).children(self.label))
+                    .line_height(px(20.0))
+                    .when_some(self.label, |this, label| {
+                        this.child(div().font_weight(FontWeight::MEDIUM).child(label))
+                    })
                     .when(self.show_value, |this| {
-                        this.child(div().text_color(theme.muted_foreground).child(percent))
+                        this.child(div().ml_auto().text_color(theme.muted_foreground).child(percent))
                     }),
             )
             .child(bar)

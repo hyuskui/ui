@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use gpui::{div, prelude::*, px, App, FontWeight, Window};
 
-use crate::ui::button::{Button, ButtonSize, ButtonVariant};
+use crate::ui::button::{Button, ButtonVariant};
 use crate::ui::hover_card::HoverCard;
 use crate::ui::popover::Side;
 
@@ -25,8 +25,7 @@ pub fn hover_card_sides(_window: &mut Window, _cx: &mut App) -> impl IntoElement
             .close_delay(Duration::from_millis(100))
             .trigger(
                 Button::new(("hover-card-side-trigger", ix), label)
-                    .variant(ButtonVariant::Outline)
-                    .size(ButtonSize::Sm),
+                    .variant(ButtonVariant::Outline),
             )
             .child(
                 div()

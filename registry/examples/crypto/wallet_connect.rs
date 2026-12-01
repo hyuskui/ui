@@ -11,7 +11,7 @@ use gpui::{div, prelude::*, px, App, ClickEvent, ClipboardItem, Context, FontWei
 
 use crate::icons::{icon, APP_WINDOW, CHEVRON_DOWN, CHEVRON_RIGHT, QR_CODE, USB, WALLET};
 use crate::theme::ActiveTheme;
-use crate::ui::button::{Button, ButtonVariant};
+use crate::ui::button::{Button, ButtonStyle, ButtonVariant};
 use crate::ui::dialog::Dialog;
 use crate::ui::dropdown_menu::{DropdownMenu, MenuItem};
 use crate::ui::onchain::{format_amount, Address};
@@ -90,7 +90,7 @@ impl Render for WalletConnectPattern {
             (Connection::Connected { wallet }, Some(account)) => DropdownMenu::new("account-menu", self.menu_open)
                 .width(px(280.0))
                 .trigger(
-                    Button::new("account", account.short())
+                    Button::new("account", account.short()).style(ButtonStyle::NewYork)
                         .variant(ButtonVariant::Outline)
                         .leading(
                             div()
@@ -126,7 +126,7 @@ impl Render for WalletConnectPattern {
                 .into_any_element(),
             _ => {
                 let connecting = matches!(self.connection, Connection::Connecting(_));
-                Button::new("connect", if connecting { "Connecting\u{2026}" } else { "Connect wallet" })
+                Button::new("connect", if connecting { "Connecting\u{2026}" } else { "Connect wallet" }).style(ButtonStyle::NewYork)
                     .disabled(connecting)
                     .leading(if connecting {
                         Spinner::new().size(SpinnerSize::Sm).color(theme.primary_foreground).into_any_element()

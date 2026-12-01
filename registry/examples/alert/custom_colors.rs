@@ -1,7 +1,7 @@
 //! Custom Colors
 //!
 //! `background`, `border_color` and `foreground` override the theme's palette, here for an amber
-//! warning that reads in both light and dark mode.
+//! warning that reads in both light and dark mode. The description keeps its muted color.
 //! @order 4
 
 use gpui::{div, prelude::*, px, rgb, App, Window};
@@ -18,9 +18,11 @@ pub fn alert_custom_colors(_window: &mut Window, cx: &mut App) -> impl IntoEleme
         (rgb(0xfffbeb), rgb(0xfee685), rgb(0x7b3306))
     };
 
-    div().w(px(420.0)).child(
-        Alert::new("Your subscription expires in 3 days")
-            .description("Renew now to keep access to private projects and priority support.")
+    div().w(px(448.0)).child(
+        Alert::new("Your subscription will expire in 3 days.")
+            .description(
+                "Renew now to avoid service interruption or upgrade to a paid plan to continue using the service.",
+            )
             .icon(AlertIcon::TriangleAlert)
             .background(background)
             .border_color(border)

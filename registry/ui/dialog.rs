@@ -1,16 +1,19 @@
 use std::{cell::OnceCell, rc::Rc, time::Duration};
 
 use gpui::{
-    anchored, deferred, div, point, prelude::*, px, AnyElement, App, ElementId, FocusHandle,
-    FontWeight, Pixels, SharedString, Size, Window,
+    anchored, canvas, deferred, div, point, prelude::*, px, AnyElement, App, BoxShadow,
+    DispatchPhase, ElementId, FocusHandle, FontWeight, Hsla, MouseButton, MouseMoveEvent,
+    MouseUpEvent, Pixels, Point, SharedString, Size, Window,
 };
 
+use crate::icons::{icon, X};
 use crate::theme::ActiveTheme;
+use crate::ui::button::{Button, ButtonSize, ButtonVariant};
 
 type OpenChangeHandler = Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
 
 /// CSS `cubic-bezier(x1, y1, x2, y2)` at time `t`.
-fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32, t: f32) -> f32 {
+pub(crate) fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32, t: f32) -> f32 {
     let sample = |a: f32, b: f32, s: f32| {
         let r = 1.0 - s;
         3.0 * r * r * s * a + 3.0 * r * s * s * b + s * s * s
@@ -42,9 +45,25 @@ fn tailwind_ease_in_out(t: f32) -> f32 {
     cubic_bezier(0.4, 0.0, 0.2, 1.0, t)
 }
 
-/// vaul's drawer curve.
-fn vaul_ease(t: f32) -> f32 {
+/// The drawer panel's `ease-[cubic-bezier(0.22,1,0.36,1)]`.
+pub(crate) fn drawer_ease(t: f32) -> f32 {
+    cubic_bezier(0.22, 1.0, 0.36, 1.0, t)
+}
+
+/// The drawer backdrop's `ease-[cubic-bezier(0.32,0.72,0,1)]`.
+fn drawer_scrim_ease(t: f32) -> f32 {
     cubic_bezier(0.32, 0.72, 0.0, 1.0, t)
+}
+
+/// How a [`Modal`]'s panel moves while it animates in and out.
+#[derive(Clone, Copy)]
+pub enum ModalMotion {
+    /// Fades in while growing from 95%, like `fade-in-0 zoom-in-95`.
+    Zoom,
+    /// Fades in while moving this far in from its edge, like the sheet's `translate-x-[2.5rem]`.
+    Shift(Pixels),
+    /// Moves in from fully off screen without fading: the panel's own size plus this much.
+    Slide(Pixels),
 }
 
 /// How a [`Modal`]'s panel and scrim animate in and out.
@@ -54,39 +73,66 @@ pub struct ModalTransition {
     pub enter: Duration,
     /// How long the panel takes to animate out; the modal stays mounted until it has.
     pub exit: Duration,
-    /// How long the scrim takes to fade in or out.
-    pub scrim: Duration,
-    /// The curve both follow.
+    /// How long the scrim takes to fade in.
+    pub scrim_enter: Duration,
+    /// How long the scrim takes to fade out.
+    pub scrim_exit: Duration,
+    /// The panel's curve.
     pub easing: fn(f32) -> f32,
+    /// The scrim's curve.
+    pub scrim_easing: fn(f32) -> f32,
+    pub motion: ModalMotion,
 }
 
 impl ModalTransition {
-    /// shadcn's dialog: `fade-in-0 zoom-in-95` / `fade-out-0 zoom-out-95`, `duration-200`.
+    /// shadcn's dialog: `fade-in-0 zoom-in-95` / `fade-out-0 zoom-out-95`, `duration-100`, for the
+    /// panel and the backdrop alike.
     pub const DIALOG: Self = Self {
+        enter: Duration::from_millis(100),
+        exit: Duration::from_millis(100),
+        scrim_enter: Duration::from_millis(100),
+        scrim_exit: Duration::from_millis(100),
+        easing: ease,
+        scrim_easing: ease,
+        motion: ModalMotion::Zoom,
+    };
+    /// shadcn's new-york-v4 dialog: the same fade and zoom over `duration-200`.
+    pub const DIALOG_NEW_YORK: Self = Self {
         enter: Duration::from_millis(200),
         exit: Duration::from_millis(200),
-        scrim: Duration::from_millis(150),
+        scrim_enter: Duration::from_millis(200),
+        scrim_exit: Duration::from_millis(200),
         easing: ease,
+        scrim_easing: ease,
+        motion: ModalMotion::Zoom,
     };
-    /// shadcn's sheet: slides from its side, `ease-in-out`, 500ms in and 300ms out.
+    /// shadcn's sheet: fades and moves 2.5rem from its side over 200ms, the backdrop over 150ms,
+    /// both `ease-in-out`.
     pub const SHEET: Self = Self {
-        enter: Duration::from_millis(500),
-        exit: Duration::from_millis(300),
-        scrim: Duration::from_millis(150),
+        enter: Duration::from_millis(200),
+        exit: Duration::from_millis(200),
+        scrim_enter: Duration::from_millis(150),
+        scrim_exit: Duration::from_millis(150),
         easing: tailwind_ease_in_out,
+        scrim_easing: tailwind_ease_in_out,
+        motion: ModalMotion::Shift(px(40.0)),
     };
-    /// vaul's drawer: 500ms on `cubic-bezier(0.32, 0.72, 0, 1)` both ways, scrim included.
+    /// shadcn's (Base UI) drawer: slides its whole size plus 2px, 450ms in and 400ms out, with
+    /// the backdrop on its own curve.
     pub const DRAWER: Self = Self {
-        enter: Duration::from_millis(500),
-        exit: Duration::from_millis(500),
-        scrim: Duration::from_millis(500),
-        easing: vaul_ease,
+        enter: Duration::from_millis(450),
+        exit: Duration::from_millis(400),
+        scrim_enter: Duration::from_millis(450),
+        scrim_exit: Duration::from_millis(400),
+        easing: drawer_ease,
+        scrim_easing: drawer_scrim_ease,
+        motion: ModalMotion::Slide(px(2.0)),
     };
 }
 
 /// Time on GPUI's clock since the first call. GPUI doesn't export its `Instant`, so moments are
 /// kept as offsets from one reading.
-fn clock(cx: &App) -> Duration {
+pub(crate) fn clock(cx: &App) -> Duration {
     type SinceEpoch = Box<dyn Fn(&App) -> Duration>;
     thread_local! {
         static SINCE_EPOCH: OnceCell<SinceEpoch> = const { OnceCell::new() };
@@ -103,7 +149,7 @@ fn clock(cx: &App) -> Duration {
 /// One eased 0..1 value heading toward open or closed. An interrupted run continues from
 /// where it is instead of jumping.
 #[derive(Clone, Copy, Default)]
-struct Presence {
+pub(crate) struct Presence {
     open: bool,
     from: f32,
     since: Duration,
@@ -122,7 +168,7 @@ impl Presence {
     }
 
     /// Returns the value now and whether it is still moving.
-    fn update(
+    pub(crate) fn update(
         &mut self,
         open: bool,
         enter: Duration,
@@ -169,7 +215,52 @@ pub struct Modal {
     close_on_outside_click: bool,
     modal: bool,
     transition: Option<ModalTransition>,
+    scrim_color: Hsla,
+    initial_focus: Option<FocusHandle>,
+    swipe: Option<(Vec<Pixels>, Pixels)>,
     on_open_change: Option<OpenChangeHandler>,
+}
+
+/// Base UI's drawer gesture constants (DrawerViewport / useSwipeDismiss).
+const SWIPE_SLOP: f32 = 6.0;
+const FAST_SWIPE_VELOCITY: f32 = 0.5;
+const SNAP_VELOCITY_MULTIPLIER: f32 = 300.0;
+const MAX_SNAP_VELOCITY: f32 = 4.0;
+const MIN_VELOCITY_MS: f32 = 50.0;
+const MIN_RELEASE_VELOCITY: f32 = 0.2;
+const MAX_RELEASE_VELOCITY: f32 = 4.0;
+const MIN_RELEASE_MS: f32 = 80.0;
+const MAX_RELEASE_MS: f32 = 360.0;
+const MIN_RELEASE_SCALE: f32 = 0.1;
+
+/// Base UI's `--drawer-swipe-strength`: how much of the exit duration a swipe-dismiss takes.
+/// The time to cover the remaining distance at the release speed, clamped to 80..360ms, maps
+/// onto 0.1..1; a release slower than 0.2 px/ms keeps the full duration.
+fn swipe_release_scale(remaining: Pixels, velocity: f32) -> f32 {
+    if remaining <= px(0.0) || velocity <= MIN_RELEASE_VELOCITY {
+        return 1.0;
+    }
+    let velocity = velocity.clamp(MIN_RELEASE_VELOCITY, MAX_RELEASE_VELOCITY);
+    let ms = (remaining.as_f32() / velocity).clamp(MIN_RELEASE_MS, MAX_RELEASE_MS);
+    MIN_RELEASE_SCALE + (ms - MIN_RELEASE_MS) / (MAX_RELEASE_MS - MIN_RELEASE_MS) * (1.0 - MIN_RELEASE_SCALE)
+}
+
+/// A press on a swipeable panel, which becomes a drag once it moves past the slop.
+struct Drag {
+    start: Point<Pixels>,
+    /// The panel's offset when the press began.
+    start_offset: Pixels,
+    active: bool,
+    /// When the press began, for the gesture's velocity.
+    pressed_at: Duration,
+}
+
+/// The panel's offset easing toward a resting place after a release.
+#[derive(Clone, Copy)]
+struct Settle {
+    from: Pixels,
+    to: Pixels,
+    since: Duration,
 }
 
 /// The focus handle has to live across frames: Escape only reaches the focused element's path.
@@ -181,6 +272,33 @@ struct ModalState {
     panel: Presence,
     scrim: Presence,
     panel_size: Option<Size<Pixels>>,
+    /// How far a swipeable panel sits from its open position, toward its edge.
+    offset: Pixels,
+    settle: Option<Settle>,
+    drag: Option<Drag>,
+    /// The resting snap point, an index into the swipe offsets.
+    snap: usize,
+    /// After a swipe-dismiss, the share of the exit duration the close takes.
+    exit_scale: f32,
+}
+
+impl ModalState {
+    /// The offset now, following a settle animation if one is running.
+    fn offset_now(&self, now: Duration, transition: &ModalTransition) -> (Pixels, bool) {
+        match self.settle {
+            Some(settle) if self.drag.as_ref().is_none_or(|drag| !drag.active) => {
+                let duration = transition.enter.as_secs_f32();
+                let t = if duration > 0.0 {
+                    (now.saturating_sub(settle.since).as_secs_f32() / duration).min(1.0)
+                } else {
+                    1.0
+                };
+                let value = settle.from + (settle.to - settle.from) * (transition.easing)(t);
+                (value, t < 1.0)
+            }
+            _ => (self.offset, false),
+        }
+    }
 }
 
 impl Modal {
@@ -194,6 +312,11 @@ impl Modal {
             close_on_outside_click: true,
             modal: true,
             transition: None,
+            // shadcn's `bg-black/10` in both themes. Its `backdrop-blur-xs` has no GPUI
+            // counterpart, so the page behind stays sharp.
+            scrim_color: gpui::black().opacity(0.1),
+            initial_focus: None,
+            swipe: None,
             on_open_change: None,
         }
     }
@@ -235,12 +358,46 @@ impl Modal {
         self
     }
 
+    /// The color dimming the page behind a modal panel; black at 10% by default.
+    pub fn scrim_color(mut self, color: Hsla) -> Self {
+        self.scrim_color = color;
+        self
+    }
+
+    /// Focuses this handle, such as a form's first input, when the modal opens, instead of the
+    /// panel itself.
+    pub fn initial_focus(mut self, handle: FocusHandle) -> Self {
+        self.initial_focus = Some(handle);
+        self
+    }
+
+    /// Lets an edge panel be dragged toward its edge and dismissed by a swipe past half its size
+    /// or a fast flick, springing back otherwise, as Base UI's drawer does. `snap_offsets` are
+    /// resting places measured from the fully open position toward the edge (the first is
+    /// where it opens); empty means only fully open. `inset` is any margin the panel keeps from
+    /// the window on each side, which doesn't count toward its size.
+    pub fn swipe_to_dismiss(mut self, snap_offsets: Vec<Pixels>, inset: Pixels) -> Self {
+        self.swipe = Some((snap_offsets, inset));
+        self
+    }
+
     pub fn on_open_change(
         mut self,
         handler: impl Fn(&bool, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.on_open_change = Some(Rc::new(handler));
         self
+    }
+}
+
+/// How far `position` has moved toward the panel's edge from `start`.
+fn toward_edge(placement: ModalPlacement, start: Point<Pixels>, position: Point<Pixels>) -> (f32, f32) {
+    let (dx, dy) = ((position.x - start.x).as_f32(), (position.y - start.y).as_f32());
+    match placement {
+        ModalPlacement::Bottom => (dy, dx),
+        ModalPlacement::Top => (-dy, dx),
+        ModalPlacement::Right => (dx, dy),
+        _ => (-dx, dy),
     }
 }
 
@@ -258,23 +415,40 @@ impl RenderOnce for Modal {
             panel: Presence::default(),
             scrim: Presence::default(),
             panel_size: None,
+            offset: px(0.0),
+            settle: None,
+            drag: None,
+            snap: 0,
+            exit_scale: 1.0,
         });
-        let (focus, just_opened, panel_t, scrim_t, animating, panel_size) = state.update(cx, |state, cx| {
+        let swipe = self.swipe.clone();
+        let (focus, just_opened, panel_t, scrim_t, mut animating, panel_size) = state.update(cx, |state, cx| {
             let just_opened = open && !state.was_open;
             state.was_open = open;
-            let (panel_t, panel_moving) =
-                state.panel.update(open, transition.enter, transition.exit, transition.easing, cx);
+            if just_opened {
+                // Each opening starts at the first snap point.
+                state.snap = 0;
+                state.drag = None;
+                state.settle = None;
+                state.exit_scale = 1.0;
+                state.offset = swipe.as_ref().and_then(|(snaps, _)| snaps.first().copied()).unwrap_or(px(0.0));
+            }
+            let exit = transition.exit.mul_f32(state.exit_scale);
+            let scrim_exit = transition.scrim_exit.mul_f32(state.exit_scale);
+            let (panel_t, panel_moving) = state.panel.update(open, transition.enter, exit, transition.easing, cx);
             let (scrim_t, scrim_moving) =
-                state.scrim.update(open, transition.scrim, transition.scrim, transition.easing, cx);
+                state.scrim.update(open, transition.scrim_enter, scrim_exit, transition.scrim_easing, cx);
             let animating = panel_moving || scrim_moving;
             (state.focus.clone(), just_opened, panel_t, scrim_t, animating, state.panel_size)
         });
+        let (offset, settling) = state.read(cx).offset_now(clock(cx), &transition);
+        animating |= settling;
         if animating && !cx.reduce_motion() {
             window.request_animation_frame();
         }
         if just_opened {
             // Deferred content joins the dispatch tree a frame late; Zed's modals wait two frames.
-            let focus = focus.clone();
+            let focus = self.initial_focus.clone().unwrap_or_else(|| focus.clone());
             window.on_next_frame(move |window, _| {
                 window.on_next_frame(move |window, cx| window.focus(&focus, cx));
             });
@@ -304,9 +478,25 @@ impl RenderOnce for Modal {
             let close_outside = on_open_change.clone().filter(|_| self.close_on_outside_click);
             let escape = on_open_change.clone();
 
+            let swipeable = swipe.is_some() && placement != ModalPlacement::Center;
+            let press = state.clone();
             let panel = div()
                 .occlude()
                 .track_focus(&focus)
+                .when(swipeable, |this| {
+                    this.on_mouse_down(MouseButton::Left, move |event, _, cx| {
+                        press.update(cx, |state, cx| {
+                            let now = clock(cx);
+                            let (offset, _) = state.offset_now(now, &transition);
+                            state.drag = Some(Drag {
+                                start: event.position,
+                                start_offset: offset,
+                                active: false,
+                                pressed_at: now,
+                            });
+                        });
+                    })
+                })
                 .on_mouse_down_out(move |_, window, cx| {
                     if let Some(close) = &close_outside {
                         close(&false, window, cx);
@@ -325,28 +515,180 @@ impl RenderOnce for Modal {
             // Until the panel has been measured, slide by the whole window: it starts off
             // screen either way.
             let size = panel_size.unwrap_or(viewport);
+            let swipe_inset = swipe.as_ref().map_or(px(0.0), |(_, inset)| *inset);
+            let extent = match placement {
+                ModalPlacement::Left | ModalPlacement::Right => size.width,
+                _ => size.height,
+            } - swipe_inset * 2.0;
             let rest = 1.0 - panel_t;
-            let panel = match placement {
+            let fade = !matches!(transition.motion, ModalMotion::Slide(_));
+            let panel = panel.when(fade, |this| this.opacity(panel_t.clamp(0.0, 1.0)));
+            let panel = match (transition.motion, placement) {
                 // GPUI can't scale an element, so zoom-95 is drawn as the travel of the panel's
                 // top edge (2.5% of its height) along with the fade.
-                ModalPlacement::Center => panel
-                    .opacity(panel_t.clamp(0.0, 1.0))
-                    .top(size.height * 0.025 * rest),
-                ModalPlacement::Top => panel.top(-size.height * rest),
-                ModalPlacement::Bottom => panel.top(size.height * rest),
-                ModalPlacement::Left => panel.left(-size.width * rest),
-                ModalPlacement::Right => panel.left(size.width * rest),
+                (ModalMotion::Zoom, _) | (_, ModalPlacement::Center) => {
+                    panel.top(size.height * 0.025 * rest)
+                }
+                (ModalMotion::Shift(by), placement) | (ModalMotion::Slide(by), placement) => {
+                    // A dragged or snapped panel slides from where it rests rather than from
+                    // fully open.
+                    let along = |extent: Pixels| match transition.motion {
+                        ModalMotion::Slide(_) => offset + (extent + by - offset) * rest,
+                        _ => by * rest,
+                    };
+                    match placement {
+                        ModalPlacement::Top => panel.top(-along(size.height)),
+                        ModalPlacement::Bottom => panel.top(along(size.height)),
+                        ModalPlacement::Left => panel.left(-along(size.width)),
+                        _ => panel.left(along(size.width)),
+                    }
+                }
             };
 
+            // Base UI fades the backdrop with the swipe; with snap points it stays at least half
+            // strength and follows the progress between the outermost snaps.
+            let swipe_fade = match swipe.as_ref().map(|(snaps, _)| snaps) {
+                Some(snaps) if snaps.len() > 1 => {
+                    let lo = snaps.iter().copied().fold(px(f32::MAX), |a, b| a.min(b));
+                    let hi = snaps.iter().copied().fold(px(0.0), |a, b| a.max(b));
+                    let progress = if hi > lo { ((offset - lo) / (hi - lo)).clamp(0.0, 1.0) } else { 0.0 };
+                    (1.0 - progress).max(0.5)
+                }
+                Some(snaps) if snaps.len() == 1 => 0.5,
+                Some(_) if extent > px(0.0) => (1.0 - (offset / extent)).clamp(0.0, 1.0),
+                _ => 1.0,
+            };
+            let scrim_color = self.scrim_color;
             let scrim = self.modal.then(|| {
                 div()
                     .id("modal-scrim")
                     .absolute()
                     .inset_0()
                     .occlude()
-                    // Black at 50% (shadcn's bg-black/50) dims both themes; a theme color would vanish over a light page.
-                    .bg(gpui::black().opacity(0.5))
-                    .opacity(scrim_t.clamp(0.0, 1.0))
+                    .bg(scrim_color)
+                    .opacity((scrim_t * swipe_fade).clamp(0.0, 1.0))
+            });
+
+            // Moves and the release are followed anywhere in the window, not just over the panel.
+            let gestures = swipe.filter(|_| swipeable).map(|(snaps, _)| {
+                let state = state.clone();
+                let dismiss = on_open_change.clone();
+                canvas(
+                    |_, _, _| {},
+                    move |_, _, window, _| {
+                        let moves = state.clone();
+                        window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                            if phase != DispatchPhase::Bubble {
+                                return;
+                            }
+                            // A release outside the window never reaches us, so a move without the
+                            // button held ends the drag instead of resuming it later.
+                            if event.pressed_button != Some(MouseButton::Left) {
+                                let now = clock(cx);
+                                let stale = moves.update(cx, |state, _| {
+                                    let Some(drag) = state.drag.take() else { return false };
+                                    if drag.active {
+                                        // Return to where the drag began rather than guess the release.
+                                        let from = state.offset;
+                                        state.settle = Some(Settle { from, to: drag.start_offset, since: now });
+                                        state.offset = drag.start_offset;
+                                    }
+                                    drag.active
+                                });
+                                if stale {
+                                    window.refresh();
+                                }
+                                return;
+                            }
+                            let moved = moves.update(cx, |state, _| {
+                                let Some(drag) = state.drag.as_mut() else { return false };
+                                let (along, across) = toward_edge(placement, drag.start, event.position);
+                                if !drag.active {
+                                    if along.abs() < SWIPE_SLOP || along.abs() < across.abs() {
+                                        return false;
+                                    }
+                                    drag.active = true;
+                                    state.settle = None;
+                                }
+                                // Past fully open the panel resists, as Base UI's square-root damping.
+                                let raw = drag.start_offset.as_f32() + along;
+                                let value = if raw < 0.0 { -(-raw).sqrt() } else { raw };
+                                state.offset = px(value);
+                                true
+                            });
+                            if moved {
+                                window.refresh();
+                            }
+                        });
+                        let releases = state.clone();
+                        let dismiss = dismiss.clone();
+                        let snaps = snaps.clone();
+                        window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                            if phase != DispatchPhase::Bubble || event.button != MouseButton::Left {
+                                return;
+                            }
+                            let now = clock(cx);
+                            let close = releases.update(cx, |state, _| {
+                                let close = |state: &mut ModalState, velocity: f32| {
+                                    state.exit_scale = swipe_release_scale(extent - state.offset, velocity);
+                                    true
+                                };
+                                let Some(drag) = state.drag.take().filter(|drag| drag.active) else {
+                                    return false;
+                                };
+                                // Base UI's gesture velocity: px per ms toward the edge from the press
+                                // to the release, over at least 50ms. Measured against the live page, it
+                                // decides both the fast-swipe dismissal and how quickly that closes.
+                                let elapsed = now.saturating_sub(drag.pressed_at).as_secs_f32() * 1000.0;
+                                let velocity = (state.offset - drag.start_offset).as_f32() / elapsed.max(MIN_VELOCITY_MS);
+                                let offset = state.offset;
+                                let settle_to = |state: &mut ModalState, to: Pixels| {
+                                    state.settle = Some(Settle { from: offset, to, since: now });
+                                    state.offset = to;
+                                };
+                                if snaps.is_empty() {
+                                    if offset > px(0.0)
+                                        && (velocity >= FAST_SWIPE_VELOCITY || offset > (extent * 0.5).max(px(10.0)))
+                                    {
+                                        return close(state, velocity);
+                                    }
+                                    settle_to(state, px(0.0));
+                                    return false;
+                                }
+                                let dragged = offset - drag.start_offset;
+                                if velocity >= FAST_SWIPE_VELOCITY && dragged > px(0.0) {
+                                    return close(state, velocity);
+                                }
+                                let fling = if velocity.abs() >= FAST_SWIPE_VELOCITY {
+                                    velocity.clamp(-MAX_SNAP_VELOCITY, MAX_SNAP_VELOCITY) * SNAP_VELOCITY_MULTIPLIER
+                                } else {
+                                    0.0
+                                };
+                                let target = (offset + px(fling)).clamp(px(0.0), extent);
+                                let (index, nearest) = snaps
+                                    .iter()
+                                    .copied()
+                                    .enumerate()
+                                    .min_by(|a, b| (a.1 - target).abs().as_f32().total_cmp(&(b.1 - target).abs().as_f32()))
+                                    .unwrap_or((0, px(0.0)));
+                                if (target - extent).abs() < (target - nearest).abs() {
+                                    return close(state, velocity);
+                                }
+                                state.snap = index;
+                                settle_to(state, nearest);
+                                false
+                            });
+                            if close {
+                                if let Some(dismiss) = &dismiss {
+                                    dismiss(&false, window, cx);
+                                }
+                            }
+                            window.refresh();
+                        });
+                    },
+                )
+                .absolute()
+                .size_0()
             });
 
             let measure = state.clone();
@@ -371,7 +713,7 @@ impl RenderOnce for Modal {
             deferred(
                 anchored()
                     .position(point(px(0.0), px(0.0)))
-                    .child(layout.children(scrim).child(panel)),
+                    .child(layout.children(gestures).children(scrim).child(panel)),
             )
             .with_priority(2)
         });
@@ -380,8 +722,37 @@ impl RenderOnce for Modal {
     }
 }
 
-/// The small "×" in a modal's top-right corner.
+/// The ghost "×" button (`icon-sm`) in a modal's top-right corner, 12px in from it as on a
+/// sheet. See [`close_button_at`] for another inset.
 pub fn close_button(
+    id: impl Into<ElementId>,
+    handler: impl Fn(&mut Window, &mut App) + 'static,
+    cx: &App,
+) -> impl IntoElement {
+    close_button_at(id, px(12.0), handler, cx)
+}
+
+/// The modal close button, `inset` in from the top-right corner (a dialog uses 8px).
+pub fn close_button_at(
+    id: impl Into<ElementId>,
+    inset: Pixels,
+    handler: impl Fn(&mut Window, &mut App) + 'static,
+    cx: &App,
+) -> impl IntoElement {
+    let theme = cx.theme();
+    div().absolute().top(inset).right(inset).child(
+        Button::new(id, "")
+            .variant(ButtonVariant::Ghost)
+            .size(ButtonSize::Sm)
+            .icon_only()
+            .leading(icon(X).text_color(theme.foreground))
+            .on_click(move |_, window, cx| handler(window, cx)),
+    )
+}
+
+/// new-york-v4's dialog close: a plain 16px "×" 16px in from the corner, at 70% opacity until
+/// hovered, with `rounded-xs` corners. For a modal panel of your own, such as a block's.
+pub fn close_button_new_york(
     id: impl Into<ElementId>,
     handler: impl Fn(&mut Window, &mut App) + 'static,
     cx: &App,
@@ -390,20 +761,55 @@ pub fn close_button(
     div()
         .id(id.into())
         .absolute()
-        .top(px(12.0))
-        .right(px(12.0))
-        .size(px(24.0))
+        .top_4()
+        .right_4()
         .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(4.0))
-        .text_color(theme.foreground)
-        .text_lg()
+        .rounded(px(2.0))
         .opacity(0.7)
-        .cursor_pointer()
         .hover(|style| style.opacity(1.0))
+        .cursor_pointer()
+        .child(icon(X).text_color(theme.foreground))
         .on_click(move |_, window, cx| handler(window, cx))
-        .child("×")
+}
+
+/// nova's `ring-1 ring-foreground/10`: a spread-only shadow, painted under the opaque panel.
+pub(crate) fn panel_ring(cx: &App) -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        color: cx.theme().foreground.opacity(0.1),
+        offset: point(px(0.0), px(0.0)),
+        blur_radius: px(0.0),
+        spread_radius: px(1.0),
+        inset: false,
+    }]
+}
+
+/// The muted band that closes a dialog or alert dialog: `bg-muted/50`, a top border and the
+/// panel's bottom corners.
+pub(crate) fn footer_band(cx: &App) -> gpui::Div {
+    let theme = cx.theme();
+    div()
+        .flex()
+        .gap_2()
+        .p_4()
+        .border_t_1()
+        .border_color(theme.border)
+        .bg(theme.muted.opacity(0.5))
+        .rounded_b(theme.radius_xl())
+}
+
+/// How a [`Dialog`] looks.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum DialogStyle {
+    /// shadcn's default (nova) dialog: 16px padding, 14px corners and a muted footer band.
+    #[default]
+    Nova,
+    /// shadcn's Rhea dialog: 24px padding and gaps, 24px corners, a large shadow, a pill close
+    /// button, a plain footer row and a darker backdrop.
+    Rhea,
+    /// shadcn's new-york-v4 dialog: a bordered 512px panel with `shadow-lg`, 8px corners
+    /// (`rounded-lg`), 24px padding, 16px gaps, an 18px semibold title, the plain 70% "×", a
+    /// black/50 backdrop and 200ms animations.
+    NewYork,
 }
 
 /// A centered window over a dimmed page. The parent owns `open`.
@@ -416,6 +822,10 @@ pub struct Dialog {
     description: Option<SharedString>,
     children: Vec<AnyElement>,
     footer: Option<AnyElement>,
+    footer_at_start: bool,
+    width: Option<Pixels>,
+    style: DialogStyle,
+    initial_focus: Option<FocusHandle>,
     show_close_button: bool,
     on_open_change: Option<OpenChangeHandler>,
 }
@@ -430,6 +840,10 @@ impl Dialog {
             description: None,
             children: Vec::new(),
             footer: None,
+            footer_at_start: false,
+            width: None,
+            style: DialogStyle::default(),
+            initial_focus: None,
             show_close_button: true,
             on_open_change: None,
         }
@@ -451,9 +865,33 @@ impl Dialog {
         self
     }
 
-    /// Right-aligned actions under the body.
+    /// Actions in a muted band along the bottom, aligned to its end.
     pub fn footer(mut self, footer: impl IntoElement) -> Self {
         self.footer = Some(footer.into_any_element());
+        self
+    }
+
+    /// Aligns the footer's actions to its start instead, like `sm:justify-start`.
+    pub fn footer_at_start(mut self, at_start: bool) -> Self {
+        self.footer_at_start = at_start;
+        self
+    }
+
+    /// The panel's width: 384px (`sm:max-w-sm`) by default, 448px (`sm:max-w-md`) for Rhea.
+    pub fn width(mut self, width: impl Into<Pixels>) -> Self {
+        self.width = Some(width.into());
+        self
+    }
+
+    pub fn style(mut self, style: DialogStyle) -> Self {
+        self.style = style;
+        self
+    }
+
+    /// Focuses this handle, such as a form's first input, when the dialog opens, as shadcn's
+    /// dialog focuses its first field.
+    pub fn initial_focus(mut self, handle: FocusHandle) -> Self {
+        self.initial_focus = Some(handle);
         self
     }
 
@@ -483,66 +921,146 @@ impl ParentElement for Dialog {
 impl RenderOnce for Dialog {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
+        let rhea = self.style == DialogStyle::Rhea;
+        let new_york = self.style == DialogStyle::NewYork;
+        let dark = theme.background.l < 0.5;
         let has_header = self.title.is_some() || self.description.is_some();
         let on_open_change = self.on_open_change;
+        let footer_at_start = self.footer_at_start;
+        let width = self.width.unwrap_or(px(match self.style {
+            DialogStyle::Nova => 384.0,
+            DialogStyle::Rhea => 448.0,
+            DialogStyle::NewYork => 512.0,
+        }));
+        let align = move |this: gpui::Div| if footer_at_start { this.justify_start() } else { this.justify_end() };
+
+        let shadows = if rhea {
+            // `ring-foreground/5` (10% in dark mode) and `shadow-xl`.
+            let mut shadows = vec![BoxShadow {
+                color: theme.foreground.opacity(if dark { 0.1 } else { 0.05 }),
+                offset: point(px(0.0), px(0.0)),
+                blur_radius: px(0.0),
+                spread_radius: px(1.0),
+                inset: false,
+            }];
+            shadows.extend([(20.0, 25.0, -5.0), (8.0, 10.0, -6.0)].map(|(y, blur, spread)| BoxShadow {
+                color: gpui::black().opacity(0.1),
+                offset: point(px(0.0), px(y)),
+                blur_radius: px(blur),
+                spread_radius: px(spread),
+                inset: false,
+            }));
+            shadows
+        } else if new_york {
+            // `shadow-lg`.
+            [(10.0, 15.0, -3.0), (4.0, 6.0, -4.0)]
+                .map(|(y, blur, spread)| BoxShadow {
+                    color: gpui::black().opacity(0.1),
+                    offset: point(px(0.0), px(y)),
+                    blur_radius: px(blur),
+                    spread_radius: px(spread),
+                    inset: false,
+                })
+                .to_vec()
+        } else {
+            panel_ring(cx)
+        };
+
+        let header = has_header.then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(if rhea { px(6.0) } else { px(8.0) })
+                .when_some(self.title, |this, title| {
+                    this.child(if new_york {
+                        div().text_lg().line_height(px(18.0)).font_weight(FontWeight::SEMIBOLD).child(title)
+                    } else {
+                        div().text_base().line_height(px(16.0)).font_weight(FontWeight::MEDIUM).child(title)
+                    })
+                })
+                .when_some(self.description, |this, description| {
+                    this.child(
+                        div()
+                            .text_sm()
+                            .line_height(px(20.0))
+                            .text_color(theme.muted_foreground)
+                            .child(description),
+                    )
+                })
+        });
 
         let close = on_open_change.clone();
+        let close_handler = move |window: &mut Window, cx: &mut App| {
+            if let Some(close) = &close {
+                close(&false, window, cx);
+            }
+        };
         let panel = div()
             .relative()
             .flex()
             .flex_col()
-            .gap_4()
-            .w(px(448.0))
-            .p_6()
-            .rounded(theme.radius)
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.background)
+            .w(width)
+            .bg(if new_york { theme.background } else { theme.card })
             .text_color(theme.foreground)
-            .shadow_lg()
-            .when(has_header, |this| {
-                this.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .when(self.show_close_button, |this| this.pr_6())
-                        .when_some(self.title, |this, title| {
-                            this.child(
-                                div()
-                                    .text_lg()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .line_height(px(20.0))
-                                    .child(title),
-                            )
+            .text_sm()
+            .shadow(shadows)
+            .map(|this| {
+                if new_york {
+                    this.rounded(theme.radius_lg())
+                        .border_1()
+                        .border_color(theme.border)
+                        .p_6()
+                        .gap_4()
+                        .children(header)
+                        .children(self.children)
+                        .when_some(self.footer, |this, footer| {
+                            this.child(align(div().flex().gap_2()).child(footer))
                         })
-                        .when_some(self.description, |this, description| {
-                            this.child(
-                                div()
-                                    .text_sm()
-                                    .text_color(theme.muted_foreground)
-                                    .child(description),
-                            )
-                        }),
-                )
-            })
-            .children(self.children)
-            .when_some(self.footer, |this, footer| {
-                this.child(div().flex().justify_end().gap_2().child(footer))
+                } else if rhea {
+                    // Rhea: everything in one padded column, the footer a plain row.
+                    this.rounded(theme.radius_4xl().min(px(24.0)))
+                        .p_6()
+                        .gap_6()
+                        .children(header)
+                        .children(self.children)
+                        .when_some(self.footer, |this, footer| {
+                            this.child(align(div().flex().gap_2()).child(footer))
+                        })
+                } else {
+                    this.rounded(theme.radius_xl())
+                        .child(div().flex().flex_col().gap_4().p_4().children(header).children(self.children))
+                        .when_some(self.footer, |this, footer| {
+                            this.child(align(footer_band(cx)).child(footer))
+                        })
+                }
             })
             .when(self.show_close_button, |this| {
-                this.child(close_button(
-                    "dialog-close",
-                    move |window, cx| {
-                        if let Some(close) = &close {
-                            close(&false, window, cx);
-                        }
-                    },
-                    cx,
-                ))
+                if new_york {
+                    this.child(close_button_new_york("dialog-close", close_handler, cx))
+                } else if rhea {
+                    // `top-4 right-4 bg-secondary` on a pill.
+                    this.child(
+                        div().absolute().top_4().right_4().child(
+                            Button::new("dialog-close", "")
+                                .variant(ButtonVariant::Secondary)
+                                .size(ButtonSize::Sm)
+                                .icon_only()
+                                .rounded_full()
+                                .leading(icon(X).text_color(theme.secondary_foreground))
+                                .on_click(move |_, window, cx| close_handler(window, cx)),
+                        ),
+                    )
+                } else {
+                    this.child(close_button_at("dialog-close", px(8.0), close_handler, cx))
+                }
             });
 
         Modal::new(self.id, self.open)
+            .when(rhea, |this| this.scrim_color(gpui::black().opacity(0.3)))
+            .when(new_york, |this| {
+                this.scrim_color(gpui::black().opacity(0.5)).transition(ModalTransition::DIALOG_NEW_YORK)
+            })
+            .when_some(self.initial_focus, |this, focus| this.initial_focus(focus))
             .when_some(self.trigger, |this, trigger| this.trigger(trigger))
             .when_some(on_open_change, |this, handler| {
                 this.on_open_change(move |open, window, cx| handler(open, window, cx))

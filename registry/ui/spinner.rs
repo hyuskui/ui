@@ -7,14 +7,23 @@ use gpui::{
 use crate::theme::ActiveTheme;
 use crate::icons::LOADER_CIRCLE;
 
+/// Tailwind's `animate-spin`: one linear turn per second.
 const TURN: Duration = Duration::from_millis(1000);
 
+/// `Sm` 12px, `Md` 16px (shadcn's `size-4`), `Lg` 24px, or any size in pixels: `.size(px(32.0))`.
 #[derive(Clone, Copy, Default, PartialEq)]
 pub enum SpinnerSize {
     Sm,
     #[default]
     Md,
     Lg,
+    Custom(Pixels),
+}
+
+impl From<Pixels> for SpinnerSize {
+    fn from(size: Pixels) -> Self {
+        SpinnerSize::Custom(size)
+    }
 }
 
 /// A rotating loading indicator. It holds still when the platform asks for reduced motion.
@@ -30,8 +39,8 @@ impl Spinner {
         Self::default()
     }
 
-    pub fn size(mut self, size: SpinnerSize) -> Self {
-        self.size = size;
+    pub fn size(mut self, size: impl Into<SpinnerSize>) -> Self {
+        self.size = size.into();
         self
     }
 
@@ -56,6 +65,7 @@ impl RenderOnce for Spinner {
             SpinnerSize::Sm => px(12.0),
             SpinnerSize::Md => px(16.0),
             SpinnerSize::Lg => px(24.0),
+            SpinnerSize::Custom(size) => size,
         };
 
         // A timed transformation spins the already-painted sprite each frame instead of

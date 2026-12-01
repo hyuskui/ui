@@ -24,6 +24,7 @@ pub fn separator_list(_window: &mut Window, cx: &mut App) -> impl IntoElement {
         children.push(
             div()
                 .flex()
+                .items_center()
                 .justify_between()
                 .child(key)
                 .child(div().text_color(muted).child(value))
@@ -31,5 +32,5 @@ pub fn separator_list(_window: &mut Window, cx: &mut App) -> impl IntoElement {
         );
     }
 
-    div().w(px(280.0)).flex().flex_col().gap_2().text_sm().children(children)
+    div().w(px(384.0)).flex().flex_col().gap_2().text_sm().line_height(px(20.0)).children(children)
 }

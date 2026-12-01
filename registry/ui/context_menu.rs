@@ -1,13 +1,15 @@
 use std::rc::Rc;
 
 use gpui::{
-    anchored, deferred, div, point, prelude::*, px, AnyElement, App, ElementId, FocusHandle,
-    MouseButton, Pixels, Point, SharedString, Window,
+    anchored, deferred, div, point, prelude::*, px, Anchor, AnyElement, App, ElementId,
+    FocusHandle, MouseButton, Pixels, Point, SharedString, Window,
 };
 
-use crate::theme::ActiveTheme;
-use crate::ui::dropdown_menu::{menu_list_with_submenus, MenuEntry, MenuItem, Submenu, SubmenuTracker};
-use crate::ui::popover::{animate_overlay, Presence, Side, Transition, SLIDE_IN};
+use crate::ui::dropdown_menu::{
+    menu_panel, panel_keys, MenuEntry, MenuItem, MenuKind, Submenu, SubmenuTracker,
+    MENU_TRANSITION,
+};
+use crate::ui::popover::{animate_overlay, Presence, Side, SLIDE_IN};
 
 type OpenChangeHandler = Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
 
@@ -19,8 +21,15 @@ pub struct ContextMenu {
     open: bool,
     trigger: Option<AnyElement>,
     entries: Vec<MenuEntry>,
+    side: Side,
+    width: Option<Pixels>,
     on_open_change: Option<OpenChangeHandler>,
 }
+
+/// `min-w-36`: the menu fits its rows but is never narrower than this.
+const MIN_WIDTH: Pixels = px(144.0);
+/// Base UI's `alignOffset`: the menu starts this far along from the pointer.
+const ALIGN_OFFSET: Pixels = px(4.0);
 
 /// The right-click position belongs to the gesture, not the app, so it is kept here alongside
 /// the focus handle Escape needs.
@@ -40,8 +49,22 @@ impl ContextMenu {
             open,
             trigger: None,
             entries: Vec::new(),
+            side: Side::Right,
+            width: None,
             on_open_change: None,
         }
+    }
+
+    /// Which side of the pointer the menu opens on. To its right by default.
+    pub fn side(mut self, side: Side) -> Self {
+        self.side = side;
+        self
+    }
+
+    /// A fixed width for the menu. By default it fits its rows, and is at least 144px wide.
+    pub fn width(mut self, width: impl Into<Pixels>) -> Self {
+        self.width = Some(width.into());
+        self
     }
 
     /// The area that opens the menu on right-click.
@@ -99,7 +122,7 @@ impl RenderOnce for ContextMenu {
             if just_opened {
                 state.submenus.reset();
             }
-            let frame = state.presence.update(open, Transition::POPOVER, window, cx);
+            let frame = state.presence.update(open, MENU_TRANSITION, window, cx);
             (state.position, state.focus.clone(), just_opened, state.submenus.clone(), frame)
         });
         if just_opened {
@@ -110,24 +133,21 @@ impl RenderOnce for ContextMenu {
             });
         }
 
-        let theme = cx.theme();
         let on_open_change = self.on_open_change;
+        let side = self.side;
 
         let menu = frame.visible().then(|| {
             let close = on_open_change.clone();
-            let escape = on_open_change.clone();
+            let keys = panel_keys(submenus.clone(), on_open_change.clone(), None, None);
             let close_guard = submenus.clone();
-            // A menu animating out no longer blocks the page or answers to the pointer.
-            let panel = div()
+            let panel = menu_panel(MenuKind::Context, self.entries, on_open_change.clone(), submenus, cx)
+                // A menu animating out no longer blocks the page or answers to the pointer.
                 .when(open, |this| this.occlude())
                 .track_focus(&focus)
-                .min_w(px(192.0))
-                .rounded(theme.radius)
-                .border_1()
-                .border_color(theme.border)
-                .bg(theme.background)
-                .text_color(theme.foreground)
-                .shadow_md()
+                .map(|this| match self.width {
+                    Some(width) => this.w(width),
+                    None => this.min_w(MIN_WIDTH),
+                })
                 .when(open, |this| {
                     this.on_mouse_down_out(move |event, window, cx| {
                         // A submenu hangs outside this panel, so a click in it isn't outside the menu.
@@ -138,23 +158,23 @@ impl RenderOnce for ContextMenu {
                             close(&false, window, cx);
                         }
                     })
-                    .on_key_down(move |event, window, cx| {
-                        if event.keystroke.key == "escape" {
-                            if let Some(escape) = &escape {
-                                escape(&false, window, cx);
-                            }
-                            cx.stop_propagation();
-                        }
-                    })
-                })
-                .child(menu_list_with_submenus(self.entries, on_open_change.clone(), submenus, cx));
-            // Radix opens a context menu on the pointer's right, so it slides in from the left.
-            let panel = animate_overlay(panel, Side::Right, frame, SLIDE_IN);
+                    .on_key_down(keys)
+                });
+            // The pointer is the anchor: the menu sits on `side` of it, shifted along by the
+            // align offset, and slides in from the pointer.
+            let (anchor, offset) = match side {
+                Side::Right => (Anchor::TopLeft, point(px(0.0), ALIGN_OFFSET)),
+                Side::Left => (Anchor::TopRight, point(px(0.0), ALIGN_OFFSET)),
+                Side::Bottom => (Anchor::TopLeft, point(ALIGN_OFFSET, px(0.0))),
+                Side::Top => (Anchor::BottomLeft, point(ALIGN_OFFSET, px(0.0))),
+            };
+            let panel = animate_overlay(panel, side, frame, SLIDE_IN);
             deferred(
                 anchored()
                     // The default fit mode flips the menu to the other side of the cursor
                     // instead of sliding it under the pointer.
-                    .position(position)
+                    .anchor(anchor)
+                    .position(position + offset)
                     .child(panel),
             )
             .with_priority(1)

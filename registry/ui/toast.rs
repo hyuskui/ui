@@ -12,37 +12,38 @@ use gpui::{
     TimedTransformation, Transformation, Window,
 };
 
+use crate::icons::{CIRCLE_CHECK, INFO, LOADER_CIRCLE, OCTAGON_X, TRIANGLE_ALERT, X};
 use crate::theme::ActiveTheme;
-use crate::ui::button::{Button, ButtonSize};
-use crate::icons::{CIRCLE_CHECK, INFO, LOADER_CIRCLE, OCTAGON_X, TRIANGLE_ALERT};
+use crate::ui::button::{Button, ButtonSize, ButtonVariant};
 
 const MONO: &str = "Geist Mono";
 
-/// Sonner's default lifetime.
-const DURATION: Duration = Duration::from_secs(4);
-/// Older toasts are dropped from view once this many are on screen.
+/// Base UI's default lifetime. It pauses while the pointer is over the stack.
+const DURATION: Duration = Duration::from_secs(5);
+/// Older toasts fade out once this many are on screen (Base UI's `limit`).
 const MAX_VISIBLE: usize = 3;
 /// One turn of the loading icon.
 const TURN: Duration = Duration::from_millis(1000);
-/// Sonner moves toasts (in, and along the stack) over 400ms.
-const ENTER: Duration = Duration::from_millis(400);
-/// Sonner unmounts a dismissed toast 200ms after it starts leaving.
-const EXIT: Duration = Duration::from_millis(200);
-/// Sonner's gap: how far each older toast peeks above the one in front when the stack is
-/// collapsed, and the space between toasts when it is expanded.
-const GAP: Pixels = px(14.0);
-/// Toast width.
-const WIDTH: Pixels = px(356.0);
-/// Each older toast in a collapsed stack is this much narrower (sonner scales by 5%).
-const STEP_SCALE: f32 = 0.05;
+/// shadcn's toast slides in and out over 500ms.
+const ENTER: Duration = Duration::from_millis(500);
+const EXIT: Duration = Duration::from_millis(500);
+/// The space between toasts when the stack is expanded (`--gap`).
+const GAP: Pixels = px(12.0);
+/// How far each older toast peeks above the one in front while collapsed (`--peek`).
+const PEEK: Pixels = px(12.0);
+/// Toast width: the viewport's `max-w-sm`.
+const WIDTH: Pixels = px(384.0);
+/// Each older toast in a collapsed stack is scaled down by this much more.
+const STEP_SCALE: f32 = 0.1;
 /// Height assumed for a toast before it has been laid out once.
-const FALLBACK_HEIGHT: Pixels = px(64.0);
-/// Critically damped, settling in about 400ms like sonner's `transform 400ms ease`.
-const STACK_SPRING: SpringConfig = SpringConfig::new(170.0, 26.0, 1.0);
+const FALLBACK_HEIGHT: Pixels = px(62.0);
+/// Critically damped, settling in about 500ms like the stack's
+/// `transform 500ms cubic-bezier(0.22, 1, 0.36, 1)`.
+const STACK_SPRING: SpringConfig = SpringConfig::new(120.0, 22.0, 1.0);
 
-/// CSS `ease`, sonner's transition timing.
+/// `cubic-bezier(0.22, 1, 0.36, 1)`, the toast's enter and exit timing.
 fn ease(t: f32) -> f32 {
-    let (x1, y1, x2, y2) = (0.25, 0.1, 0.25, 1.0);
+    let (x1, y1, x2, y2) = (0.22, 1.0, 0.36, 1.0);
     let sample = |a: f32, b: f32, s: f32| {
         let r = 1.0 - s;
         3.0 * r * r * s * a + 3.0 * r * s * s * b + s * s * s
@@ -116,12 +117,13 @@ impl Presence {
     }
 }
 
-/// How far a toast is in or out, and its height when last laid out, which its slot in the
-/// stack grows and shrinks by so the toasts around it glide instead of jumping.
+/// How far a toast is in or out, its height when last laid out, which its slot in the stack
+/// grows and shrinks by so the toasts around it glide instead of jumping, and when it expires.
 #[derive(Default)]
 struct ToastMotion {
     presence: Presence,
     height: Option<Pixels>,
+    deadline: Option<Duration>,
 }
 
 type ActionHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -129,7 +131,7 @@ type ActionHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 /// The status a toast reports. Every kind but `Default` shows an icon before the title.
 #[derive(Clone, Copy, Default, PartialEq)]
 pub enum ToastKind {
-    /// Title and description only.
+    /// Text only.
     #[default]
     Default,
     /// A check mark, for work that finished.
@@ -138,14 +140,14 @@ pub enum ToastKind {
     Info,
     /// A warning triangle, for something to look at.
     Warning,
-    /// A crossed octagon, for something that failed.
+    /// A crossed octagon in the destructive color, for something that failed.
     Error,
     /// A spinning loader, for work still running. See [`toast_promise`].
     Loading,
 }
 
 impl ToastKind {
-    fn icon(self, color: Hsla) -> Option<AnyElement> {
+    fn icon(self, color: Hsla, destructive: Hsla) -> Option<AnyElement> {
         let data = match self {
             ToastKind::Default => return None,
             ToastKind::Success => CIRCLE_CHECK,
@@ -154,6 +156,7 @@ impl ToastKind {
             ToastKind::Error => OCTAGON_X,
             ToastKind::Loading => LOADER_CIRCLE,
         };
+        let color = if self == ToastKind::Error { destructive } else { color };
         let icon = svg().data(data).flex_none().size(px(16.0)).text_color(color);
         Some(if self == ToastKind::Loading {
             // Spins the painted sprite each frame, so the toast itself isn't re-rendered.
@@ -165,8 +168,9 @@ impl ToastKind {
     }
 }
 
-/// A message for [`toast`].
-#[derive(Clone)]
+/// A message for [`toast`]. `Toast::default().description(...)` makes one with no title, like
+/// shadcn's `toast.add({ description })`.
+#[derive(Clone, Default)]
 pub struct Toast {
     title: SharedString,
     description: Option<SharedString>,
@@ -223,17 +227,19 @@ struct ToastQueue {
     /// Dismissed toasts still animating out; they leave `toasts` once they have.
     dismissed: HashSet<usize>,
     motion: HashMap<usize, ToastMotion>,
-    /// The pointer is over the stack, so it fans out into a list (sonner's expanded state).
+    /// The pointer is over the stack, so it fans out into a list (Base UI's expanded state)
+    /// and every timer waits.
     expanded: bool,
+    /// When the pointer arrived, so the timers can be pushed back by the time it stayed.
+    paused_at: Option<Duration>,
 }
 
 impl Global for ToastQueue {}
 
 impl ToastQueue {
     /// Advances every toast's motion and drops the dismissed ones that finished leaving.
-    /// Returns what to draw this frame (id, toast, presence, height) and whether anything moves.
-    #[allow(clippy::type_complexity)]
-    fn frame(&mut self, cx: &App) -> (Vec<(usize, Toast, f32, Option<Pixels>)>, bool) {
+    /// Returns what to draw this frame and whether anything moves.
+    fn frame(&mut self, cx: &App) -> (Vec<Row>, bool) {
         let live: Vec<usize> = self
             .toasts
             .iter()
@@ -251,7 +257,13 @@ impl ToastQueue {
             let (value, moving) = motion.presence.update(is_shown, cx);
             animating |= moving;
             if is_shown || moving {
-                rows.push((*id, toast.clone(), value, motion.height));
+                rows.push(Row {
+                    id: *id,
+                    toast: toast.clone(),
+                    presence: value,
+                    height: motion.height,
+                    leaving: self.dismissed.contains(id),
+                });
             } else if self.dismissed.contains(id) {
                 finished.push(*id);
             }
@@ -263,16 +275,45 @@ impl ToastQueue {
         }
         (rows, animating)
     }
+
+    fn set_expanded(&mut self, expanded: bool, now: Duration) {
+        if expanded == self.expanded {
+            return;
+        }
+        self.expanded = expanded;
+        if expanded {
+            self.paused_at = Some(now);
+        } else if let Some(since) = self.paused_at.take() {
+            let paused = now.saturating_sub(since);
+            for motion in self.motion.values_mut() {
+                if let Some(deadline) = &mut motion.deadline {
+                    *deadline += paused;
+                }
+            }
+        }
+    }
 }
 
-/// Shows `toast` in the app's [`Toaster`] and dismisses it after four seconds.
+/// A toast as drawn this frame.
+struct Row {
+    id: usize,
+    toast: Toast,
+    /// 0..1, eased.
+    presence: f32,
+    height: Option<Pixels>,
+    /// Dismissed and sliding out, rather than folding away behind newer toasts.
+    leaving: bool,
+}
+
+/// Shows `toast` in the app's [`Toaster`] and dismisses it after five seconds, not counting
+/// time the pointer spends over the stack.
 pub fn toast(toast: Toast, cx: &mut App) {
     let id = push(toast, cx);
     dismiss_later(id, cx);
 }
 
 /// Shows `loading` until `task` finishes, then swaps in the toast it resolves to and dismisses
-/// that after four seconds. `loading` shows a spinner unless it already has a kind; resolve to
+/// that after five seconds. `loading` shows a spinner unless it already has a kind; resolve to
 /// a `Success` or `Error` toast to report how it went.
 pub fn toast_promise(loading: Toast, task: impl Future<Output = Toast> + 'static, cx: &mut App) {
     let loading = if loading.kind == ToastKind::Default {
@@ -316,9 +357,31 @@ fn replace(id: usize, toast: Toast, cx: &mut App) {
 }
 
 fn dismiss_later(id: usize, cx: &mut App) {
+    let deadline = clock(cx) + DURATION;
+    if !cx.has_global::<ToastQueue>() {
+        return;
+    }
+    cx.global_mut::<ToastQueue>().motion.entry(id).or_default().deadline = Some(deadline);
     cx.spawn(async move |cx| {
-        cx.background_executor().timer(DURATION).await;
-        cx.update(|cx| dismiss(id, cx));
+        loop {
+            // How long until the deadline, or None once it has passed; a hovered stack waits.
+            let wait = cx.update(|cx| {
+                let queue = cx.try_global::<ToastQueue>()?;
+                let deadline = queue.motion.get(&id)?.deadline?;
+                if queue.expanded {
+                    return Some(Some(Duration::from_millis(100)));
+                }
+                Some(deadline.checked_sub(clock(cx)).filter(|wait| !wait.is_zero()))
+            });
+            match wait {
+                Some(Some(wait)) => cx.background_executor().timer(wait).await,
+                Some(None) => {
+                    cx.update(|cx| dismiss(id, cx));
+                    break;
+                }
+                None => break,
+            }
+        }
     })
     .detach();
 }
@@ -335,7 +398,8 @@ pub fn dismiss(id: usize, cx: &mut App) {
     }
 }
 
-/// Draws the toasts in the bottom-right corner of the window. Render it once, anywhere.
+/// Draws the toasts in the bottom-right corner of the window, shadcn's base-nova toast (Base
+/// UI's Toast). Render it once, anywhere.
 #[derive(IntoElement, Default)]
 pub struct Toaster;
 
@@ -363,53 +427,67 @@ impl RenderOnce for Toaster {
         let viewport = window.viewport_size();
         let margin = px(16.0);
         let expanded = cx.try_global::<ToastQueue>().is_some_and(|queue| queue.expanded);
+        let radius = theme.radius_2xl();
 
         // Newest first: depth 0 is the toast in front.
         let rows: Vec<_> = toasts.into_iter().rev().enumerate().collect();
         let height_of = |height: Option<Pixels>| height.unwrap_or(FALLBACK_HEIGHT);
-        let front_height = rows.first().map_or(FALLBACK_HEIGHT, |(_, row)| height_of(row.3));
-        // Expanded, each toast sits above every newer one; collapsed, each peeks GAP above the
-        // one in front of it and takes the front toast's height, like sonner.
+        let front_height = rows.first().map_or(FALLBACK_HEIGHT, |(_, row)| height_of(row.height));
+        // Expanded, each toast sits GAP above every newer one; collapsed, each older one takes
+        // the front toast's height, shrinks by STEP_SCALE toward its bottom edge and peeks PEEK
+        // above the one in front.
         let mut expanded_offsets = Vec::with_capacity(rows.len());
         let mut offset = px(0.0);
-        for (_, (_, _, shown, height)) in &rows {
+        for (_, row) in &rows {
             expanded_offsets.push(offset);
-            offset += (height_of(*height) + GAP) * shown.clamp(0.0, 1.0);
+            offset += (height_of(row.height) + GAP) * row.presence.clamp(0.0, 1.0);
         }
         let stack_height = if expanded {
             (offset - GAP).max(front_height)
         } else {
-            front_height + GAP * rows.len().saturating_sub(1).min(MAX_VISIBLE - 1) as f32
+            front_height + PEEK * rows.len().saturating_sub(1).min(MAX_VISIBLE - 1) as f32
         };
 
         // Painted oldest first, so the newest toast ends up on top of the deck.
         let mut rows = rows;
         rows.reverse();
 
+        let showing = !rows.is_empty();
         let stack = div()
             .id("toaster")
             // Blocks the page behind the toasts; the cards themselves don't, so hovering any of
-            // them still reaches this stack's hover handler.
-            .occlude()
+            // them still reaches this stack's hover handler. With no toasts it lets clicks through.
+            .when(showing, |this| this.occlude())
             .relative()
             .w(WIDTH)
             .h(stack_height)
             .on_hover(|hovered, window, cx| {
                 if cx.has_global::<ToastQueue>() {
-                    cx.global_mut::<ToastQueue>().expanded = *hovered;
+                    let now = clock(cx);
+                    cx.global_mut::<ToastQueue>().set_expanded(*hovered, now);
                     window.refresh();
                 }
             })
-            .children(rows.into_iter().map(|(depth, (id, toast, shown, height))| {
+            .children(rows.into_iter().map(|(depth, row)| {
+                let Row { id, toast, presence, height, leaving } = row;
+                let shown = presence.clamp(0.0, 1.0);
                 let action = toast.action.map(|(label, handler)| {
                     Button::new(("toast-action", id), label)
+                        .variant(ButtonVariant::Outline)
                         .size(ButtonSize::Sm)
                         .on_click(move |event, window, cx| {
                             handler(event, window, cx);
                             dismiss(id, cx);
                         })
                 });
+                let close = Button::new(("toast-close", id), "")
+                    .variant(ButtonVariant::Ghost)
+                    .size(ButtonSize::Sm)
+                    .icon_only()
+                    .leading(svg().data(X).size(px(16.0)).text_color(theme.muted_foreground))
+                    .on_click(move |_, _, cx| dismiss(id, cx));
                 let own_height = height_of(height);
+                let title = (!toast.title.is_empty()).then_some(toast.title);
                 let content = div()
                     .flex_1()
                     // Without a zero minimum width, a long description widens the toast
@@ -417,8 +495,8 @@ impl RenderOnce for Toaster {
                     .min_w_0()
                     .flex()
                     .items_center()
-                    .gap_4()
-                    .children(toast.kind.icon(theme.foreground))
+                    .gap_3()
+                    .children(toast.kind.icon(theme.foreground, theme.destructive))
                     .child(
                         div()
                             .flex_1()
@@ -426,7 +504,9 @@ impl RenderOnce for Toaster {
                             .flex()
                             .flex_col()
                             .gap_1()
-                            .child(div().font_weight(FontWeight::SEMIBOLD).child(toast.title))
+                            .when_some(title, |this, title| {
+                                this.child(div().font_weight(FontWeight::MEDIUM).child(title))
+                            })
                             .when_some(toast.description, |this, description| {
                                 this.child(div().text_color(theme.muted_foreground).child(description))
                             })
@@ -436,7 +516,7 @@ impl RenderOnce for Toaster {
                                         .mt_1()
                                         .w_full()
                                         .p_3()
-                                        .rounded(theme.radius)
+                                        .rounded(theme.radius_md())
                                         .bg(theme.muted)
                                         .font_family(MONO)
                                         .text_xs()
@@ -447,7 +527,8 @@ impl RenderOnce for Toaster {
                             }),
                     )
                     .children(action)
-                    // Older toasts' text hides while the stack is collapsed; their cards peek out.
+                    .child(close)
+                    // Older toasts' content hides while the stack is collapsed; their cards peek out.
                     .with_spring(
                         ("toast-reveal", id),
                         SpringAnimation::new(STACK_SPRING).to(expanded || depth == 0),
@@ -459,23 +540,34 @@ impl RenderOnce for Toaster {
                     .w_full()
                     .flex()
                     .p_4()
-                    .rounded(theme.radius)
+                    .rounded(radius)
                     .border_1()
                     .border_color(theme.border)
-                    .bg(theme.background)
-                    .text_color(theme.foreground)
+                    .bg(theme.card)
+                    .text_color(theme.card_foreground)
                     .text_sm()
-                    .shadow_lg()
-                    .opacity(shown.clamp(0.0, 1.0));
+                    .line_height(px(20.0))
+                    // Toasts past the limit fade where they are; new and dismissed ones slide,
+                    // and a new one is always in front.
+                    .when(!leaving && depth > 0, |this| this.opacity(shown));
 
                 let depth_f = depth as f32;
-                let target_offset = if expanded { expanded_offsets[depth] } else { GAP * depth_f };
                 let target_scale = if expanded { 1.0 } else { (1.0 - STEP_SCALE * depth_f).max(0.0) };
-                let target_height = if expanded || depth == 0 { own_height } else { front_height };
-                // Enter rises from below by the toast's own height; exit sinks the same way.
-                let rise = own_height * (1.0 - shown.clamp(0.0, 1.0));
+                let target_offset = if expanded {
+                    expanded_offsets[depth]
+                } else {
+                    PEEK * depth_f + front_height * (1.0 - target_scale)
+                };
+                let target_height = if expanded || depth == 0 {
+                    own_height
+                } else {
+                    front_height * target_scale
+                };
+                // Enter rises from 150% of the toast's height below its slot; a dismissed toast
+                // sinks the same way.
+                let rise = if leaving || depth == 0 { own_height * 1.5 * (1.0 - shown) } else { px(0.0) };
 
-                // Outer: where the toast sits in the stack. Middle: its width (sonner's scale).
+                // Outer: where the toast sits in the stack. Middle: its width (the scale).
                 // Inner: its height, clipped to the front toast's while collapsed.
                 div()
                     .absolute()
@@ -494,7 +586,9 @@ impl RenderOnce for Toaster {
                                     .flex_col()
                                     .justify_end()
                                     .overflow_hidden()
-                                    .rounded(theme.radius)
+                                    .rounded(radius)
+                                    // On the clip rather than the card, which it would cut off.
+                                    .shadow_lg()
                                     .on_children_prepainted(move |bounds, window, cx| {
                                         let Some(measured) =
                                             bounds.first().map(|bounds| bounds.size.height)

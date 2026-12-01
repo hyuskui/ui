@@ -1,7 +1,7 @@
 //! Grid
 //!
 //! Two fields side by side, each growing to half the row.
-//! @order 6
+//! @order 8
 
 use gpui::{div, prelude::*, px, App, Window};
 
@@ -17,9 +17,9 @@ pub fn input_grid(window: &mut Window, cx: &mut App) -> impl IntoElement {
     });
 
     div()
-        .w(px(420.))
+        .w(px(384.))
         .flex()
-        .gap_4()
+        .gap_5()
         .child(div().flex_1().child(Field::new().label("First Name").child(first)))
         .child(div().flex_1().child(Field::new().label("Last Name").child(last)))
 }

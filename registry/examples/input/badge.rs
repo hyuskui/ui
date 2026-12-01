@@ -1,7 +1,7 @@
 //! Badge
 //!
 //! Build your own label row to put a `Badge` beside the label text.
-//! @order 8
+//! @order 10
 
 use gpui::{div, prelude::*, px, App, FontWeight, Window};
 
@@ -15,19 +15,22 @@ pub fn input_badge(window: &mut Window, cx: &mut App) -> impl IntoElement {
     });
 
     div()
-        .w(px(360.))
+        .w(px(320.))
         .flex()
         .flex_col()
-        .gap_3()
+        .gap_2()
         .child(
             div()
                 .flex()
                 .items_center()
                 .gap_2()
                 .text_sm()
+                .line_height(px(19.25))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(cx.theme().foreground)
                 .child("Webhook URL")
+                // `ml-auto` on the badge.
+                .child(div().flex_1())
                 .child(Badge::new("Beta").variant(BadgeVariant::Secondary)),
         )
         .child(webhook)

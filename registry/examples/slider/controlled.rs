@@ -37,9 +37,13 @@ impl Render for SliderControlled {
             .child(
                 div()
                     .flex()
+                    .items_center()
                     .justify_between()
+                    .gap_2()
                     .text_sm()
-                    .child(div().font_weight(FontWeight::MEDIUM).child("Temperature"))
+                    .line_height(px(20.0))
+                    // shadcn's `Label`: medium weight on a 14px line.
+                    .child(div().font_weight(FontWeight::MEDIUM).line_height(px(14.0)).child("Temperature"))
                     .child(div().text_color(theme.muted_foreground).child(shown)),
             )
             .child(

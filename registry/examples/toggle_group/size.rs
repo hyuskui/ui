@@ -8,10 +8,16 @@ use gpui::{div, prelude::*, Context, Window};
 use crate::ui::toggle::{ToggleSize, ToggleVariant};
 use crate::ui::toggle_group::{ToggleGroup, ToggleGroupMode};
 
-#[derive(Default)]
 pub struct ToggleGroupSizes {
     small: Vec<usize>,
-    large: Vec<usize>,
+    default: Vec<usize>,
+}
+
+// "Top" starts selected in both, so `Default` is written out instead of derived.
+impl Default for ToggleGroupSizes {
+    fn default() -> Self {
+        Self { small: vec![0], default: vec![0] }
+    }
 }
 
 impl Render for ToggleGroupSizes {
@@ -36,16 +42,15 @@ impl Render for ToggleGroupSizes {
                     })),
             )
             .child(
-                ToggleGroup::new("toggle-group-lg", ToggleGroupMode::Single)
+                ToggleGroup::new("toggle-group-default", ToggleGroupMode::Single)
                     .variant(ToggleVariant::Outline)
-                    .size(ToggleSize::Lg)
-                    .selected(self.large.clone())
+                    .selected(self.default.clone())
                     .item("Top")
                     .item("Bottom")
                     .item("Left")
                     .item("Right")
                     .on_change(cx.listener(|this, selected: &Vec<usize>, _, cx| {
-                        this.large = selected.clone();
+                        this.default = selected.clone();
                         cx.notify();
                     })),
             )

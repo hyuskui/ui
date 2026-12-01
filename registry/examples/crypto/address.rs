@@ -13,7 +13,7 @@ use gpui::{
 
 use crate::icons::{icon, CHECK, COPY};
 use crate::theme::ActiveTheme;
-use crate::ui::button::{Button, ButtonSize, ButtonVariant};
+use crate::ui::button::{Button, ButtonSize, ButtonStyle, ButtonVariant};
 use crate::ui::onchain::{keccak256, Address};
 use crate::ui::tooltip::Tooltip;
 
@@ -102,7 +102,7 @@ impl RenderOnce for AddressView {
 
         let title = self.name.clone().unwrap_or_else(|| short.clone().into());
         let child = |name: &'static str| ElementId::NamedChild(Arc::new(self.id.clone()), name.into());
-        let copy = Button::new(child("copy"), "")
+        let copy = Button::new(child("copy"), "").style(ButtonStyle::NewYork)
             .variant(ButtonVariant::Ghost)
             .size(ButtonSize::Sm)
             .icon_only()

@@ -3,12 +3,12 @@
 //! `icon` puts an icon before an item's label.
 //! @order 5
 
-use gpui::{div, prelude::*, px, svg, App, Context, Hsla, Window};
+use gpui::{div, prelude::*, px, App, Context, Window};
 
+use crate::icons::{CLIPBOARD_PASTE, COPY, SCISSORS, TRASH};
 use crate::theme::ActiveTheme;
 use crate::ui::context_menu::ContextMenu;
-use crate::ui::dropdown_menu::MenuItem;
-use crate::icons::{CLIPBOARD, COPY, SCISSORS, TRASH_2};
+use crate::ui::dropdown_menu::{MenuItem};
 
 #[derive(Default)]
 pub struct ContextMenuIcons {
@@ -17,34 +17,30 @@ pub struct ContextMenuIcons {
 
 impl Render for ContextMenuIcons {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (fg, destructive) = (cx.theme().foreground, cx.theme().destructive);
         ContextMenu::new("context-menu-icons", self.open)
             .trigger(area(cx))
             .on_open_change(cx.listener(|this, open: &bool, _, cx| {
                 this.open = *open;
                 cx.notify();
             }))
-            .item(MenuItem::new("Copy").icon(icon(COPY, fg)))
-            .item(MenuItem::new("Cut").icon(icon(SCISSORS, fg)))
-            .item(MenuItem::new("Paste").icon(icon(CLIPBOARD, fg)))
+            .item(MenuItem::new("Copy").icon_svg(COPY))
+            .item(MenuItem::new("Cut").icon_svg(SCISSORS))
+            .item(MenuItem::new("Paste").icon_svg(CLIPBOARD_PASTE))
             .separator()
-            .item(MenuItem::new("Delete").icon(icon(TRASH_2, destructive)).destructive(true))
+            .item(MenuItem::new("Delete").icon_svg(TRASH).destructive(true))
     }
 }
 
-fn icon(data: &'static [u8], color: Hsla) -> impl IntoElement {
-    svg().data(data).flex_none().size(px(16.0)).text_color(color)
-}
-
+/// `aspect-video w-full max-w-xs rounded-xl border border-dashed text-sm`.
 fn area(cx: &App) -> impl IntoElement {
     let theme = cx.theme();
     div()
-        .w(px(300.0))
-        .h(px(150.0))
+        .w(px(320.0))
+        .h(px(180.0))
         .flex()
         .items_center()
         .justify_center()
-        .rounded(theme.radius)
+        .rounded(theme.radius_xl())
         .border_1()
         .border_dashed()
         .border_color(theme.border)

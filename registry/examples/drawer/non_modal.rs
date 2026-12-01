@@ -1,52 +1,39 @@
 //! Non Modal
 //!
-//! `modal(false)` drops the scrim so the page stays usable while the drawer is open, and
-//! `close_on_outside_click(false)` keeps it open while you click around. Try the counter.
-//! @order 3
+//! `modal(false)` drops the backdrop so the page stays usable while the drawer is open, and
+//! `close_on_outside_click(false)` keeps it open while you click around.
+//! @order 4
 
 use gpui::{div, prelude::*, Context, Window};
 
+use crate::theme::ActiveTheme;
 use crate::ui::button::{Button, ButtonVariant};
-use crate::ui::drawer::Drawer;
+use crate::ui::drawer::{Drawer, DrawerSide, DrawerStyle};
 
 #[derive(Default)]
 pub struct DrawerNonModal {
     open: bool,
-    clicks: usize,
 }
 
 impl Render for DrawerNonModal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .flex()
-            .gap_2()
-            .child(
-                Drawer::new("drawer-non-modal", self.open)
-                    .trigger(Button::new("drawer-non-modal-trigger", "Open Drawer").variant(ButtonVariant::Outline))
-                    .title("Non-modal drawer")
-                    .description("The page behind stays interactive. Press Escape or Close to dismiss.")
-                    .modal(false)
-                    .close_on_outside_click(false)
-                    .on_open_change(cx.listener(|this, open: &bool, _, cx| {
-                        this.open = *open;
-                        cx.notify();
-                    }))
-                    .footer(
-                        Button::new("drawer-non-modal-close", "Close")
-                            .variant(ButtonVariant::Outline)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.open = false;
-                                cx.notify();
-                            })),
-                    ),
-            )
-            .child(
-                Button::new("drawer-non-modal-count", format!("Clicked {} times", self.clicks))
-                    .variant(ButtonVariant::Secondary)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.clicks += 1;
-                        cx.notify();
-                    })),
-            )
+        let theme = cx.theme();
+
+        Drawer::new("drawer-non-modal", self.open)
+            .style(DrawerStyle::Rhea)
+            .side(DrawerSide::Right)
+            .modal(false)
+            .close_on_outside_click(false)
+            .trigger(Button::new("drawer-non-modal-trigger", "Non Modal").variant(ButtonVariant::Outline))
+            .title("Non Modal Drawer")
+            .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                this.open = *open;
+                cx.notify();
+            }))
+            .child(div().size_full().rounded(theme.radius_2xl()).bg(theme.muted))
+            .footer(Button::new("drawer-non-modal-close", "Close").rounded_full().on_click(cx.listener(|this, _, _, cx| {
+                this.open = false;
+                cx.notify();
+            })))
     }
 }

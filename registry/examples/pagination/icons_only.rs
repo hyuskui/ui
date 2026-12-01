@@ -1,111 +1,82 @@
 //! Icons Only
 //!
-//! `page_numbers(false)` with `icon_only(true)` leaves two chevron buttons, the compact pager
-//! that sits under data tables beside a rows-per-page picker.
+//! `page_numbers(false)` leaves the Previous and Next links, the pager that sits under a
+//! table beside a rows-per-page select.
 //! @order 2
 
-use gpui::{div, prelude::*, px, svg, Context, FontWeight, Window};
+use gpui::{div, prelude::*, px, Context, FontWeight, SharedString, Window};
 
 use crate::theme::ActiveTheme;
-use crate::ui::dropdown_menu::{DropdownMenu, MenuItem};
 use crate::ui::pagination::Pagination;
-use crate::icons::CHEVRON_DOWN;
+use crate::ui::select::{Select, SelectOption};
 
 const TOTAL_ROWS: usize = 240;
-const ROW_CHOICES: [usize; 3] = [10, 25, 50];
+const ROW_CHOICES: [&str; 4] = ["10", "25", "50", "100"];
 
 pub struct PaginationIconsOnly {
     page: usize,
-    rows: usize,
-    menu_open: bool,
+    rows: SharedString,
+    select_open: bool,
 }
 
-// Pages count from 1, so `Default` is written out instead of derived.
+// Starts on page 2, so both links are live, as in shadcn's static example.
 impl Default for PaginationIconsOnly {
     fn default() -> Self {
-        Self {
-            page: 1,
-            rows: 25,
-            menu_open: false,
-        }
+        Self { page: 2, rows: "25".into(), select_open: false }
     }
 }
 
 impl Render for PaginationIconsOnly {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme().clone();
-        let total_pages = TOTAL_ROWS.div_ceil(self.rows);
+        let fg = cx.theme().foreground;
+        let rows: usize = self.rows.parse().unwrap_or(25);
+        let total_pages = TOTAL_ROWS.div_ceil(rows);
 
-        let trigger = div()
-            .id("pagination-icons-only-rows")
-            .h(px(32.0))
-            .w(px(72.0))
-            .px_3()
+        let select = ROW_CHOICES
+            .into_iter()
+            .fold(Select::new("pagination-rows", Some(self.rows.clone()), self.select_open), |select, rows| {
+                select.option(SelectOption::new(rows, rows))
+            })
+            .width(px(80.0))
+            .align_item_with_trigger(false)
+            .on_change(cx.listener(|this, value: &SharedString, _, cx| {
+                this.rows = value.clone();
+                this.page = 1;
+                cx.notify();
+            }))
+            .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                this.select_open = *open;
+                cx.notify();
+            }));
+
+        div()
             .flex()
             .items_center()
             .justify_between()
-            .rounded(theme.radius)
-            .border_1()
-            .border_color(theme.input)
-            .bg(theme.background)
-            .shadow_xs()
-            .cursor_pointer()
-            .child(self.rows.to_string())
-            .child(svg().data(CHEVRON_DOWN).size(px(14.0)).text_color(theme.muted_foreground));
-
-        let mut menu = DropdownMenu::new("pagination-icons-only-menu", self.menu_open)
-            .trigger(trigger)
-            .width(px(96.0))
-            .on_open_change(cx.listener(|this, open: &bool, _, cx| {
-                this.menu_open = *open;
-                cx.notify();
-            }));
-        for rows in ROW_CHOICES {
-            menu = menu.item(MenuItem::new(rows.to_string()).on_select(cx.listener(
-                move |this, _, _, cx| {
-                    this.rows = rows;
-                    this.page = 1;
-                    cx.notify();
-                },
-            )));
-        }
-
-        // Top-aligned so the menu has room to open downward in the preview.
-        div()
-            .h(px(220.0))
-            .w(px(440.0))
-            .flex()
-            .items_start()
-            .justify_between()
-            .text_sm()
-            .text_color(theme.foreground)
+            .gap_4()
             .child(
+                // A horizontal field at its content's width.
                 div()
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(div().font_weight(FontWeight::MEDIUM).child("Rows per page"))
-                    .child(menu),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
                     .child(
                         div()
-                            .text_color(theme.muted_foreground)
-                            .child(format!("Page {} of {total_pages}", self.page)),
+                            .text_sm()
+                            .line_height(px(19.25))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(fg)
+                            .child("Rows per page"),
                     )
-                    .child(
-                        Pagination::new("pagination-icons-only", self.page, total_pages)
-                            .page_numbers(false)
-                            .icon_only(true)
-                            .on_change(cx.listener(|this, page: &usize, _, cx| {
-                                this.page = *page;
-                                cx.notify();
-                            })),
-                    ),
+                    .child(select),
+            )
+            .child(
+                Pagination::new("pagination-icons-only", self.page, total_pages)
+                    .page_numbers(false)
+                    .on_change(cx.listener(|this, page: &usize, _, cx| {
+                        this.page = *page;
+                        cx.notify();
+                    })),
             )
     }
 }

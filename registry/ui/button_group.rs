@@ -1,36 +1,48 @@
 use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use gpui::{
-    div, prelude::*, px, AnimationExt, AnyElement, App, ClickEvent, ElementId, Entity,
-    FontWeight, Hsla, Interpolate, SharedString, SpringAnimation, SpringAnimationElement,
-    SpringConfig, Window,
+    div, point, prelude::*, px, AnimationExt, AnyElement, App, BoxShadow, ClickEvent, ElementId,
+    Entity, Focusable, FontWeight, Hsla, Interpolate, MouseButton, SharedString,
+    SpringAnimation, SpringAnimationElement, SpringConfig, Window,
 };
 
-use crate::theme::ActiveTheme;
+use crate::theme::{ActiveTheme, Theme};
 use crate::ui::button::{ButtonSize, ButtonVariant};
+use crate::ui::input::TextInput;
 
 type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
+type Wrap = Box<dyn FnOnce(AnyElement) -> AnyElement>;
 
-/// One segment of a [`ButtonGroup`].
+/// One button of a [`ButtonGroup`].
 pub struct GroupButton {
     label: SharedString,
+    variant: Option<ButtonVariant>,
     disabled: bool,
     icon_only: bool,
     leading: Option<AnyElement>,
     trailing: Option<AnyElement>,
     on_click: Option<ClickHandler>,
+    wrap: Option<Wrap>,
 }
 
 impl GroupButton {
     pub fn new(label: impl Into<SharedString>) -> Self {
         Self {
             label: label.into(),
+            variant: None,
             disabled: false,
             icon_only: false,
             leading: None,
             trailing: None,
             on_click: None,
+            wrap: None,
         }
+    }
+
+    /// Overrides the group's variant for this button.
+    pub fn variant(mut self, variant: ButtonVariant) -> Self {
+        self.variant = Some(variant);
+        self
     }
 
     pub fn disabled(mut self, disabled: bool) -> Self {
@@ -45,13 +57,14 @@ impl GroupButton {
         self
     }
 
-    /// An element after the label, such as a chevron on a menu trigger.
+    /// An element after the label, such as a chevron on a menu trigger. A lone trailing icon
+    /// with no label sits 2px nearer the button before it, like shadcn's split menu trigger.
     pub fn trailing(mut self, element: impl IntoElement) -> Self {
         self.trailing = Some(element.into_any_element());
         self
     }
 
-    /// Makes the segment a square as wide as the group is tall, for a lone icon. Pass an empty
+    /// Makes the button a square as wide as the group is tall, for a lone icon. Pass an empty
     /// label and the icon through `leading`.
     pub fn icon_only(mut self) -> Self {
         self.icon_only = true;
@@ -65,18 +78,35 @@ impl GroupButton {
         self.on_click = Some(Box::new(handler));
         self
     }
+
+    /// Wraps the drawn button, e.g. to make it the trigger of a `DropdownMenu`, `Popover` or
+    /// `Tooltip`: `.wrap(move |button| DropdownMenu::new(..).trigger(button).into_any_element())`.
+    pub fn wrap(mut self, wrap: impl FnOnce(AnyElement) -> AnyElement + 'static) -> Self {
+        self.wrap = Some(Box::new(wrap));
+        self
+    }
 }
 
-/// Related actions joined into one control: inner corners are square and neighbours share
-/// a border. Segments are drawn here rather than as `Button`s because a `Button` always
-/// rounds all four corners, but they use the same variants, sizes and colors.
+enum Segment {
+    Button(GroupButton),
+    Input(Entity<TextInput>),
+    Text(AnyElement),
+    Separator,
+    Group(ButtonGroup),
+    Element(AnyElement),
+}
+
+/// Related controls joined into one: inner corners are square and neighbours share a border,
+/// like shadcn's `ButtonGroup`. It holds buttons, inputs, text and separators; groups put
+/// inside a group sit side by side with a gap instead.
 #[derive(IntoElement)]
 pub struct ButtonGroup {
     id: ElementId,
     variant: ButtonVariant,
     size: ButtonSize,
     vertical: bool,
-    buttons: Vec<GroupButton>,
+    rounded_full: bool,
+    segments: Vec<Segment>,
 }
 
 impl ButtonGroup {
@@ -86,160 +116,325 @@ impl ButtonGroup {
             variant: ButtonVariant::Outline,
             size: ButtonSize::default(),
             vertical: false,
-            buttons: Vec::new(),
+            rounded_full: false,
+            segments: Vec::new(),
         }
     }
 
-    /// Defaults to `Outline`, the usual look for a toolbar of related actions.
+    /// The buttons' variant. Defaults to `Outline`, the usual look for a toolbar of related
+    /// actions.
     pub fn variant(mut self, variant: ButtonVariant) -> Self {
         self.variant = variant;
         self
     }
 
+    /// The height and padding of every button, input and text, from `ButtonSize::Xs` to `Lg`.
     pub fn size(mut self, size: ButtonSize) -> Self {
         self.size = size;
         self
     }
 
-    /// Stacks the segments top to bottom instead of left to right. Segments stretch to the
-    /// widest one.
+    /// Stacks the controls top to bottom instead of left to right. They stretch to the widest
+    /// one.
     pub fn vertical(mut self) -> Self {
         self.vertical = true;
         self
     }
 
-    pub fn child(mut self, button: GroupButton) -> Self {
-        self.buttons.push(button);
+    /// Fully rounded ends, for a pill-shaped group.
+    pub fn rounded_full(mut self) -> Self {
+        self.rounded_full = true;
         self
+    }
+
+    pub fn child(mut self, button: GroupButton) -> Self {
+        self.segments.push(Segment::Button(button));
+        self
+    }
+
+    /// A text field joined to the buttons. Create it with `.bare()`; the group draws its
+    /// border, padding and focus ring.
+    pub fn input(mut self, input: Entity<TextInput>) -> Self {
+        self.segments.push(Segment::Input(input));
+        self
+    }
+
+    /// A label on a muted surface, like shadcn's `ButtonGroupText`.
+    pub fn text(mut self, text: impl IntoElement) -> Self {
+        self.segments.push(Segment::Text(text.into_any_element()));
+        self
+    }
+
+    /// A hairline between two buttons, like shadcn's `ButtonGroupSeparator`. Use it between
+    /// filled buttons, which have no border to share.
+    pub fn separator(mut self) -> Self {
+        self.segments.push(Segment::Separator);
+        self
+    }
+
+    /// Any element, drawn as is. Use it for a control with its own border and corners, such
+    /// as an `InputGroup`, alone in a group inside a group of groups.
+    pub fn element(mut self, element: impl IntoElement) -> Self {
+        self.segments.push(Segment::Element(element.into_any_element()));
+        self
+    }
+
+    /// A group inside this one. A group of groups lays them out side by side, 8px apart.
+    pub fn group(mut self, group: ButtonGroup) -> Self {
+        self.segments.push(Segment::Group(group));
+        self
+    }
+}
+
+/// The colors of a `Button` variant: idle background and text, hovered background and text,
+/// and the border.
+fn palette(variant: ButtonVariant, theme: &Theme) -> (Hsla, Hsla, Hsla, Hsla, Hsla) {
+    let clear = gpui::transparent_black();
+    let dark = theme.background.l < 0.5;
+    match variant {
+        ButtonVariant::Default => {
+            (theme.primary, theme.primary_foreground, theme.primary.opacity(0.8), theme.primary_foreground, clear)
+        }
+        ButtonVariant::Secondary => (
+            theme.secondary,
+            theme.secondary_foreground,
+            theme.secondary.blend(theme.foreground.opacity(0.05)),
+            theme.secondary_foreground,
+            clear,
+        ),
+        ButtonVariant::Outline if dark => (
+            theme.input.opacity(theme.input.a * 0.3),
+            theme.foreground,
+            theme.input.opacity(theme.input.a * 0.5),
+            theme.foreground,
+            theme.input,
+        ),
+        ButtonVariant::Outline => (theme.background, theme.foreground, theme.muted, theme.foreground, theme.border),
+        ButtonVariant::Ghost => (
+            clear,
+            theme.foreground,
+            if dark { theme.muted.opacity(0.5) } else { theme.muted },
+            theme.foreground,
+            clear,
+        ),
+        ButtonVariant::Destructive => (
+            theme.destructive.opacity(if dark { 0.2 } else { 0.1 }),
+            theme.destructive,
+            theme.destructive.opacity(if dark { 0.3 } else { 0.2 }),
+            theme.destructive,
+            clear,
+        ),
+        // A link has no surface to join, so it reads like a row of ghost buttons in the
+        // primary color.
+        ButtonVariant::Link => (clear, theme.primary, theme.muted, theme.primary, clear),
     }
 }
 
 impl RenderOnce for ButtonGroup {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let radius = theme.radius;
-        let outline = self.variant == ButtonVariant::Outline;
         let vertical = self.vertical;
-        let clear = gpui::transparent_black();
 
-        // Same palette as `Button`, so a group sits naturally next to standalone buttons.
-        let (bg, fg, hover_bg, hover_fg) = match self.variant {
-            ButtonVariant::Default => (
-                theme.primary,
-                theme.primary_foreground,
-                theme.primary.opacity(0.9),
-                theme.primary_foreground,
-            ),
-            ButtonVariant::Secondary => (
-                theme.secondary,
-                theme.secondary_foreground,
-                theme.secondary.opacity(0.8),
-                theme.secondary_foreground,
-            ),
-            ButtonVariant::Outline => {
-                (theme.background, theme.foreground, theme.accent, theme.accent_foreground)
-            }
-            ButtonVariant::Ghost => {
-                (clear, theme.foreground, theme.accent, theme.accent_foreground)
-            }
-            ButtonVariant::Destructive => (
-                theme.destructive,
-                theme.destructive_foreground,
-                theme.destructive.opacity(0.9),
-                theme.destructive_foreground,
-            ),
-            // A link has no surface to join, so it reads like a row of ghost buttons in the
-            // primary color.
-            ButtonVariant::Link => (clear, theme.primary, theme.accent, theme.primary),
-        };
+        // A group of groups: shadcn's `has-[>[data-slot=button-group]]:gap-2`.
+        if self.segments.iter().any(|segment| matches!(segment, Segment::Group(_))) {
+            return div()
+                .id(self.id)
+                .flex()
+                .when(vertical, |this| this.flex_col())
+                .items_center()
+                .gap_2()
+                .children(self.segments.into_iter().map(|segment| match segment {
+                    Segment::Group(group) => {
+                        let group = if self.rounded_full { group.rounded_full() } else { group };
+                        group.into_any_element()
+                    }
+                    other => ButtonGroup {
+                        id: ElementId::Name("inner".into()),
+                        variant: self.variant,
+                        size: self.size,
+                        vertical,
+                        rounded_full: self.rounded_full,
+                        segments: vec![other],
+                    }
+                    .into_any_element(),
+                }))
+                .into_any_element();
+        }
+
+        // Inside a group every size keeps the `rounded-lg` corners.
+        let radius = if self.rounded_full { px(9999.0) } else { theme.radius_lg() };
         let (height, pad_x) = match self.size {
             ButtonSize::Xs => (px(24.0), px(8.0)),
             ButtonSize::Compact => (px(28.0), px(12.0)),
-            ButtonSize::Sm => (px(32.0), px(12.0)),
-            ButtonSize::Md => (px(36.0), px(16.0)),
-            ButtonSize::Lg => (px(40.0), px(24.0)),
+            ButtonSize::Sm => (px(28.0), px(10.0)),
+            ButtonSize::Md => (px(32.0), px(10.0)),
+            ButtonSize::Lg => (px(36.0), px(10.0)),
+        };
+        let text_size = match self.size {
+            ButtonSize::Xs => px(12.0),
+            ButtonSize::Sm => px(12.8),
+            _ => px(14.0),
         };
 
-        let last = self.buttons.len().saturating_sub(1);
+        let joined: Vec<usize> = self
+            .segments
+            .iter()
+            .enumerate()
+            .filter(|(_, segment)| !matches!(segment, Segment::Separator | Segment::Element(_)))
+            .map(|(ix, _)| ix)
+            .collect();
+        let (first_ix, last_ix) = (joined.first().copied(), joined.last().copied());
+
         let mut children: Vec<AnyElement> = Vec::new();
-        for (ix, button) in self.buttons.into_iter().enumerate() {
-            // Filled variants have no border to share, so a hairline marks the seam instead.
-            if ix > 0 && !outline {
-                let seam = div().flex_none().bg(theme.input);
-                let seam = if vertical { seam.h(px(1.0)).w_full() } else { seam.w(px(1.0)).h(height) };
-                children.push(seam.into_any_element());
-            }
-            let disabled = button.disabled;
-            let (first, end) = (ix == 0, ix == last);
-            let key =
-                ElementId::NamedChild(Arc::new(self.id.clone()), format!("segment-{ix}").into());
-            let ease = ease_state(key.clone(), window, cx);
-            let hovered = ease.read(cx).hovered && !disabled;
-            let target = Paint {
-                bg: if hovered { hover_bg } else { bg },
-                fg: if hovered { hover_fg } else { fg },
-                border: if outline { theme.input } else { clear },
+        for (ix, segment) in self.segments.into_iter().enumerate() {
+            let first = Some(ix) == first_ix;
+            let last = Some(ix) == last_ix;
+            // Corners on the group's two ends, and one shared border between neighbours:
+            // everything after the first drops its leading edge.
+            let shape = move |this: gpui::Stateful<gpui::Div>| {
+                let this = if vertical {
+                    this.when(first, |this| this.rounded_t(radius)).when(last, |this| this.rounded_b(radius))
+                } else {
+                    this.when(first, |this| this.rounded_l(radius)).when(last, |this| this.rounded_r(radius))
+                };
+                if vertical {
+                    this.border_x_1().border_b_1().when(first, |this| this.border_t_1())
+                } else {
+                    this.border_y_1().border_r_1().when(first, |this| this.border_l_1())
+                }
             };
-            let segment = div()
-                .id(ix)
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .gap_2()
-                .h(height)
-                .map(|this| if button.icon_only { this.w(height) } else { this.px(pad_x) })
-                .text_sm()
-                .font_weight(FontWeight::MEDIUM)
-                .map(|this| {
-                    if vertical {
-                        this.when(first, |this| this.rounded_t(radius))
-                            .when(end, |this| this.rounded_b(radius))
+            let key = ElementId::NamedChild(Arc::new(self.id.clone()), format!("segment-{ix}").into());
+            match segment {
+                Segment::Separator => {
+                    // `bg-input` with 1px inset at the ends (`my-px`).
+                    let line = div().flex_none().bg(theme.input);
+                    children.push(
+                        if vertical { line.h(px(1.0)).mx(px(1.0)) } else { line.w(px(1.0)).my(px(1.0)) }
+                            .into_any_element(),
+                    );
+                }
+                Segment::Group(_) => {}
+                Segment::Element(element) => children.push(element),
+                Segment::Text(text) => {
+                    children.push(
+                        shape(div().id(ix))
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .gap_2()
+                            .h(height)
+                            .px(px(10.0))
+                            .bg(theme.muted)
+                            .border_color(theme.border)
+                            .text_size(text_size)
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme.foreground)
+                            .child(text)
+                            .into_any_element(),
+                    );
+                }
+                Segment::Input(input) => {
+                    let focused = input.read(cx).is_focused(window);
+                    let focus_handle = input.focus_handle(cx);
+                    let dark = theme.background.l < 0.5;
+                    children.push(
+                        shape(div().id(ix))
+                            .relative()
+                            .flex()
+                            .flex_1()
+                            .min_w(px(192.0))
+                            .items_center()
+                            .h(height)
+                            .px(px(10.0))
+                            .text_sm()
+                            .cursor_text()
+                            .when(dark, |this| this.bg(theme.input.opacity(theme.input.a * 0.3)))
+                            .border_color(if focused { theme.ring } else { theme.input })
+                            // nova's `focus-visible:ring-3 ring-ring/50`, raised over the
+                            // neighbouring border.
+                            .when(focused, |this| {
+                                this.shadow(vec![BoxShadow {
+                                    color: theme.ring.opacity(0.5),
+                                    offset: point(px(0.), px(0.)),
+                                    blur_radius: px(0.),
+                                    spread_radius: px(3.),
+                                    inset: false,
+                                }])
+                            })
+                            .on_mouse_down(MouseButton::Left, move |_, window, cx| window.focus(&focus_handle, cx))
+                            .child(div().flex_1().min_w_0().child(input))
+                            .into_any_element(),
+                    );
+                }
+                Segment::Button(button) => {
+                    let variant = button.variant.unwrap_or(self.variant);
+                    let (bg, fg, hover_bg, hover_fg, border) = palette(variant, &theme);
+                    let disabled = button.disabled;
+                    let ease = ease_state(key.clone(), window, cx);
+                    let hovered = ease.read(cx).hovered && !disabled;
+                    let target = Paint {
+                        bg: if hovered { hover_bg } else { bg },
+                        fg: if hovered { hover_fg } else { fg },
+                        border,
+                    };
+                    let has_label = !button.label.is_empty();
+                    // A lone trailing icon, like the chevron of a split menu button, sits 2px
+                    // nearer the button before it (shadcn's `pl-2!`).
+                    let lone_trailing = !has_label && button.leading.is_none() && button.trailing.is_some();
+                    let (pad_left, pad_right) = if button.icon_only {
+                        (px(0.0), px(0.0))
+                    } else if lone_trailing {
+                        (pad_x - px(2.0), pad_x)
                     } else {
-                        this.when(first, |this| this.rounded_l(radius))
-                            .when(end, |this| this.rounded_r(radius))
-                    }
-                })
-                // Only the first segment draws the leading edge, so neighbours share one
-                // 1px border.
-                .when(outline, |this| {
-                    if vertical {
-                        this.border_x_1().border_b_1().when(first, |this| this.border_t_1())
-                    } else {
-                        this.border_y_1().border_r_1().when(first, |this| this.border_l_1())
-                    }
-                })
-                // Tracks hover even while disabled, so the flag is right once enabled.
-                .on_hover(track_hover(&ease))
-                .when(disabled, |this| this.opacity(0.5).cursor_not_allowed())
-                .when(!disabled, |this| {
-                    this.cursor_pointer()
-                        // Sinks 1px while pressed, like a standalone Button.
-                        .relative()
-                        .active(|style| style.top(px(1.0)))
-                })
-                .when_some(button.on_click.filter(|_| !disabled), |this, handler| {
-                    this.on_click(move |event, window, cx| handler(event, window, cx))
-                })
-                .children(button.leading)
-                .when(!button.label.is_empty(), |this| this.child(button.label))
-                .children(button.trailing);
-            // The hover background eases in and out, like shadcn's `transition-all`.
-            children.push(
-                ease_to(segment, key, &ease, target, cx, |this, paint| {
-                    this.bg(paint.bg).text_color(paint.fg).border_color(paint.border)
-                })
-                .into_any_element(),
-            );
+                        (pad_x, pad_x)
+                    };
+                    let segment = shape(div().id(ix))
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .map(|this| match self.size {
+                            ButtonSize::Md | ButtonSize::Lg => this.gap_1p5(),
+                            _ => this.gap_1(),
+                        })
+                        .h(height)
+                        .map(|this| if button.icon_only { this.w(height) } else { this.pl(pad_left).pr(pad_right) })
+                        .text_size(text_size)
+                        .font_weight(FontWeight::MEDIUM)
+                        // Tracks hover even while disabled, so the flag is right once enabled.
+                        .on_hover(track_hover(&ease))
+                        .when(disabled, |this| this.opacity(0.5).cursor_not_allowed())
+                        .when(!disabled, |this| {
+                            this.cursor_pointer()
+                                // Sinks 1px while pressed, like a standalone Button.
+                                .relative()
+                                .active(|style| style.top(px(1.0)))
+                        })
+                        .when_some(button.on_click.filter(|_| !disabled), |this, handler| {
+                            this.on_click(move |event, window, cx| handler(event, window, cx))
+                        })
+                        .children(button.leading)
+                        .when(has_label, |this| this.child(button.label))
+                        .children(button.trailing);
+                    // The hover background eases in and out, like shadcn's `transition-all`.
+                    let segment = ease_to(segment, key, &ease, target, cx, |this, paint| {
+                        this.bg(paint.bg).text_color(paint.fg).border_color(paint.border)
+                    })
+                    .into_any_element();
+                    children.push(match button.wrap {
+                        Some(wrap) => wrap(segment),
+                        None => segment,
+                    });
+                }
+            }
         }
 
         div()
             .id(self.id)
             .flex()
-            .map(|this| if vertical { this.flex_col().items_stretch() } else { this.items_center() })
-            .rounded(radius)
-            .when(outline, |this| this.shadow_xs())
+            .map(|this| if vertical { this.flex_col().items_stretch() } else { this.items_stretch() })
             .children(children)
+            .into_any_element()
     }
 }
 

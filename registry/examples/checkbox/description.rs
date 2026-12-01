@@ -1,7 +1,7 @@
 //! Description
 //!
 //! `description` adds muted helper text under the label. The box lines up with the first line.
-//! @order 2
+//! @order 3
 
 use gpui::{div, prelude::*, px, Context, Window};
 
@@ -20,7 +20,7 @@ impl Default for CheckboxDescription {
 
 impl Render for CheckboxDescription {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().w(px(360.)).child(
+        div().w(px(288.)).child(
             Checkbox::new("checkbox-description", self.accepted)
                 .label("Accept terms and conditions")
                 .description("By clicking this checkbox, you agree to the terms and conditions.")

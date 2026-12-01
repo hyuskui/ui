@@ -2,7 +2,7 @@
 //!
 //! `Field::required` marks the label with an asterisk. It is display only, so check the value
 //! yourself before submitting.
-//! @order 7
+//! @order 9
 
 use gpui::{div, prelude::*, px, App, Window};
 
@@ -14,7 +14,7 @@ pub fn input_required(window: &mut Window, cx: &mut App) -> impl IntoElement {
         TextInput::new(cx).placeholder("This field is required")
     });
 
-    div().w(px(360.)).child(
+    div().w(px(320.)).child(
         Field::new()
             .label("Required Field")
             .required(true)

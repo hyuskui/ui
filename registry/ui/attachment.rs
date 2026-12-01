@@ -169,13 +169,11 @@ impl RenderOnce for Attachment {
         let icon_size = if vertical { px(24.0) } else { icon_size };
         let xs = self.size == AttachmentSize::Xs;
         // shadcn's `rounded-2xl` card (`rounded-xl` at xs) around a `rounded-lg` tile
-        // (`rounded-md` at xs). On the default theme's 8px radius these are its 18/10 and
-        // 14/8, and they scale with the theme's radius.
-        let radius = theme.radius;
+        // (`rounded-md` at xs).
         let (card_radius, media_radius) = if xs {
-            (radius * 1.75, radius)
+            (theme.radius_xl(), theme.radius_md())
         } else {
-            (radius * 2.25, radius * 1.25)
+            (theme.radius_2xl(), theme.radius_lg())
         };
 
         let (media_bg, media_fg) = if error {

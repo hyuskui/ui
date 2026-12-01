@@ -15,7 +15,7 @@ use std::{ops::Range, time::Duration};
 
 use gpui::{
     div, fill, point, prelude::*, px, relative, size, AnimationExt, App, AvailableSpace, Bounds,
-    BoxShadow, ClipboardItem, ContentMask, Context, CursorStyle, ElementId, ElementInputHandler,
+    ClipboardItem, ContentMask, Context, CursorStyle, ElementId, ElementInputHandler,
     Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId,
     InspectorElementId, KeyDownEvent, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, PaintQuad, Pixels, Point, SharedString, SpringAnimation, SpringConfig, Style,
@@ -39,6 +39,20 @@ pub enum InputEvent {
     Submit(SharedString),
 }
 
+/// Which shadcn style a framed input is drawn in.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum InputStyle {
+    /// base-nova, shadcn's current docs: 32px, `rounded-lg`, 10px padding, no shadow.
+    #[default]
+    Nova,
+    /// new-york-v4, which shadcn's blocks still render: 36px, `rounded-md`, 12px padding and a
+    /// `shadow-xs`.
+    NewYork,
+    /// rhea, the style of shadcn's AI elements and drawers: a 32px `input/50` pill
+    /// (`rounded-2xl`) with no visible border and a `ring/30` focus ring.
+    Rhea,
+}
+
 pub struct TextInput {
     focus_handle: FocusHandle,
     content: SharedString,
@@ -51,6 +65,7 @@ pub struct TextInput {
     disabled: bool,
     invalid: bool,
     bare: bool,
+    style: InputStyle,
     font_size: Option<Pixels>,
     password: bool,
     is_selecting: bool,
@@ -75,6 +90,7 @@ impl TextInput {
             disabled: false,
             invalid: false,
             bare: false,
+            style: InputStyle::Nova,
             font_size: None,
             password: false,
             is_selecting: false,
@@ -122,15 +138,26 @@ impl TextInput {
         self
     }
 
-    /// Shows each character as a dot, like `<input type="password">`, and keeps it off the
-    /// clipboard. Single line only.
+    /// Draw the field in another shadcn style, such as [`InputStyle::NewYork`] for blocks.
+    pub fn style(mut self, style: InputStyle) -> Self {
+        self.style = style;
+        self
+    }
+
+    /// The style the field is drawn in, for a wrapper that draws the frame itself.
+    pub fn input_style(&self) -> InputStyle {
+        self.style
+    }
+
     /// Text larger or smaller than the default 14px, such as a big amount field. Pair with
-    /// `bare()`: the framed field keeps its 36px height.
+    /// `bare()`: the framed field keeps its 32px height.
     pub fn font_size(mut self, size: Pixels) -> Self {
         self.font_size = Some(size);
         self
     }
 
+    /// Shows each character as a dot, like `<input type="password">`, and keeps it off the
+    /// clipboard. Single line only.
     pub fn password(mut self) -> Self {
         self.password = true;
         self.multi_line = false;
@@ -147,6 +174,10 @@ impl TextInput {
 
     pub fn is_invalid(&self) -> bool {
         self.invalid
+    }
+
+    pub fn is_multi_line(&self) -> bool {
+        self.multi_line
     }
 
     pub fn is_focused(&self, window: &Window) -> bool {
@@ -734,38 +765,85 @@ impl Render for TextInput {
         }
 
         let theme = cx.theme();
+        let dark = theme.background.l < 0.5;
+        // shadcn's nova input: `border-input`, `focus-visible:border-ring` and a 3px ring of
+        // `ring/50`. An invalid field keeps a destructive border and ring whether or not it is
+        // focused (`aria-invalid:ring-3`).
         let (idle_border, focus_border) = if self.invalid {
-            (theme.destructive, theme.destructive)
+            let border = if dark { theme.destructive.opacity(0.5) } else { theme.destructive };
+            (border, border)
         } else {
             (theme.input, theme.ring)
         };
         let ring = if self.invalid {
-            theme.destructive.opacity(0.2)
+            theme.destructive.opacity(if dark { 0.4 } else { 0.2 })
         } else {
             theme.ring.opacity(0.5)
         };
-        let (radius, foreground, background) = (theme.radius, theme.foreground, theme.background);
+        let invalid = self.invalid;
+        // Transparent in light mode; `dark:bg-input/30`, and `disabled:bg-input/50` (`/80` in
+        // dark mode) while disabled.
+        let new_york = self.style == InputStyle::NewYork;
+        let rhea = self.style == InputStyle::Rhea;
+        let (idle_border, ring) = if rhea && !self.invalid {
+            (gpui::transparent_black(), theme.ring.opacity(0.3))
+        } else {
+            (idle_border, ring)
+        };
+        let fill = if rhea {
+            theme.input.opacity(theme.input.a * 0.5)
+        } else if self.disabled && !new_york {
+            theme.input.opacity(if dark { 0.8 } else { 0.5 })
+        } else if dark {
+            theme.input.opacity(0.3)
+        } else if new_york {
+            // new-york's field is transparent over a `shadow-xs`; GPUI fills a shadow's whole
+            // shape, so the field takes the page color instead.
+            theme.background
+        } else {
+            gpui::transparent_black()
+        };
+        let radius = if new_york {
+            theme.radius_md()
+        } else if rhea {
+            theme.radius_2xl()
+        } else {
+            theme.radius_lg()
+        };
+        let foreground = theme.foreground;
+        let (height, pad_x) = if new_york { (px(36.), px(12.)) } else { (px(32.), px(10.)) };
         let chrome = !self.bare;
 
         div()
             .key_context("TextInput")
             .track_focus(&self.focus_handle)
+            .relative()
             .w_full()
             .text_sm()
+            .line_height(px(20.))
+            // new-york's `text-base md:text-sm`: 16px text in windows narrower than 768px.
+            .when(new_york && window.viewport_size().width < px(768.), |this| this.text_size(px(16.)))
             .when_some(self.font_size, |this, size| this.text_size(size))
             .text_color(foreground)
+            // `textarea`: `min-h-16`, 8px above and below the text.
             .when(self.multi_line, |this| {
                 this.when(chrome, |this| this.min_h(px(64.)).py_2())
             })
+            // `input`: 32px tall with 4px above and below the text.
             .when(!self.multi_line, |this| {
                 this.flex()
                     .items_center()
-                    .when(chrome, |this| this.h(px(36.)).py_1())
+                    .when(chrome, |this| this.h(height).py_1())
             })
-            .when(chrome, |this| {
-                // GPUI shadows fill the element's whole shape, so the field needs an opaque
-                // background for the focus ring to show only around the border.
-                this.px_3().bg(background).rounded(radius).border_1()
+            .when(chrome, |this| this.px(pad_x).bg(fill).rounded(radius).border_1())
+            .when(chrome && new_york && !dark, |this| {
+                this.shadow(vec![gpui::BoxShadow {
+                    color: gpui::black().opacity(0.05),
+                    offset: gpui::point(px(0.), px(1.)),
+                    blur_radius: px(2.),
+                    spread_radius: px(0.),
+                    inset: false,
+                }])
             })
             .when(self.disabled, |this| this.opacity(0.5).cursor_not_allowed())
             .when(!self.disabled, |this| {
@@ -787,22 +865,31 @@ impl Render for TextInput {
                     if !chrome {
                         return this;
                     }
-                    let amount = phase.interpolate_clamped(0.0, 1.0);
+                    let focus = phase.interpolate_clamped(0.0, 1.0);
                     let border = phase.interpolate_clamped(idle_border, focus_border);
-                    let this = this.border_color(border);
-                    if amount <= 0.01 {
-                        return this.shadow_xs();
-                    }
-                    this.shadow(vec![BoxShadow {
-                        color: ring.opacity(amount),
-                        offset: point(px(0.), px(0.)),
-                        blur_radius: px(0.),
-                        spread_radius: px(3.) * amount,
-                        inset: false,
-                    }])
+                    let amount = if invalid { 1.0 } else { focus };
+                    this.border_color(border)
+                        .when(amount > 0.01, |this| this.child(focus_ring(radius, ring.opacity(amount))))
                 },
             )
     }
+}
+
+/// shadcn's `ring-3`: a 3px band just outside the border. It is drawn as a border of its own
+/// rather than a box shadow, because GPUI fills a shadow's whole shape and the field behind
+/// the text is transparent.
+pub fn focus_ring(radius: Pixels, color: gpui::Hsla) -> gpui::Div {
+    // The parent's 1px border sits inside its bounds, so the ring starts 1px further out
+    // from the element's own padding edge.
+    div()
+        .absolute()
+        .top(px(-4.))
+        .left(px(-4.))
+        .right(px(-4.))
+        .bottom(px(-4.))
+        .rounded(radius + px(3.))
+        .border(px(3.))
+        .border_color(color)
 }
 
 /// The shaped text from the last paint, kept for hit-testing and IME geometry.

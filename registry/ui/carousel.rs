@@ -1,29 +1,46 @@
 use std::rc::Rc;
 
 use gpui::{
-    div, prelude::*, px, svg, AnimationExt, AnyElement, App, ElementId, Pixels, SpringAnimation,
-    SpringConfig, Window,
+    div, prelude::*, px, svg, AnimationExt, AnyElement, App, ElementId, KeyDownEvent, Pixels,
+    SpringAnimation, SpringConfig, Window,
 };
 
+use crate::icons::{CHEVRON_LEFT, CHEVRON_RIGHT};
 use crate::theme::ActiveTheme;
-use crate::icons::{ARROW_LEFT, ARROW_RIGHT};
 
 /// Critically damped (damping = 2 * sqrt(stiffness)), so the track settles in ~300ms without
 /// overshooting past the first or last slide.
 const SLIDE_SPRING: SpringConfig = SpringConfig::new(300.0, 34.64, 1.0);
 
-const NAV_BUTTON: Pixels = px(32.0);
+/// shadcn's `icon-sm` button: 28px.
+const NAV_BUTTON: Pixels = px(28.0);
+/// The buttons sit outside the track: `-left-12` / `-right-12`.
+const NAV_OFFSET: Pixels = px(48.0);
+/// The default gap between slides (`pl-4` on each item, `-ml-4` on the track).
+const SPACING: Pixels = px(16.0);
 
 type ChangeHandler = Rc<dyn Fn(&usize, &mut Window, &mut App) + 'static>;
 
-/// A horizontal track of slides with previous/next buttons and optional dot indicators.
-/// The parent view owns `index` and updates it in `on_change`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CarouselOrientation {
+    #[default]
+    Horizontal,
+    Vertical,
+}
+
+/// A track of slides with previous and next buttons outside it, like shadcn's Embla carousel.
+/// The parent view owns `index`, the first visible slide, and updates it in `on_change`.
+/// Arrow keys move between slides while the carousel has focus.
 #[derive(IntoElement)]
 pub struct Carousel {
     id: ElementId,
     index: usize,
     slides: Vec<AnyElement>,
-    slide_width: Pixels,
+    size: Pixels,
+    cross_size: Option<Pixels>,
+    per_view: usize,
+    spacing: Pixels,
+    orientation: CarouselOrientation,
     dots: bool,
     on_change: Option<ChangeHandler>,
 }
@@ -34,7 +51,11 @@ impl Carousel {
             id: id.into(),
             index,
             slides: Vec::new(),
-            slide_width: px(240.0),
+            size: px(320.0),
+            cross_size: None,
+            per_view: 1,
+            spacing: SPACING,
+            orientation: CarouselOrientation::default(),
             dots: false,
             on_change: None,
         }
@@ -50,13 +71,42 @@ impl Carousel {
         self
     }
 
-    /// The width of the visible area; each slide fills it.
-    pub fn slide_width(mut self, width: impl Into<Pixels>) -> Self {
-        self.slide_width = width.into();
+    /// The length of the visible area along the scroll direction: its width, or its height
+    /// when vertical.
+    pub fn size(mut self, size: impl Into<Pixels>) -> Self {
+        self.size = size.into();
         self
     }
 
-    /// Shows a dot per slide below the track. Clicking a dot jumps to that slide.
+    /// The width of the visible area; kept for horizontal carousels.
+    pub fn slide_width(self, width: impl Into<Pixels>) -> Self {
+        self.size(width)
+    }
+
+    /// The width of a vertical carousel.
+    pub fn cross_size(mut self, size: impl Into<Pixels>) -> Self {
+        self.cross_size = Some(size.into());
+        self
+    }
+
+    /// How many slides fit in view at once, like shadcn's `basis-1/2` or `basis-1/3` items.
+    pub fn per_view(mut self, count: usize) -> Self {
+        self.per_view = count.max(1);
+        self
+    }
+
+    /// The gap between slides, 16px by default (`pl-4`).
+    pub fn spacing(mut self, spacing: impl Into<Pixels>) -> Self {
+        self.spacing = spacing.into();
+        self
+    }
+
+    pub fn orientation(mut self, orientation: CarouselOrientation) -> Self {
+        self.orientation = orientation;
+        self
+    }
+
+    /// Shows a dot per position below the track. Clicking a dot jumps to it.
     pub fn dots(mut self, dots: bool) -> Self {
         self.dots = dots;
         self
@@ -70,49 +120,98 @@ impl Carousel {
 }
 
 impl RenderOnce for Carousel {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.theme();
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = cx.theme().clone();
         let count = self.slides.len();
-        let index = self.index.min(count.saturating_sub(1));
-        let width = self.slide_width;
+        // Embla trims its snaps so the last view is full: with two in view, the last position
+        // shows the last two slides.
+        let last = count.saturating_sub(self.per_view);
+        let index = self.index.min(last);
+        let vertical = self.orientation == CarouselOrientation::Vertical;
         let handler = self.on_change;
+        let spacing = self.spacing;
+        // Each item takes an equal share of the track plus its leading gap, which the track's
+        // negative margin hides on the first.
+        let step = (self.size + spacing) / self.per_view as f32;
 
         let nav_button = |id: &'static str, icon: &'static [u8], target: Option<usize>| {
             let enabled = target.is_some();
-            div()
+            // shadcn's outline `icon-sm` button, `rounded-full`.
+            let button = div()
                 .id(id)
+                .absolute()
                 .flex()
-                .flex_none()
                 .items_center()
                 .justify_center()
                 .size(NAV_BUTTON)
                 .rounded_full()
                 .border_1()
-                .border_color(theme.input)
+                .border_color(theme.border)
                 .bg(theme.background)
-                .shadow_xs()
-                .when(!enabled, |this| this.opacity(0.5).cursor_not_allowed())
-                .when(enabled, |this| this.cursor_pointer().hover(|style| style.bg(theme.accent)))
+                .when(!enabled, |this| this.opacity(0.5))
+                .when(enabled, |this| this.cursor_pointer().hover(|style| style.bg(theme.muted)))
                 .when_some(target.zip(handler.clone()), |this, (target, handler)| {
                     this.on_click(move |_, window, cx| handler(&target, window, cx))
                 })
-                .child(svg().data(icon).flex_none().size(px(16.0)).text_color(theme.foreground))
+                .child(
+                    svg()
+                        .data(icon)
+                        .flex_none()
+                        .size(px(16.0))
+                        .text_color(theme.foreground)
+                        // The vertical buttons are the horizontal ones turned a quarter.
+                        .when(vertical, |this| {
+                            this.with_transformation(gpui::Transformation::rotate(gpui::radians(
+                                std::f32::consts::FRAC_PI_2,
+                            )))
+                        }),
+                );
+            button
         };
+
+        let previous = nav_button("previous", CHEVRON_LEFT, index.checked_sub(1));
+        let next = nav_button("next", CHEVRON_RIGHT, (index < last).then_some(index + 1));
 
         // The spring keeps its velocity when the index changes mid-slide, and a freshly mounted
         // spring starts at its target, so the first render doesn't scroll in from slide 0.
+        let items = self.slides.into_iter().map(move |slide| {
+            let item = div().flex_none().min_w_0();
+            if vertical {
+                item.h(step).pt(spacing).child(slide)
+            } else {
+                item.w(step).pl(spacing).child(slide)
+            }
+        });
         let track = div()
             .relative()
             .flex()
-            .children(self.slides.into_iter().map(|slide| div().flex_none().w(width).child(slide)))
+            .when(vertical, |this| this.flex_col())
+            .children(items)
             .with_spring(
                 "track",
                 SpringAnimation::new(SLIDE_SPRING).to(index as f32),
-                move |this, position| this.left(-width * position),
+                move |this, position| {
+                    if vertical {
+                        this.top(-spacing - step * position)
+                    } else {
+                        this.left(-spacing - step * position)
+                    }
+                },
             );
 
+        let viewport = div()
+            .overflow_hidden()
+            .map(|this| {
+                if vertical {
+                    this.h(self.size).when_some(self.cross_size, |this, width| this.w(width))
+                } else {
+                    this.w(self.size)
+                }
+            })
+            .child(track);
+
         let dots = self.dots.then(|| {
-            div().flex().justify_center().gap_2().children((0..count).map(|ix| {
+            div().flex().justify_center().gap_2().children((0..=last).map(|ix| {
                 let active = ix == index;
                 div()
                     .id(("dot", ix))
@@ -128,20 +227,47 @@ impl RenderOnce for Carousel {
             }))
         });
 
+        // The buttons hang outside the viewport: 48px before and after it, centered across it.
+        let (previous, next) = if vertical {
+            (
+                previous.top(-NAV_OFFSET).left_0().right_0().mx_auto(),
+                next.bottom(-NAV_OFFSET).left_0().right_0().mx_auto(),
+            )
+        } else {
+            (
+                previous.left(-NAV_OFFSET).top_0().bottom_0().my_auto(),
+                next.right(-NAV_OFFSET).top_0().bottom_0().my_auto(),
+            )
+        };
+
+        let key_handler = handler.clone();
+        let focus = window
+            .use_keyed_state(
+                ElementId::NamedChild(std::sync::Arc::new(self.id.clone()), "focus".into()),
+                cx,
+                |_, cx| cx.focus_handle(),
+            )
+            .read(cx)
+            .clone();
+
         div()
             .id(self.id)
+            .track_focus(&focus)
             .flex()
             .flex_col()
             .gap_4()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_4()
-                    .child(nav_button("previous", ARROW_LEFT, index.checked_sub(1)))
-                    .child(div().w(width).overflow_hidden().child(track))
-                    .child(nav_button("next", ARROW_RIGHT, (index + 1 < count).then_some(index + 1))),
-            )
+            .on_key_down(move |event: &KeyDownEvent, window, cx| {
+                let target = match event.keystroke.key.as_str() {
+                    "left" | "up" => index.checked_sub(1),
+                    "right" | "down" => (index < last).then_some(index + 1),
+                    _ => return,
+                };
+                if let (Some(target), Some(handler)) = (target, &key_handler) {
+                    handler(&target, window, cx);
+                    cx.stop_propagation();
+                }
+            })
+            .child(div().relative().child(viewport).child(previous).child(next))
             .children(dots)
     }
 }

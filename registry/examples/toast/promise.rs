@@ -17,18 +17,16 @@ pub fn toast_promise_example() -> impl IntoElement {
         .flex()
         .justify_center()
         .child(
-            Button::new("toast-promise-trigger", "Create event")
+            Button::new("toast-promise-trigger", "Create Event")
                 .variant(ButtonVariant::Outline)
                 .on_click(|_, _, cx| {
                     // Stands in for real work, such as a network request.
                     let request = cx.background_executor().timer(Duration::from_secs(2));
                     toast_promise(
-                        Toast::new("Creating event..."),
+                        Toast::default().description("Creating event…"),
                         async move {
                             request.await;
-                            Toast::new("Event has been created")
-                                .description("Sunday, December 3 at 9:00 AM")
-                                .kind(ToastKind::Success)
+                            Toast::default().kind(ToastKind::Success).description("Event created.")
                         },
                         cx,
                     );

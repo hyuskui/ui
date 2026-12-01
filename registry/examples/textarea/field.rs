@@ -13,10 +13,11 @@ pub fn textarea_field(window: &mut Window, cx: &mut App) -> impl IntoElement {
         Textarea::new(cx).placeholder("Type your message here.")
     });
 
-    div().w(px(360.)).child(
+    div().w(px(320.)).child(
         Field::new()
             .label("Message")
             .description("Enter your message below.")
+            .description_first(true)
             .child(message),
     )
 }

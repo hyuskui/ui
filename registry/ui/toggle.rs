@@ -24,20 +24,41 @@ pub enum ToggleSize {
 }
 
 impl ToggleSize {
-    /// Height, which is also the minimum width, so a single glyph renders square.
+    /// Height, which is also the minimum width, so a single glyph renders square: shadcn's
+    /// nova `h-7`, `h-8` and `h-9`.
     pub fn height(self) -> Pixels {
         match self {
-            ToggleSize::Sm => px(32.0),
-            ToggleSize::Md => px(36.0),
-            ToggleSize::Lg => px(40.0),
+            ToggleSize::Sm => px(28.0),
+            ToggleSize::Md => px(32.0),
+            ToggleSize::Lg => px(36.0),
         }
     }
 
     pub fn padding_x(self) -> Pixels {
+        px(10.0)
+    }
+
+    /// The corner radius: `rounded-lg`, and `min(rounded-md, 12px)` at the small size.
+    pub fn radius(self, theme: &crate::theme::Theme) -> Pixels {
         match self {
-            ToggleSize::Sm => px(6.0),
-            ToggleSize::Md => px(8.0),
-            ToggleSize::Lg => px(10.0),
+            ToggleSize::Sm => theme.radius_md().min(px(12.0)),
+            _ => theme.radius_lg(),
+        }
+    }
+
+    /// The label size: 14px, and 12.8px (`text-[0.8rem]`) at the small size.
+    pub fn text_size(self) -> Pixels {
+        match self {
+            ToggleSize::Sm => px(12.8),
+            _ => px(14.0),
+        }
+    }
+
+    /// The size of an SVG icon inside: 16px, and 14px at the small size.
+    pub fn icon_size(self) -> Pixels {
+        match self {
+            ToggleSize::Sm => px(14.0),
+            _ => px(16.0),
         }
     }
 }
@@ -114,11 +135,8 @@ impl RenderOnce for Toggle {
         let pressed = self.pressed;
         let disabled = self.disabled;
         let outline = self.variant == ToggleVariant::Outline;
-        let (hover_bg, hover_fg) = if outline {
-            (theme.accent, theme.accent_foreground)
-        } else {
-            (theme.muted, theme.muted_foreground)
-        };
+        // shadcn's nova toggle: muted on hover and while pressed, with foreground text.
+        let (hover_bg, hover_fg) = (theme.muted, theme.foreground);
 
         let key = ElementId::NamedChild(Arc::new(self.id.clone()), "ease".into());
         let ease = ease_state(key.clone(), window, cx);
@@ -131,11 +149,7 @@ impl RenderOnce for Toggle {
         let (bg, fg) = if hovered {
             (hover_bg, hover_fg)
         } else if pressed {
-            (theme.accent, theme.accent_foreground)
-        } else if outline {
-            // GPUI paints a shadow's full shape under the element, so an outlined toggle
-            // needs an opaque fill where shadcn's is transparent.
-            (theme.background, theme.foreground)
+            (theme.muted, theme.foreground)
         } else {
             (gpui::transparent_black(), theme.foreground)
         };
@@ -159,23 +173,15 @@ impl RenderOnce for Toggle {
             .flex_none()
             .items_center()
             .justify_center()
-            .gap_2()
+            .gap_1()
             .h(self.size.height())
             .min_w(self.size.height())
             .px(self.size.padding_x())
-            .rounded(theme.radius)
-            .text_sm()
+            .rounded(self.size.radius(&theme))
+            .text_size(self.size.text_size())
             .font_weight(FontWeight::MEDIUM)
             .when(outline, |this| this.border_1())
-            .map(|this| {
-                if focus_visible {
-                    this.shadow(focus_ring(theme.ring.opacity(0.5)))
-                } else if outline {
-                    this.shadow_xs()
-                } else {
-                    this
-                }
-            })
+            .when(focus_visible, |this| this.shadow(focus_ring(theme.ring.opacity(0.5))))
             // Tracks hover even while disabled, so the flag is right once it is enabled.
             .on_hover(track_hover(&ease))
             .when(disabled, |this| this.opacity(0.5).cursor_not_allowed())

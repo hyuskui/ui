@@ -5,18 +5,13 @@
 
 use gpui::{div, prelude::*, px};
 
-use crate::ui::alert::{Alert, AlertIcon};
-use crate::ui::button::{Button, ButtonSize, ButtonVariant};
+use crate::ui::alert::Alert;
+use crate::ui::button::{Button, ButtonSize};
 
 pub fn alert_action() -> impl IntoElement {
-    div().w(px(460.0)).child(
+    div().w(px(448.0)).child(
         Alert::new("Dark mode is now available")
-            .description("Turn it on in your appearance settings, or follow your system theme.")
-            .icon(AlertIcon::Info)
-            .action(
-                Button::new("alert-enable", "Enable")
-                    .variant(ButtonVariant::Outline)
-                    .size(ButtonSize::Sm),
-            ),
+            .description("Enable it under your profile settings to get started.")
+            .action(Button::new("alert-enable", "Enable").size(ButtonSize::Xs)),
     )
 }

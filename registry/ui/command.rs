@@ -15,14 +15,46 @@
 use std::rc::Rc;
 
 use gpui::{
-    div, prelude::*, px, svg, AnyElement, App, ElementId, Entity, EntityInputHandler, Focusable,
-    FontWeight, Pixels, ScrollHandle, SharedString, Subscription, Window,
+    div, prelude::*, px, svg, AnyElement, App, ElementId, Entity, EntityInputHandler, Focusable, FontWeight, Hsla,
+    Pixels, ScrollHandle, SharedString, Subscription, Window,
 };
 
+use crate::icons::{ARROW_BIG_UP, CHECK, CHEVRON_UP, COMMAND, DELETE, OPTION, SEARCH};
 use crate::theme::ActiveTheme;
 use crate::ui::dialog::Modal;
 use crate::ui::input::{InputEvent, TextInput};
-use crate::icons::{CHECK, SEARCH};
+
+/// A shortcut hint in 12px text spaced like `tracking-widest` (0.1em). Geist has no glyphs for
+/// the modifier symbols, so they are drawn as 12px icons.
+fn shortcut_hint(keys: &str, color: Hsla) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(1.2))
+        .text_xs()
+        .text_color(color)
+        .children(keys.chars().map(|ch| {
+            let symbol = match ch {
+                '⌘' => Some(COMMAND),
+                '⇧' => Some(ARROW_BIG_UP),
+                '⌥' => Some(OPTION),
+                '⌃' => Some(CHEVRON_UP),
+                '⌫' => Some(DELETE),
+                _ => None,
+            };
+            match symbol {
+                Some(data) => svg().data(data).size(px(12.0)).text_color(color).into_any_element(),
+                None => div().child(ch.to_string()).into_any_element(),
+            }
+        }))
+}
+
+/// Row heights of shadcn's nova command list.
+const ITEM: Pixels = px(32.0);
+const HEADING: Pixels = px(28.0);
+const GROUP_PADDING: Pixels = px(4.0);
+const SEPARATOR: Pixels = px(1.0);
 
 type SelectHandler = Rc<dyn Fn(&SharedString, &mut Window, &mut App) + 'static>;
 type OpenChangeHandler = Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
@@ -89,10 +121,7 @@ impl CommandItem {
         self
     }
 
-    pub fn on_select(
-        mut self,
-        handler: impl Fn(&SharedString, &mut Window, &mut App) + 'static,
-    ) -> Self {
+    pub fn on_select(mut self, handler: impl Fn(&SharedString, &mut Window, &mut App) + 'static) -> Self {
         self.on_select = Some(Rc::new(handler));
         self
     }
@@ -146,6 +175,8 @@ pub struct Command {
     groups: Vec<CommandGroup>,
     max_height: Pixels,
     auto_focus: bool,
+    bordered: bool,
+    in_dialog: bool,
 }
 
 /// Not controlled, unlike most hyuskui components: the search box has to be a `TextInput`
@@ -160,12 +191,6 @@ struct CommandState {
     _input_changes: Subscription,
 }
 
-enum Row {
-    Heading(SharedString),
-    Separator,
-    Item(CommandItem),
-}
-
 impl Command {
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
@@ -173,8 +198,10 @@ impl Command {
             placeholder: "Type a command or search...".into(),
             empty: "No results found.".into(),
             groups: Vec::new(),
-            max_height: px(300.0),
+            max_height: px(288.0),
             auto_focus: false,
+            bordered: false,
+            in_dialog: false,
         }
     }
 
@@ -194,7 +221,13 @@ impl Command {
         self
     }
 
-    /// The list scrolls past this height.
+    /// A 1px border around the command, for one placed inline on a page.
+    pub fn bordered(mut self, bordered: bool) -> Self {
+        self.bordered = bordered;
+        self
+    }
+
+    /// The list scrolls past this height (288px by default, shadcn's `max-h-72`).
     pub fn max_height(mut self, height: impl Into<Pixels>) -> Self {
         self.max_height = height.into();
         self
@@ -240,41 +273,51 @@ impl RenderOnce for Command {
         let query = input.read(cx).text();
         let needle = query.trim().to_lowercase();
 
-        let mut rows = Vec::new();
-        for group in self.groups {
-            let items: Vec<_> = group.items.into_iter().filter(|item| item.matches(&needle)).collect();
-            if items.is_empty() {
-                continue;
-            }
-            if !rows.is_empty() {
-                rows.push(Row::Separator);
-            }
-            if let Some(heading) = group.heading {
-                rows.push(Row::Heading(heading));
-            }
-            rows.extend(items.into_iter().map(Row::Item));
-        }
-
-        // Per visible item: its child index in the list (for scrolling), whether the keyboard
-        // can land on it, its value and its handler.
-        let items: Vec<(usize, bool, SharedString, Option<SelectHandler>)> = rows
-            .iter()
-            .enumerate()
-            .filter_map(|(child, row)| match row {
-                Row::Item(item) => {
-                    Some((child, !item.disabled, item.value.clone(), item.on_select.clone()))
-                }
-                _ => None,
+        // Groups with no matches drop out; the rest keep their order.
+        let groups: Vec<(Option<SharedString>, Vec<CommandItem>)> = self
+            .groups
+            .into_iter()
+            .filter_map(|group| {
+                let items: Vec<_> = group.items.into_iter().filter(|item| item.matches(&needle)).collect();
+                (!items.is_empty()).then_some((group.heading, items))
             })
             .collect();
-        let first_enabled = items.iter().position(|(_, enabled, _, _)| *enabled);
 
+        // Each visible item's place in the list, from the top of the scrolled content, so the
+        // keyboard can scroll it into view: groups pad by 4px, headings are 28px, items 32px
+        // and a separator 1px.
+        let mut tops: Vec<Pixels> = Vec::new();
+        let mut y = px(0.0);
+        for (ix, (heading, items)) in groups.iter().enumerate() {
+            if ix > 0 {
+                y += SEPARATOR;
+            }
+            y += GROUP_PADDING;
+            if heading.is_some() {
+                y += HEADING;
+            }
+            for _ in items {
+                tops.push(y);
+                y += ITEM;
+            }
+            y += GROUP_PADDING;
+        }
+
+        // Per visible item: whether the keyboard can land on it, its value and its handler.
+        let items: Vec<(bool, SharedString, Option<SelectHandler>)> = groups
+            .iter()
+            .flat_map(|(_, items)| items.iter())
+            .map(|item| (!item.disabled, item.value.clone(), item.on_select.clone()))
+            .collect();
+        let first_enabled = items.iter().position(|(enabled, _, _)| *enabled);
+
+        let max_height = self.max_height;
         let (highlighted, scroll) = state.update(cx, |state, _| {
             // Like cmdk, a new search highlights the first match.
             if state.query != query {
                 state.query = query.clone();
                 state.highlighted = first_enabled;
-                state.scroll.scroll_to_item(0);
+                state.scroll.set_offset(gpui::point(px(0.0), px(0.0)));
             }
             if state.highlighted.is_none_or(|ix| ix >= items.len()) {
                 state.highlighted = first_enabled;
@@ -283,27 +326,41 @@ impl RenderOnce for Command {
         });
 
         let items = Rc::new(items);
+        let tops = Rc::new(tops);
         let on_key = {
-            let (state, input, items) = (state.clone(), input.clone(), items.clone());
+            let (state, input, items, tops) = (state.clone(), input.clone(), items.clone(), tops.clone());
             move |event: &gpui::KeyDownEvent, window: &mut Window, cx: &mut App| {
                 // Keys typed mid-composition belong to the IME: Enter commits Korean or Japanese text.
-                if input.update(cx, |input, cx| input.marked_text_range(window, cx)).is_some() {
+                if input
+                    .update(cx, |input, cx| input.marked_text_range(window, cx))
+                    .is_some()
+                {
                     return;
                 }
                 let current = state.read(cx).highlighted;
                 match event.keystroke.key.as_str() {
                     "up" | "down" => {
-                        let enabled = items.iter().enumerate().filter(|(_, (_, on, _, _))| *on).map(|(ix, _)| ix);
+                        let enabled = items.iter().enumerate().filter(|(_, (on, _, _))| *on).map(|(ix, _)| ix);
                         let next = if event.keystroke.key == "down" {
                             enabled.clone().find(|ix| current.is_none_or(|c| *ix > c))
                         } else {
                             enabled.clone().rev().find(|ix| current.is_none_or(|c| *ix < c))
                         };
                         if let Some(next) = next {
-                            let child = items[next].0;
                             state.update(cx, |state, cx| {
                                 state.highlighted = Some(next);
-                                state.scroll.scroll_to_item(child);
+                                // Keep the row in view, with its group's padding.
+                                let (top, bottom) = (tops[next], tops[next] + ITEM);
+                                let offset = -state.scroll.offset().y;
+                                if top - GROUP_PADDING < offset {
+                                    state
+                                        .scroll
+                                        .set_offset(gpui::point(px(0.0), -(top - GROUP_PADDING).max(px(0.0))));
+                                } else if bottom + GROUP_PADDING > offset + max_height {
+                                    state
+                                        .scroll
+                                        .set_offset(gpui::point(px(0.0), -(bottom + GROUP_PADDING - max_height)));
+                                }
                                 cx.notify();
                             });
                         }
@@ -311,8 +368,8 @@ impl RenderOnce for Command {
                     "enter" => {
                         let target = current
                             .and_then(|ix| items.get(ix))
-                            .filter(|(_, enabled, _, _)| *enabled)
-                            .and_then(|(_, _, value, handler)| Some((value.clone(), handler.clone()?)));
+                            .filter(|(enabled, _, _)| *enabled)
+                            .and_then(|(_, value, handler)| Some((value.clone(), handler.clone()?)));
                         if let Some((value, handler)) = target {
                             handler(&value, window, cx);
                         }
@@ -325,25 +382,26 @@ impl RenderOnce for Command {
         };
 
         let theme = cx.theme();
-        let (accent, accent_fg, muted_fg, border) =
-            (theme.accent, theme.accent_foreground, theme.muted_foreground, theme.border);
-        let has_rows = !rows.is_empty();
+        let (muted, muted_fg, border, fg) = (theme.muted, theme.muted_foreground, theme.border, theme.foreground);
+        let has_rows = !groups.is_empty();
+        // Rows are `rounded-sm`, and `rounded-lg` in a dialog.
+        let item_radius = if self.in_dialog {
+            theme.radius_lg()
+        } else {
+            theme.radius_sm()
+        };
 
         let mut item_ix = 0;
-        let children = rows.into_iter().map(|row| match row {
-            Row::Heading(heading) => div()
-                .px_2()
-                .py(px(6.0))
-                .text_xs()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(muted_fg)
-                .child(heading)
-                .into_any_element(),
-            Row::Separator => div().mx(px(-4.0)).my_1().h(px(1.0)).bg(border).into_any_element(),
-            Row::Item(item) => {
+        let mut children: Vec<AnyElement> = Vec::new();
+        for (group_ix, (heading, group_items)) in groups.into_iter().enumerate() {
+            if group_ix > 0 {
+                children.push(div().mx(px(-4.0)).h(SEPARATOR).bg(border).into_any_element());
+            }
+            let rows = group_items.into_iter().map(|item| {
                 let ix = item_ix;
                 item_ix += 1;
-                let active = highlighted == Some(ix);
+                // shadcn's `data-selected`: the highlighted row, in muted with foreground text.
+                let active = highlighted == Some(ix) && !item.disabled;
                 let disabled = item.disabled;
                 let hover_state = state.clone();
                 div()
@@ -351,79 +409,109 @@ impl RenderOnce for Command {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .h(px(32.0))
+                    .h(ITEM)
                     .px_2()
-                    .rounded(px(4.0))
+                    .rounded(item_radius)
                     .text_sm()
-                    .when(active && !disabled, |this| this.bg(accent).text_color(accent_fg))
-                    .when(disabled, |this| this.opacity(0.5).cursor_not_allowed())
+                    .text_color(fg)
+                    .when(active, |this| this.bg(muted))
+                    .when(disabled, |this| this.opacity(0.5))
                     .when(!disabled, |this| {
                         let (on_select, value) = (item.on_select.clone(), item.value.clone());
-                        this.cursor_pointer()
-                            // The pointer and the arrow keys share one highlight, as in cmdk.
-                            .on_mouse_move(move |_, _, cx| {
-                                if hover_state.read(cx).highlighted != Some(ix) {
-                                    hover_state.update(cx, |state, cx| {
-                                        state.highlighted = Some(ix);
-                                        cx.notify();
-                                    });
-                                }
-                            })
-                            .on_click(move |_, window, cx| {
-                                if let Some(on_select) = &on_select {
-                                    on_select(&value, window, cx);
-                                }
-                            })
+                        // The pointer and the arrow keys share one highlight, as in cmdk.
+                        this.on_mouse_move(move |_, _, cx| {
+                            if hover_state.read(cx).highlighted != Some(ix) {
+                                hover_state.update(cx, |state, cx| {
+                                    state.highlighted = Some(ix);
+                                    cx.notify();
+                                });
+                            }
+                        })
+                        .on_click(move |_, window, cx| {
+                            if let Some(on_select) = &on_select {
+                                on_select(&value, window, cx);
+                            }
+                        })
                     })
                     .when_some(item.icon, |this, icon| {
-                        this.child(svg().data(icon).flex_none().size(px(16.0)).text_color(muted_fg))
+                        this.child(svg().data(icon).flex_none().size(px(16.0)).text_color(fg))
                     })
-                    .child(div().flex_1().truncate().child(item.label))
+                    .child(div().flex_1().min_w_0().truncate().child(item.label))
                     .when_some(item.shortcut, |this, shortcut| {
-                        this.child(div().text_xs().text_color(muted_fg).child(shortcut))
+                        // `ml-auto text-xs tracking-widest`; it turns foreground on the highlighted row.
+                        this.child(shortcut_hint(&shortcut, if active { fg } else { muted_fg }))
                     })
                     .when(item.checked, |this| {
-                        this.child(svg().data(CHECK).flex_none().size(px(16.0)).text_color(if active {
-                            accent_fg
-                        } else {
-                            theme.foreground
-                        }))
+                        this.child(svg().data(CHECK).flex_none().size(px(16.0)).text_color(fg))
                     })
                     .into_any_element()
-            }
-        });
-        let children: Vec<AnyElement> = children.collect();
+            });
+            let rows: Vec<AnyElement> = rows.collect();
+            children.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .p_1()
+                    .when_some(heading, |this, heading| {
+                        this.child(
+                            div()
+                                .h(HEADING)
+                                .flex()
+                                .items_center()
+                                .px_2()
+                                .text_xs()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(muted_fg)
+                                .child(heading),
+                        )
+                    })
+                    .children(rows)
+                    .into_any_element(),
+            );
+        }
 
+        // shadcn's nova command: a `rounded-xl` panel padded by 4px, the search field a 32px
+        // input group tinted with input/30, and the list below it.
         div()
             .flex()
             .flex_col()
             .w_full()
             .overflow_hidden()
-            .rounded(theme.radius)
+            .p_1()
+            .rounded(theme.radius_xl())
+            .when(self.bordered, |this| this.border_1().border_color(border))
             .bg(theme.background)
-            .text_color(theme.foreground)
+            .text_color(fg)
+            .text_sm()
+            .line_height(px(20.0))
             .capture_key_down(on_key)
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .h(px(40.0))
-                    .px_3()
-                    .border_b_1()
-                    .border_color(border)
-                    .child(svg().data(SEARCH).flex_none().size(px(16.0)).text_color(muted_fg))
-                    .child(input),
+                div().p_1().pb_0().child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .h(px(32.0))
+                        .rounded(theme.radius_lg())
+                        .border_1()
+                        .border_color(theme.input.opacity(0.3))
+                        .bg(theme.input.opacity(0.3))
+                        .child(
+                            div()
+                                .flex_none()
+                                .pl_2()
+                                .child(svg().data(SEARCH).size(px(16.0)).text_color(fg).opacity(0.5)),
+                        )
+                        .child(div().flex_1().min_w_0().pl(px(6.0)).pr_2().text_sm().child(input)),
+                ),
             )
             .child(
                 div()
                     .id(self.id)
-                    .max_h(self.max_height)
+                    .max_h(max_height)
                     .overflow_y_scroll()
                     .track_scroll(&scroll)
-                    .p_1()
                     .when(!has_rows, |this| {
-                        this.child(div().py_6().text_center().text_sm().text_color(muted_fg).child(self.empty))
+                        this.child(div().py_6().text_center().text_sm().child(self.empty))
                     })
                     .children(children),
             )
@@ -459,32 +547,57 @@ impl CommandDialog {
     }
 
     /// Receives the *next* open value.
-    pub fn on_open_change(
-        mut self,
-        handler: impl Fn(&bool, &mut Window, &mut App) + 'static,
-    ) -> Self {
+    pub fn on_open_change(mut self, handler: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Self {
         self.on_open_change = Some(Rc::new(handler));
         self
     }
 }
 
 impl RenderOnce for CommandDialog {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
+        let mut command = self.command.auto_focus(true);
+        command.in_dialog = true;
+        // shadcn's command dialog: a 384px `rounded-xl` panel with a 1px ring of foreground/10,
+        // its top a third of the way down the window (`top-1/3`).
         let panel = div()
-            .w(px(512.0))
-            .rounded(theme.radius)
-            .border_1()
-            .border_color(theme.border)
+            .w(px(384.0))
+            .rounded(theme.radius_xl())
             .bg(theme.background)
-            .shadow_lg()
-            .child(self.command.auto_focus(true));
+            .shadow(vec![gpui::BoxShadow {
+                color: theme.foreground.opacity(0.1),
+                offset: gpui::point(px(0.0), px(0.0)),
+                blur_radius: px(0.0),
+                spread_radius: px(1.0),
+                inset: false,
+            }])
+            .child(command);
+        // The modal centers its panel, so a window-tall frame holds the dialog a third of the
+        // way down; a press on the frame around it still closes, like a press on the backdrop.
+        let height = window.viewport_size().height;
+        let close = self.on_open_change.clone();
+        let frame = div()
+            .h(height)
+            .flex()
+            .flex_col()
+            .items_center()
+            .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
+                if let Some(close) = &close {
+                    close(&false, window, cx);
+                }
+            })
+            .child(
+                div()
+                    .mt(height / 3.0)
+                    .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(panel),
+            );
 
         Modal::new(self.id, self.open)
             .when_some(self.trigger, |this, trigger| this.trigger(trigger))
             .when_some(self.on_open_change, |this, handler| {
                 this.on_open_change(move |open, window, cx| handler(open, window, cx))
             })
-            .panel(panel)
+            .panel(frame)
     }
 }

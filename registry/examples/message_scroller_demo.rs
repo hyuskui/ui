@@ -140,7 +140,7 @@ impl Render for MessageScrollerDemo {
                         Marker::new(("thinking", ix))
                             .icon(Spinner::new().color(muted_fg))
                             .shimmer(true)
-                            .child("Thinking..."),
+                            .label("Thinking..."),
                     )
             } else {
                 Message::new()
@@ -183,7 +183,7 @@ impl Render for MessageScrollerDemo {
                     .child(div().flex_1().min_w_0().children(self.composer.clone()))
                     .child(
                         Button::new("send", "")
-                            .size(ButtonSize::Sm)
+                            .size(ButtonSize::Md)
                             .icon_only()
                             .rounded_full()
                             .disabled(streaming)

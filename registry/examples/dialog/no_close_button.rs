@@ -1,6 +1,6 @@
 //! No Close Button
 //!
-//! `show_close_button(false)` hides the "×". The dialog still closes on Escape or a click outside.
+//! Use `show_close_button(false)` to hide the close button.
 //! @order 2
 
 use gpui::{prelude::*, Context, Window};
@@ -18,10 +18,7 @@ impl Render for DialogNoCloseButton {
         Dialog::new("dialog-no-close", self.open)
             .trigger(Button::new("dialog-no-close-trigger", "No Close Button").variant(ButtonVariant::Outline))
             .title("No Close Button")
-            .description(
-                "This dialog doesn't have a close button in the top-right corner. Press Escape or \
-                 click outside to close it.",
-            )
+            .description("This dialog doesn't have a close button in the top-right corner.")
             .show_close_button(false)
             .on_open_change(cx.listener(|this, open: &bool, _, cx| {
                 this.open = *open;

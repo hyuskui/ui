@@ -3,15 +3,19 @@
 //! A simple login form.
 //! @order 1
 
-use gpui::{div, prelude::*, px, svg, App, Context, Div, Entity, FontWeight, Window};
+use gpui::{
+    div, prelude::*, px, App, Context, Div, Entity, FontWeight, Pixels, SharedString, TextRun,
+    Window,
+};
 
 use crate::theme::ActiveTheme;
-use crate::ui::card::Card;
-use crate::ui::button::{Button, ButtonVariant};
-use crate::ui::field::Field;
-use crate::ui::input::TextInput;
-use crate::ui::label::Label;
-use crate::icons::{GALLERY_VERTICAL_END, GOOGLE};
+use crate::ui::button::{Button, ButtonStyle, ButtonVariant};
+use crate::ui::card::{Card, CardStyle};
+use crate::ui::input::{InputStyle, TextInput};
+
+/// Tailwind's `md` and `lg` breakpoints, against the window width.
+const MD: f32 = 768.0;
+const LG: f32 = 1024.0;
 
 /// A simple login form. Inputs live in keyed state; wire submit to your auth.
 #[derive(Default)]
@@ -19,106 +23,149 @@ pub struct Login01;
 
 impl Render for Login01 {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let email = window.use_keyed_state("email", cx, |_, cx| TextInput::new(cx).placeholder("m@example.com"));
-        let password = window.use_keyed_state("password", cx, |_, cx| TextInput::new(cx).password());
+        let email = input("email", "m@example.com", false, window, cx);
+        let password = input("password", "", true, window, cx);
+        let wide = window.viewport_size().width >= px(MD);
         let theme = cx.theme().clone();
-        let form = div()
-            .flex()
-            .flex_col()
-            .gap_6()
-            .child(Field::new().label("Email").child(email.clone()))
-                    .child(password_with_reset(password))
-            .child(div().flex().flex_col().gap_3().child(Button::new("submit", "Login"))
-                            .child(social("google", "Login with Google", GOOGLE, cx)))
-            .child(switch_line("Don't have an account?", "Sign up"));
+        let form = field_group()
+            .child(field().child(field_label("Email")).child(email))
+            .child(password_field(password))
+            .child(
+                field()
+                    .child(Button::new("submit", "Login").style(ButtonStyle::NewYork))
+                    .child(
+                        Button::new("google", "Login with Google")
+                            .style(ButtonStyle::NewYork)
+                            .variant(ButtonVariant::Outline),
+                    )
+                    .child(description("Don't have an account? Sign up", &["Sign up"], window, cx)),
+            );
         div()
-            .size_full()
+            // Fills the preview edge to edge, like the block's `min-h-svh` page.
+            .absolute()
+            .inset_0()
             .flex()
             .items_center()
             .justify_center()
-            .p_6()
+            .p(if wide { px(40.0) } else { px(24.0) })
             .bg(theme.background)
             .text_color(theme.foreground)
-            .child(div().w(px(384.0)).child(Card::new().title("Login to your account").description("Enter your email below to login to your account").child(form)))
+            .child(div().w_full().max_w(px(384.0)).child(Card::new().style(CardStyle::NewYork).title("Login to your account").description("Enter your email below to login to your account").child(form)))
     }
 }
 
-/// The company mark and name.
-fn brand(cx: &App) -> Div {
-    let theme = cx.theme();
-    div()
-        .flex()
-        .items_center()
-        .gap_2()
-        .font_weight(FontWeight::MEDIUM)
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_center()
-                .size(px(24.0))
-                .rounded(px(6.0))
-                .bg(theme.primary)
-                .child(svg().data(GALLERY_VERTICAL_END).size(px(16.0)).text_color(theme.primary_foreground)),
-        )
-        .child("Acme Inc.")
+/// shadcn's `FieldGroup`: fields 28px apart.
+fn field_group() -> Div {
+    div().w_full().flex().flex_col().gap_7()
 }
 
-/// A password field whose label row also offers the reset link.
-fn password_with_reset(input: Entity<TextInput>) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap_2()
+/// A `Field`: 12px between its parts, as new-york lays them out.
+fn field() -> Div {
+    div().w_full().flex().flex_col().gap_3()
+}
+
+/// A new-york input in keyed state, so it keeps its text across renders.
+fn input(
+    id: &'static str,
+    placeholder: &'static str,
+    password: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<TextInput> {
+    window.use_keyed_state(id, cx, move |_, cx| {
+        let input = TextInput::new(cx).style(InputStyle::NewYork).placeholder(placeholder);
+        if password { input.password() } else { input }
+    })
+}
+
+/// `FieldLabel`: 14px medium text on a `leading-snug` line.
+fn field_label(text: &'static str) -> Div {
+    div().text_sm().line_height(px(19.25)).font_weight(FontWeight::MEDIUM).child(text)
+}
+
+/// The password field: its label row also holds the reset link.
+fn password_field(input: Entity<TextInput>) -> Div {
+    field()
         .child(
             div()
+                .h(px(20.0))
                 .flex()
                 .items_center()
-                .child(Label::new("Password"))
-                .child(div().ml_auto().text_sm().cursor_pointer().hover(|style| style.underline()).child("Forgot your password?")),
+                .child(field_label("Password"))
+                .child(
+                    div()
+                        .id("forgot")
+                        .ml_auto()
+                        .text_sm()
+                        .line_height(px(20.0))
+                        .cursor_pointer()
+                        .hover(|style| style.underline())
+                        .child("Forgot your password?"),
+                ),
         )
         .child(input)
 }
 
-/// A rule with a word in its middle, such as "Or continue with".
-fn divider(text: &'static str, cx: &App) -> Div {
-    let theme = cx.theme();
-    let line = || div().flex_1().h(px(1.0)).bg(theme.border);
-    div().flex().items_center().gap_2().text_sm().text_color(theme.muted_foreground).child(line()).child(text).child(line())
-}
-
-/// "Don't have an account? Sign up", with the action underlined.
-fn switch_line(question: &'static str, action: &'static str) -> Div {
+/// `FieldDescription`: muted 14px text on 21px lines, centered here, with its links
+/// underlined. Words wrap one by one like a browser's text, each at its exact shaped width (a
+/// text element rounds its width up to a whole pixel, which would wrap lines early).
+fn description(text: &'static str, links: &[&'static str], window: &Window, cx: &App) -> Div {
+    let font = window.text_style().font();
+    let width = |word: &str| -> Pixels {
+        let run = TextRun {
+            len: word.len(),
+            font: font.clone(),
+            color: gpui::black(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        window.text_system().shape_line(SharedString::from(word.to_string()), px(14.0), &[run], None).width
+    };
+    let linked = |at: usize| links.iter().any(|link| text.find(link).is_some_and(|start| (start..start + link.len()).contains(&at)));
+    let mut words = Vec::new();
+    let mut start = 0;
+    for word in text.split_inclusive(' ') {
+        let bare = word.trim_end();
+        // The space after a link's last word isn't part of the link.
+        let underlined = linked(start);
+        let space_underlined = underlined && linked(start + bare.len());
+        let space = &word[bare.len()..];
+        let unit = div()
+            .flex()
+            .flex_none()
+            .w(width(word))
+            .child(div().when(underlined, |this| this.underline()).child(bare.to_string()))
+            .when(!space.is_empty(), |this| {
+                this.child(div().flex_1().when(space_underlined, |this| this.underline()).child(space.to_string()))
+            });
+        words.push(unit);
+        start += word.len();
+    }
     div()
-        .flex()
-        .justify_center()
-        .gap_1()
-        .text_sm()
-        .child(question)
-        .child(div().underline().cursor_pointer().child(action))
-}
-
-/// The terms line under the form.
-fn terms(cx: &App) -> Div {
-    let theme = cx.theme();
-    let link = |text: &'static str| div().underline().cursor_pointer().child(text);
-    div()
+        .w_full()
         .flex()
         .flex_wrap()
         .justify_center()
-        .gap_x(px(4.0))
-        .px_6()
-        .text_xs()
-        .text_color(theme.muted_foreground)
-        .child("By clicking continue, you agree to our")
-        .child(link("Terms of Service"))
-        .child("and")
-        .child(link("Privacy Policy."))
+        .text_sm()
+        .line_height(px(21.0))
+        .text_color(cx.theme().muted_foreground)
+        .children(words)
 }
 
-/// An outline button with a brand mark; `label` empty for an icon-only button.
-fn social(id: &'static str, label: &'static str, icon: &'static [u8], cx: &App) -> Button {
-    Button::new(id, label)
-        .variant(ButtonVariant::Outline)
-        .leading(svg().data(icon).size(px(16.0)).text_color(cx.theme().foreground))
+/// `FieldSeparator`: a rule with a word on it. Its -8px margins pull the fields around it in.
+/// The word sits on the card's color inside a card, else on the page's.
+fn separator(text: &'static str, on_card: bool, cx: &App) -> Div {
+    let theme = cx.theme();
+    let bg = if on_card { theme.card } else { theme.background };
+    div()
+        .relative()
+        .my(px(-8.0))
+        .h(px(20.0))
+        .flex()
+        .justify_center()
+        .text_sm()
+        .line_height(px(20.0))
+        .child(div().absolute().left_0().right_0().top(px(10.0)).h(px(1.0)).bg(theme.border))
+        .child(div().relative().px_2().bg(bg).text_color(theme.muted_foreground).child(text))
 }

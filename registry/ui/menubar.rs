@@ -1,16 +1,22 @@
 use std::{rc::Rc, sync::Arc};
 
-use gpui::{div, prelude::*, px, App, ElementId, FontWeight, SharedString, Window};
+use gpui::{div, prelude::*, px, App, ElementId, FocusHandle, FontWeight, Pixels, SharedString, Window};
 
 use crate::theme::ActiveTheme;
-use crate::ui::dropdown_menu::{menu_list, MenuEntry, MenuItem};
-use crate::ui::popover::{Align, Popover, Side};
+use crate::ui::dropdown_menu::{DropdownMenu, MenuEntry, MenuItem, MenuKind, Submenu};
+use crate::ui::popover::{Align, Side};
 
 type OpenChangeHandler = Rc<dyn Fn(&Option<usize>, &mut Window, &mut App) + 'static>;
+
+/// Base UI's `sideOffset` and `alignOffset` for menubar content: it opens 8px below its
+/// trigger and 4px to its left, lining up with the bar's outer edge.
+const SIDE_OFFSET: Pixels = px(8.0);
+const ALIGN_OFFSET: Pixels = px(-4.0);
 
 /// One top-level menu: its trigger label and the rows it opens.
 pub struct MenubarMenu {
     label: SharedString,
+    width: Option<Pixels>,
     entries: Vec<MenuEntry>,
 }
 
@@ -18,8 +24,15 @@ impl MenubarMenu {
     pub fn new(label: impl Into<SharedString>) -> Self {
         Self {
             label: label.into(),
+            width: None,
             entries: Vec::new(),
         }
+    }
+
+    /// A fixed width for the menu. By default it is as wide as its trigger, and at least 144px.
+    pub fn width(mut self, width: impl Into<Pixels>) -> Self {
+        self.width = Some(width.into());
+        self
     }
 
     pub fn item(mut self, item: MenuItem) -> Self {
@@ -37,6 +50,12 @@ impl MenubarMenu {
         self.entries.push(MenuEntry::Separator);
         self
     }
+
+    /// A row that opens a nested menu to the right on hover.
+    pub fn submenu(mut self, submenu: Submenu) -> Self {
+        self.entries.push(MenuEntry::Submenu(submenu));
+        self
+    }
 }
 
 /// A horizontal bar of menus, like a desktop app's File / Edit / View. The parent view owns
@@ -45,6 +64,7 @@ impl MenubarMenu {
 pub struct Menubar {
     id: ElementId,
     open: Option<usize>,
+    width: Option<Pixels>,
     menus: Vec<MenubarMenu>,
     on_open_change: Option<OpenChangeHandler>,
 }
@@ -54,6 +74,7 @@ impl Menubar {
         Self {
             id: id.into(),
             open,
+            width: None,
             menus: Vec::new(),
             on_open_change: None,
         }
@@ -61,6 +82,12 @@ impl Menubar {
 
     pub fn menu(mut self, menu: MenubarMenu) -> Self {
         self.menus.push(menu);
+        self
+    }
+
+    /// A fixed width for the bar. By default it fits its triggers.
+    pub fn width(mut self, width: impl Into<Pixels>) -> Self {
+        self.width = Some(width.into());
         self
     }
 
@@ -74,14 +101,38 @@ impl Menubar {
     }
 }
 
+/// One focus handle per trigger and which trigger is the bar's tab stop: roving focus, so Tab
+/// enters and leaves the bar in one step and Left and Right move along it.
+struct MenubarState {
+    triggers: Vec<FocusHandle>,
+    active: usize,
+}
+
 impl RenderOnce for Menubar {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let count = self.menus.len();
+        let state = window.use_keyed_state(self.id.clone(), cx, |_, _| MenubarState {
+            triggers: Vec::new(),
+            active: 0,
+        });
+        let (triggers, active) = state.update(cx, |state, cx| {
+            while state.triggers.len() < count {
+                state.triggers.push(cx.focus_handle());
+            }
+            // An open menu's trigger becomes the tab stop, as a focused one does below.
+            if let Some(open) = self.open.filter(|open| *open < count) {
+                state.active = open;
+            }
+            state.active = state.active.min(count.saturating_sub(1));
+            (state.triggers.clone(), state.active)
+        });
         let theme = cx.theme();
-        let (accent, accent_fg, border, bg) =
-            (theme.accent, theme.accent_foreground, theme.border, theme.background);
+        let (muted, border) = (theme.muted, theme.border);
+        let (radius, trigger_radius) = (theme.radius_lg(), theme.radius_sm());
         let open = self.open;
         let group = Arc::new(self.id.clone());
         let on_open_change = self.on_open_change;
+        let steps = count as isize;
 
         let menus: Vec<_> = self
             .menus
@@ -89,26 +140,22 @@ impl RenderOnce for Menubar {
             .enumerate()
             .map(|(ix, menu)| {
                 let is_open = open == Some(ix);
-                let close = on_open_change.clone().map(|handler| {
-                    Rc::new(move |next: &bool, window: &mut Window, cx: &mut App| {
-                        handler(&next.then_some(ix), window, cx)
-                    }) as Rc<dyn Fn(&bool, &mut Window, &mut App)>
-                });
-                let list = menu_list(menu.entries, close.clone(), cx);
                 let hover = on_open_change.clone();
 
+                // `rounded-sm px-1.5 py-[2px] text-sm font-medium`, `bg-muted` on hover and
+                // while open.
                 let trigger = div()
                     .id(("menubar-trigger", ix))
                     .flex()
                     .items_center()
-                    .h(px(28.0))
-                    .px_2()
-                    .rounded(px(4.0))
+                    .px(px(6.0))
+                    .py(px(2.0))
+                    .rounded(trigger_radius)
                     .text_sm()
+                    .line_height(px(20.0))
                     .font_weight(FontWeight::MEDIUM)
-                    .cursor_pointer()
-                    .when(is_open, |this| this.bg(accent).text_color(accent_fg))
-                    .hover(move |style| style.bg(accent).text_color(accent_fg))
+                    .when(is_open, |this| this.bg(muted))
+                    .hover(move |style| style.bg(muted))
                     // Radix menubar behavior: while any menu is open, pointing at another
                     // trigger opens that one instead.
                     .when_some(hover.filter(|_| open.is_some() && !is_open), |this, handler| {
@@ -120,31 +167,46 @@ impl RenderOnce for Menubar {
                     })
                     .child(menu.label);
 
-                Popover::new(ElementId::NamedChild(group.clone(), format!("menu-{ix}").into()), is_open)
+                DropdownMenu::new(ElementId::NamedChild(group.clone(), format!("menu-{ix}").into()), is_open)
+                    .styled(MenuKind::Menubar, SIDE_OFFSET, ALIGN_OFFSET)
+                    .trigger_keys(triggers[ix].clone().tab_stop(ix == active), {
+                        let triggers = triggers.clone();
+                        let state = state.clone();
+                        Rc::new(move |direction, window, cx| {
+                            let next = (ix as isize + direction).rem_euclid(steps) as usize;
+                            state.update(cx, |state, _| state.active = next);
+                            window.focus(&triggers[next], cx);
+                        })
+                    })
                     .side(Side::Bottom)
                     .align(Align::Start)
-                    .width(px(192.0))
-                    .padded(false)
+                    .when_some(menu.width, |this, width| this.width(width))
                     .trigger(trigger)
-                    .when_some(close, |this, close| {
-                        this.on_open_change(move |next, window, cx| close(next, window, cx))
+                    .when_some(on_open_change.clone(), |this, handler| {
+                        let step = handler.clone();
+                        this.on_open_change(move |next, window, cx| handler(&next.then_some(ix), window, cx))
+                            // Left and Right past a menu's edge open its neighbor, wrapping around.
+                            .on_step(Rc::new(move |direction, window, cx| {
+                                let next = (ix as isize + direction).rem_euclid(steps) as usize;
+                                step(&Some(next), window, cx);
+                            }))
                     })
-                    .child(list)
+                    .entries(menu.entries)
             })
             .collect();
 
+        // `h-8 gap-0.5 rounded-lg border p-[3px]`, with no fill or shadow.
         div()
             .id(self.id)
             .flex()
             .items_center()
-            .gap_1()
-            .h(px(36.0))
-            .p_1()
-            .rounded(theme.radius)
+            .gap(px(2.0))
+            .h(px(32.0))
+            .p(px(3.0))
+            .when_some(self.width, |this, width| this.w(width))
+            .rounded(radius)
             .border_1()
             .border_color(border)
-            .bg(bg)
-            .shadow_xs()
             .children(menus)
     }
 }

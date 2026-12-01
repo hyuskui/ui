@@ -1,10 +1,12 @@
 //! Size
 //!
-//! `CardSize::Sm` tightens the gaps and inset from 24px to 16px for dense layouts.
+//! `CardSize::Sm` tightens the gaps and inset from 16px to 12px and the title to 14px, for
+//! dense layouts.
 //! @order 1
 
-use gpui::{div, prelude::*, px, App, Window};
+use gpui::{div, prelude::*, px, svg, App, Window};
 
+use crate::icons::CHEVRON_RIGHT;
 use crate::theme::ActiveTheme;
 use crate::ui::button::{Button, ButtonSize, ButtonVariant};
 use crate::ui::card::{Card, CardSize};
@@ -17,7 +19,7 @@ const STEPS: [&str; 3] = [
 
 pub fn card_size(_window: &mut Window, cx: &mut App) -> impl IntoElement {
     let theme = cx.theme();
-    div().w(px(340.0)).child(
+    div().w(px(320.0)).child(
         Card::new()
             .size(CardSize::Sm)
             .title("Scheduled reports")
@@ -26,32 +28,34 @@ pub fn card_size(_window: &mut Window, cx: &mut App) -> impl IntoElement {
                 div()
                     .flex()
                     .flex_col()
-                    .gap_1()
+                    .gap_2()
+                    .py_2()
                     .text_sm()
-                    .text_color(theme.muted_foreground)
                     .children(STEPS.into_iter().map(|step| {
                         div()
                             .flex()
-                            .items_center()
                             .gap_2()
                             .child(
-                                div()
+                                svg()
+                                    .data(CHEVRON_RIGHT)
                                     .flex_none()
-                                    .size(px(4.0))
-                                    .rounded_full()
-                                    .bg(theme.muted_foreground),
+                                    .mt(px(2.0))
+                                    .size(px(16.0))
+                                    .text_color(theme.muted_foreground),
                             )
                             .child(step)
                     })),
             )
             .footer(
                 div()
+                    .w_full()
                     .flex()
+                    .flex_col()
                     .gap_2()
                     .child(Button::new("card-size-setup", "Set up scheduled reports").size(ButtonSize::Sm))
                     .child(
                         Button::new("card-size-news", "See what's new")
-                            .variant(ButtonVariant::Ghost)
+                            .variant(ButtonVariant::Outline)
                             .size(ButtonSize::Sm),
                     ),
             ),

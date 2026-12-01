@@ -10,10 +10,17 @@ use crate::ui::button::{Button, ButtonSize};
 use crate::ui::empty::Empty;
 
 pub fn empty_avatar() -> impl IntoElement {
-    div().w(px(440.0)).child(
+    div().w(px(638.0)).child(
         Empty::new("User Offline")
-            .description("This user is currently offline. You can leave a message to notify them.")
-            .media(Avatar::new("LR").size(px(48.0)))
+            .description(
+                "This user is currently offline. You can leave a message to notify them or try again later.",
+            )
+            .media(
+                Avatar::new("LR")
+                    .src("https://avatars.githubusercontent.com/u/124599?v=4")
+                    .size(px(48.0))
+                    .grayscale(true),
+            )
             .child(Button::new("empty-avatar-message", "Leave Message").size(ButtonSize::Sm)),
     )
 }

@@ -1,7 +1,7 @@
 //! Size
 //!
-//! `ButtonSize::Xs`, `Compact`, `Sm`, `Md` (the default) and `Lg`. Add `icon_only()` for a square button
-//! that matches the height of each size.
+//! `ButtonSize::Xs`, `Sm`, `Md` (the default) and `Lg`: 24, 28, 32 and 36px tall. Add
+//! `icon_only()` for a square button of the same height.
 //! @order 1
 
 use gpui::{div, prelude::*, px, svg, App, Hsla, Svg, Window};
@@ -13,9 +13,11 @@ use crate::icons::ARROW_UP_RIGHT;
 pub fn button_size(_window: &mut Window, cx: &mut App) -> impl IntoElement {
     let fg = cx.theme().foreground;
     let row = |label: &'static str, size: ButtonSize| {
+        // Icons are 12px at xs and 16px otherwise, as in nova's `size-3` for `icon-xs`.
+        let icon_size = if size == ButtonSize::Xs { 12.0 } else { 16.0 };
         div()
             .flex()
-            .items_center()
+            .items_start()
             .gap_2()
             .child(Button::new(label, label).variant(ButtonVariant::Outline).size(size))
             .child(
@@ -23,14 +25,13 @@ pub fn button_size(_window: &mut Window, cx: &mut App) -> impl IntoElement {
                     .variant(ButtonVariant::Outline)
                     .size(size)
                     .icon_only()
-                    .leading(icon(ARROW_UP_RIGHT, fg)),
+                    .leading(icon(ARROW_UP_RIGHT, fg).size(px(icon_size))),
             )
     };
     div()
         .flex()
-        .flex_col()
         .items_start()
-        .gap_6()
+        .gap_8()
         .child(row("Extra Small", ButtonSize::Xs))
         .child(row("Small", ButtonSize::Sm))
         .child(row("Default", ButtonSize::Md))

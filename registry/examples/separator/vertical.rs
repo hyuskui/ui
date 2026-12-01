@@ -14,6 +14,7 @@ pub fn separator_vertical() -> impl IntoElement {
         .h(px(20.0))
         .gap_4()
         .text_sm()
+        .line_height(px(20.0))
         .child("Blog")
         .child(Separator::vertical())
         .child("Docs")

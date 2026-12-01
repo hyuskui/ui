@@ -141,12 +141,12 @@ impl Render for SuggestionPattern {
 
         let attach = Button::new("attach", "")
             .variant(ButtonVariant::Outline)
-            .size(ButtonSize::Sm)
+            .size(ButtonSize::Md)
             .icon_only()
             .rounded_full()
             .leading(icon(PLUS).size(px(16.0)).text_color(muted_fg));
         let send = Button::new("send", "")
-            .size(ButtonSize::Sm)
+            .size(ButtonSize::Md)
             .icon_only()
             .rounded_full()
             .disabled(!can_send)

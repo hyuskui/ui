@@ -1,7 +1,7 @@
 use std::{rc::Rc, sync::Arc};
 
 use gpui::{
-    div, point, prelude::*, px, AnimationExt, App, BoxShadow, ElementId, FocusHandle, FontWeight,
+    div, point, prelude::*, px, AnimationExt, AnyElement, App, BoxShadow, ElementId, FocusHandle, FontWeight,
     Hsla, Interpolate, KeyDownEvent, SharedString, SpringAnimation, SpringConfig, Window,
 };
 
@@ -16,6 +16,8 @@ struct RadioOption {
     label: SharedString,
     description: Option<SharedString>,
     disabled: bool,
+    /// Drawn after the label on its line, such as a badge.
+    suffix: Option<AnyElement>,
 }
 
 /// A set of mutually exclusive options. The parent view owns `selected` (an option index,
@@ -33,6 +35,8 @@ pub struct RadioGroup {
     disabled: bool,
     invalid: bool,
     cards: bool,
+    label_weight: FontWeight,
+    plain_labels: bool,
     focus_handle: Option<FocusHandle>,
     on_change: Option<ChangeHandler>,
 }
@@ -47,6 +51,8 @@ impl RadioGroup {
             disabled: false,
             invalid: false,
             cards: false,
+            label_weight: FontWeight::MEDIUM,
+            plain_labels: false,
             focus_handle: None,
             on_change: None,
         }
@@ -57,6 +63,7 @@ impl RadioGroup {
             label: label.into(),
             description: None,
             disabled: false,
+            suffix: None,
         });
         self
     }
@@ -66,6 +73,7 @@ impl RadioGroup {
             label: label.into(),
             description: None,
             disabled: true,
+            suffix: None,
         });
         self
     }
@@ -80,7 +88,17 @@ impl RadioGroup {
             label: label.into(),
             description: Some(description.into()),
             disabled: false,
+            suffix: None,
         });
+        self
+    }
+
+    /// Content after the label of the option added last, on the same line 8px after it, such
+    /// as a "Fastest" `Badge` on a choice card.
+    pub fn suffix(mut self, element: impl IntoElement) -> Self {
+        if let Some(option) = self.options.last_mut() {
+            option.suffix = Some(element.into_any_element());
+        }
         self
     }
 
@@ -110,6 +128,21 @@ impl RadioGroup {
 
     /// Focus the group through this handle, such as `form.focus_handle(..)` or one from
     /// `cx.focus_handle()`, to move focus to it from code. Without one it keeps its own.
+    /// The labels' weight: medium by default, like shadcn's `FieldLabel`. Its fieldset,
+    /// disabled and invalid examples use `FontWeight::NORMAL` (`font-normal`).
+    pub fn label_weight(mut self, weight: FontWeight) -> Self {
+        self.label_weight = weight;
+        self
+    }
+
+    /// Plain `Label`s on a 14px line, 12px from the circle, as in shadcn's first radio group
+    /// example. By default each option is a `Field` row: a 19.25px label line, 8px from the
+    /// circle.
+    pub fn plain_labels(mut self, plain: bool) -> Self {
+        self.plain_labels = plain;
+        self
+    }
+
     pub fn focus_handle(mut self, handle: FocusHandle) -> Self {
         self.focus_handle = Some(handle);
         self
@@ -163,17 +196,31 @@ impl RenderOnce for RadioGroup {
             let has_description = option.description.is_some();
 
             // Hovering anywhere on the option (label included) darkens the circle's border.
-            let key = ElementId::NamedChild(group_id.clone(), format!("option-{ix}").into());
-            let hover = window.use_keyed_state(key, cx, |_, _| false);
-            let hovered = *hover.read(cx) && !disabled && !invalid;
-            let (idle_border, hover_border) = if invalid {
-                (theme.destructive, theme.destructive)
-            } else if ringed {
+            // shadcn's nova radio: an input-colored ring that fills with primary when checked,
+            // around a primary-foreground dot. Invalid options get a destructive border until
+            // checked, and a destructive ring either way.
+            let dark = theme.background.l < 0.5;
+            let (idle_border, checked_border) = if ringed {
                 (theme.ring, theme.ring)
+            } else if invalid {
+                (theme.destructive, theme.primary)
             } else {
-                (theme.input, theme.muted_foreground)
+                (theme.input, theme.primary)
             };
-            let dot = if invalid { theme.destructive } else { theme.primary };
+            let ring = if invalid {
+                Some(theme.destructive.opacity(if dark { 0.4 } else { 0.2 }))
+            } else {
+                ringed.then(|| theme.ring.opacity(0.5))
+            };
+            // `dark:bg-input/30` when unchecked. GPUI paints a shadow under the whole shape, so a
+            // ringed control gets an opaque fill to keep the ring outside it, as in CSS.
+            let base = match (ring.is_some(), dark) {
+                (true, true) => theme.background.blend(theme.input.opacity(0.3)),
+                (true, false) => theme.background,
+                (false, true) => theme.input.opacity(0.3),
+                (false, false) => theme.input.opacity(0.0),
+            };
+            let (fill, dot) = (theme.primary, theme.primary_foreground);
 
             let circle = div()
                 .flex()
@@ -183,55 +230,50 @@ impl RenderOnce for RadioGroup {
                 .size(px(16.0))
                 .rounded_full()
                 .border_1()
-                .bg(theme.background)
-                .map(|this| {
-                    let ring = if invalid {
-                        Some(theme.destructive.opacity(0.2))
-                    } else {
-                        ringed.then(|| theme.ring.opacity(0.5))
-                    };
-                    match ring {
-                        Some(color) => this.shadow(vec![BoxShadow {
-                            color,
-                            offset: point(px(0.), px(0.)),
-                            blur_radius: px(0.),
-                            spread_radius: px(3.),
-                            inset: false,
-                        }]),
-                        None => this.shadow_xs(),
-                    }
+                .when_some(ring, |this, color| {
+                    this.shadow(vec![BoxShadow {
+                        color,
+                        offset: point(px(0.), px(0.)),
+                        blur_radius: px(0.),
+                        spread_radius: px(3.),
+                        inset: false,
+                    }])
                 })
-                // Lines the circle up with the label's 20px line when it starts at the top.
-                .when(has_description, |this| this.mt(px(2.0)))
-                // The dot grows and fades in when picked, and out when another is.
-                .child(div().with_spring(
-                    "dot",
-                    SpringAnimation::new(EASE).to(checked),
-                    move |this, phase| {
-                        let t = phase.interpolate_clamped(0.0, 1.0);
-                        this.when(t > 0.01, |this| {
-                            this.size(px(8.0) * (0.5 + 0.5 * t)).rounded_full().bg(dot.opacity(t))
-                        })
-                    },
-                ))
-                .with_spring("ring", SpringAnimation::new(EASE).to(hovered), move |this, phase| {
-                    this.border_color(phase.interpolate_clamped(idle_border, hover_border))
+                // Like shadcn's `mt-px` next to a label and description, or a card's title.
+                .when(has_description || cards, |this| this.mt(px(1.0)))
+                .when(checked, |this| this.child(div().size(px(8.0)).rounded_full().bg(dot)))
+                .with_spring("checked", SpringAnimation::new(EASE).to(checked), move |this, phase| {
+                    let t = phase.interpolate_clamped(0.0, 1.0);
+                    this.border_color(Hsla::interpolate(idle_border, checked_border, t))
+                        .bg(mix(base, fill, t))
                 });
 
+            let plain = self.plain_labels && !has_description && !cards;
             let text = div()
                 .flex()
                 .flex_col()
-                .gap_1()
-                .line_height(px(20.0))
+                .gap(px(2.0))
                 .when(cards, |this| this.flex_1())
+                .when(disabled && !cards, |this| this.opacity(0.5))
                 .child(
                     div()
+                        .font_weight(self.label_weight)
+                        .line_height(if plain {
+                            px(14.0)
+                        } else if cards {
+                            px(20.0)
+                        } else {
+                            px(19.25)
+                        })
                         .when(invalid, |this| this.text_color(theme.destructive))
-                        .child(option.label),
+                        .when(option.suffix.is_some(), |this| this.flex().items_center().gap_2())
+                        .child(option.label)
+                        .children(option.suffix),
                 )
                 .when_some(option.description, |this, description| {
                     this.child(
                         div()
+                            .line_height(px(21.0))
                             .font_weight(FontWeight::NORMAL)
                             .text_color(theme.muted_foreground)
                             .child(description),
@@ -241,28 +283,20 @@ impl RenderOnce for RadioGroup {
             let row = div()
                 .id(ix)
                 .flex()
-                .when(has_description, |this| this.items_start())
-                .when(!has_description, |this| this.items_center())
-                .gap_3()
+                .when(has_description || cards, |this| this.items_start())
+                .when(!has_description && !cards, |this| this.items_center())
+                .gap(if plain { px(12.0) } else { px(8.0) })
                 .text_sm()
-                .font_weight(FontWeight::MEDIUM)
                 .text_color(theme.foreground)
-                .when(disabled, |this| this.opacity(0.5).cursor_not_allowed())
+                .when(disabled, |this| this.cursor_not_allowed())
                 .when(!disabled, |this| this.cursor_pointer())
-                .on_hover(move |hovered, _, cx| {
-                    hover.update(cx, |hover, cx| {
-                        if *hover != *hovered {
-                            *hover = *hovered;
-                            cx.notify();
-                        }
-                    })
-                })
                 .map(|this| {
                     if cards {
                         this.w_full()
-                            .p_4()
-                            .rounded(theme.radius)
+                            .p(px(10.0))
+                            .rounded(theme.radius_lg())
                             .border_1()
+                            .when(disabled, |this| this.opacity(0.5))
                             .child(text)
                             .child(circle)
                     } else {
@@ -273,7 +307,6 @@ impl RenderOnce for RadioGroup {
                     this.on_click(move |_, window, cx| handler(&ix, window, cx))
                 });
 
-            // A picked card's border and tint fade in.
             let (border, primary) = (theme.border, theme.primary);
             options.push(row.with_spring(
                 ("card", ix),
@@ -282,8 +315,9 @@ impl RenderOnce for RadioGroup {
                     if !cards {
                         return this;
                     }
+                    // A checked card: `border-primary/30 bg-primary/5`.
                     let t = phase.interpolate_clamped(0.0, 1.0);
-                    this.border_color(Hsla::interpolate(border, primary, t))
+                    this.border_color(Hsla::interpolate(border, primary.opacity(0.3), t))
                         .bg(primary.opacity(0.05 * t))
                 },
             ));
@@ -312,7 +346,14 @@ impl RenderOnce for RadioGroup {
             .when_some(keys, |this, keys| this.on_key_down(keys))
             .flex()
             .when(self.horizontal, |this| this.flex_row().gap_6())
-            .when(!self.horizontal, |this| this.flex_col().gap_3())
+            // shadcn's `grid gap-2`.
+            .when(!self.horizontal, |this| this.flex_col().gap_2())
             .children(options)
     }
+}
+
+/// Blends like CSS: a transparent end only fades the other color in or out.
+fn mix(from: Hsla, to: Hsla, t: f32) -> Hsla {
+    let from = if from.a == 0.0 { to.opacity(0.0) } else { from };
+    Hsla::interpolate(from, to, t)
 }

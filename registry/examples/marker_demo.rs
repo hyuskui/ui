@@ -1,41 +1,22 @@
-use gpui::{div, prelude::*, px, svg, App, Window};
+use gpui::{div, prelude::*, px, App, Window};
 
 use crate::theme::ActiveTheme;
 use crate::ui::marker::{Marker, MarkerVariant};
-use crate::ui::spinner::{Spinner, SpinnerSize};
-use crate::icons::{CHECK, GIT_PULL_REQUEST};
+use crate::ui::spinner::Spinner;
+use crate::icons::{GIT_BRANCH, SEARCH, icon};
 
 pub fn marker_demo(_window: &mut Window, cx: &mut App) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
-    let icon = |data: &'static [u8]| svg().data(data).size(px(16.0)).text_color(muted);
+    let icon = |data: &'static [u8]| icon(data).text_color(muted);
 
     div()
-        .w(px(420.0))
+        .w(px(384.0))
         .flex()
         .flex_col()
-        .gap_4()
-        .child(
-            Marker::new("today")
-                .variant(MarkerVariant::Separator)
-                .child("Today"),
-        )
-        .child(
-            Marker::new("explored")
-                .variant(MarkerVariant::Border)
-                .icon(icon(CHECK))
-                .child("Explored 4 files"),
-        )
-        .child(Marker::new("note").child("You switched the model to Large."))
-        .child(
-            Marker::new("thinking")
-                .icon(Spinner::new().size(SpinnerSize::Md).color(muted))
-                .shimmer(true)
-                .child("Thinking about the release notes..."),
-        )
-        .child(
-            Marker::new("pull-request")
-                .icon(icon(GIT_PULL_REQUEST))
-                .on_click(|_, _, _| {})
-                .child("View the pull request"),
-        )
+        .gap(px(32.0))
+        .py_12()
+        .child(Marker::new("branch").icon(icon(GIT_BRANCH)).label("Switched to a new branch"))
+        .child(Marker::new("thinking").icon(Spinner::new().color(muted)).shimmer(true).label("Thinking..."))
+        .child(Marker::new("compacted").variant(MarkerVariant::Separator).label("Conversation compacted"))
+        .child(Marker::new("explored").icon(icon(SEARCH)).label("Explored 4 files"))
 }

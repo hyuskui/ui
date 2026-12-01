@@ -9,9 +9,9 @@ use gpui::{div, prelude::*, px};
 use crate::ui::alert::{Alert, AlertIcon, AlertVariant};
 
 pub fn alert_destructive() -> impl IntoElement {
-    div().w(px(420.0)).child(
+    div().w(px(448.0)).child(
         Alert::new("Payment failed")
-            .description("Your card was declined. Update your billing details to keep your plan active.")
+            .description("Your payment could not be processed. Please check your payment method and try again.")
             .icon(AlertIcon::CircleAlert)
             .variant(AlertVariant::Destructive),
     )

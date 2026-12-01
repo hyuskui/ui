@@ -38,7 +38,7 @@ impl Styled for Skeleton {
 impl RenderOnce for Skeleton {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
-        let mut block = div().flex_none().rounded(theme.radius).bg(theme.muted);
+        let mut block = div().flex_none().rounded(theme.radius_md()).bg(theme.muted);
         // Caller styles go on top of the defaults, so `.rounded_full()` wins over the radius.
         block.style().refine(&self.style);
 

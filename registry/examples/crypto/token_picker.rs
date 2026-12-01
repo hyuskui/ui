@@ -12,7 +12,7 @@ use crate::icons::{icon, CHEVRON_DOWN, SEARCH, TRIANGLE_ALERT};
 use crate::theme::ActiveTheme;
 use crate::ui::avatar::{Avatar, AvatarSize};
 use crate::ui::badge::{Badge, BadgeVariant};
-use crate::ui::button::{Button, ButtonVariant};
+use crate::ui::button::{Button, ButtonStyle, ButtonVariant};
 use crate::ui::dialog::Dialog;
 use crate::ui::input::TextInput;
 use crate::ui::input_group::InputGroup;
@@ -175,7 +175,7 @@ impl Render for TokenPickerPattern {
         let empty = matches.is_empty() && unlisted.is_none();
 
         let token = &TOKENS[selected];
-        let trigger = Button::new("token-trigger", token.symbol)
+        let trigger = Button::new("token-trigger", token.symbol).style(ButtonStyle::NewYork)
             .variant(ButtonVariant::Outline)
             .rounded_full()
             .leading(token_icon(token.symbol, px(20.0)))

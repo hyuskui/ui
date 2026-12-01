@@ -1,7 +1,7 @@
 //! Fieldset
 //!
 //! `FieldSet` groups related fields under a legend and description, like a `<fieldset>`.
-//! @order 4
+//! @order 5
 
 use gpui::{div, prelude::*, px, App, Window};
 
@@ -19,7 +19,7 @@ pub fn field_fieldset(window: &mut Window, cx: &mut App) -> impl IntoElement {
         TextInput::new(cx).placeholder("90502")
     });
 
-    div().w(px(400.)).child(
+    div().w(px(384.)).child(
         FieldSet::new()
             .legend("Address Information")
             .description("We need your address to deliver your order.")

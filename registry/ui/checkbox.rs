@@ -24,6 +24,8 @@ pub struct Checkbox {
     description: Option<SharedString>,
     disabled: bool,
     invalid: bool,
+    label_weight: FontWeight,
+    plain_label: bool,
     focus_handle: Option<FocusHandle>,
     on_toggle: Option<ToggleHandler>,
 }
@@ -37,6 +39,8 @@ impl Checkbox {
             description: None,
             disabled: false,
             invalid: false,
+            label_weight: FontWeight::MEDIUM,
+            plain_label: false,
             focus_handle: None,
             on_toggle: None,
         }
@@ -61,6 +65,20 @@ impl Checkbox {
     /// Draws a destructive border, ring and label, like `aria-invalid` in shadcn/ui.
     pub fn invalid(mut self, invalid: bool) -> Self {
         self.invalid = invalid;
+        self
+    }
+
+    /// The label's weight: medium by default, like shadcn's `FieldLabel`. Lists of options
+    /// often use `FontWeight::NORMAL`, as shadcn's group example does with `font-normal`.
+    pub fn label_weight(mut self, weight: FontWeight) -> Self {
+        self.label_weight = weight;
+        self
+    }
+
+    /// A plain `Label` on a 14px line, as in shadcn's first checkbox example, instead of the
+    /// `FieldLabel`'s 19.25px one.
+    pub fn plain_label(mut self, plain: bool) -> Self {
+        self.plain_label = plain;
         self
     }
 
@@ -90,21 +108,30 @@ impl RenderOnce for Checkbox {
         let focus_visible = focus_visible(&focus, window, cx);
 
         let theme = cx.theme();
-        let (idle_border, checked_border) = if invalid {
-            (theme.destructive, theme.destructive)
-        } else if focus_visible {
+        let dark = theme.background.l < 0.5;
+        // shadcn's nova checkbox: an input-colored border that turns primary when checked. An
+        // invalid box has a destructive border until checked, and a destructive ring either way.
+        let (idle_border, checked_border) = if focus_visible {
             (theme.ring, theme.ring)
+        } else if invalid {
+            (theme.destructive, theme.primary)
         } else {
             (theme.input, theme.primary)
         };
         let ring = if invalid {
-            Some(theme.destructive.opacity(0.2))
+            Some(theme.destructive.opacity(if dark { 0.4 } else { 0.2 }))
         } else {
             focus_visible.then(|| theme.ring.opacity(0.5))
         };
-        // GPUI paints a shadow's whole shape, so a ringed box needs an opaque fill.
-        let base = if ring.is_some() { theme.background } else { theme.background.opacity(0.0) };
-        let fill = if invalid { theme.destructive } else { theme.primary };
+        // `dark:bg-input/30` when unchecked. GPUI paints a shadow under the whole shape, so a
+        // ringed control gets an opaque fill to keep the ring outside it, as in CSS.
+        let base = match (ring.is_some(), dark) {
+            (true, true) => theme.background.blend(theme.input.opacity(0.3)),
+            (true, false) => theme.background,
+            (false, true) => theme.input.opacity(0.3),
+            (false, false) => theme.input.opacity(0.0),
+        };
+        let fill = theme.primary;
         let mark = theme.primary_foreground;
 
         let box_el = div()
@@ -115,8 +142,8 @@ impl RenderOnce for Checkbox {
             .justify_center()
             .rounded(px(4.0))
             .border_1()
-            // Keeps the box 16px tall next to the label's 20px line when it starts at the top.
-            .when(has_description, |this| this.mt(px(2.0)))
+            // Like shadcn's `mt-px` next to a label and description.
+            .when(has_description, |this| this.mt(px(1.0)))
             .when_some(ring, |this, color| {
                 this.shadow(vec![BoxShadow {
                     color,
@@ -126,30 +153,25 @@ impl RenderOnce for Checkbox {
                     inset: false,
                 }])
             })
-            // The fill and border fade and the check grows in, and back out when unchecked.
+            // The check has `transition-none`, so it appears and goes at once; the fill and
+            // border fade like `transition-colors`.
+            .when(checked, |this| {
+                this.child(svg().data(CHECK).flex_none().size(px(14.0)).text_color(mark))
+            })
             .with_spring(
                 "checked",
                 SpringAnimation::new(CHECK_SPRING).to(checked),
                 move |this, phase| {
                     let t = phase.interpolate_clamped(0.0, 1.0);
-                    let bg = if base.a > 0.0 { Hsla::interpolate(base, fill, t) } else { fill.opacity(t) };
                     this.border_color(Hsla::interpolate(idle_border, checked_border, t))
-                        .bg(bg)
-                        .when(t > 0.01, |this| {
-                            this.child(
-                                svg()
-                                    .data(CHECK)
-                                    .flex_none()
-                                    .size(px(14.0) * (0.6 + 0.4 * t))
-                                    .text_color(mark.opacity(t)),
-                            )
-                        })
+                        .bg(mix(base, fill, t))
                 },
             );
 
         let label = self.label.map(|label| {
             div()
-                .when(has_description, |this| this.font_weight(FontWeight::MEDIUM))
+                .font_weight(self.label_weight)
+                .line_height(if self.plain_label && !has_description { px(14.0) } else { px(19.25) })
                 .when(invalid, |this| this.text_color(theme.destructive))
                 .child(label)
         });
@@ -158,8 +180,9 @@ impl RenderOnce for Checkbox {
             .id(self.id)
             .when(!disabled, |this| this.track_focus(&focus).end_visible_focus_on_press(&focus, cx))
             .flex()
-            .when(has_description, |this| this.items_start().gap_3())
-            .when(!has_description, |this| this.items_center().gap_2())
+            .gap_2()
+            .when(has_description, |this| this.w_full().items_start())
+            .when(!has_description, |this| this.items_center())
             .text_sm()
             .text_color(theme.foreground)
             .when(disabled, |this| this.opacity(0.5).cursor_not_allowed())
@@ -168,12 +191,20 @@ impl RenderOnce for Checkbox {
             .map(|this| match self.description {
                 Some(description) => this.child(
                     div()
+                        .flex_1()
+                        // Lets long text wrap within the row.
+                        .min_w_0()
                         .flex()
                         .flex_col()
-                        .gap_1()
-                        .line_height(px(20.0))
+                        .gap(px(2.0))
                         .children(label)
-                        .child(div().text_color(theme.muted_foreground).child(description)),
+                        .child(
+                            div()
+                                .line_height(px(21.0))
+                                .font_weight(FontWeight::NORMAL)
+                                .text_color(theme.muted_foreground)
+                                .child(description),
+                        ),
                 ),
                 None => this.children(label),
             })
@@ -211,4 +242,10 @@ fn control_focus(
 
 fn is_enter(event: &ClickEvent) -> bool {
     matches!(event, ClickEvent::Keyboard(key) if key.button == KeyboardButton::Enter)
+}
+
+/// Blends like CSS: a transparent end only fades the other color in or out.
+fn mix(from: Hsla, to: Hsla, t: f32) -> Hsla {
+    let from = if from.a == 0.0 { to.opacity(0.0) } else { from };
+    Hsla::interpolate(from, to, t)
 }

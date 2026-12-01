@@ -1,11 +1,11 @@
 use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use gpui::{
-    canvas, div, point, prelude::*, px, AnimationExt, AnyElement, App, ElementId, Entity, Hsla,
-    Interpolate, PathBuilder, SharedString, SpringAnimation, SpringAnimationElement, SpringConfig,
-    Window,
+    div, prelude::*, px, AnimationExt, AnyElement, App, ElementId, Entity, Hsla, Interpolate,
+    SharedString, SpringAnimation, SpringAnimationElement, SpringConfig, Window,
 };
 
+use crate::icons::{icon, CHEVRON_RIGHT, ELLIPSIS};
 use crate::theme::ActiveTheme;
 
 type SelectHandler = Rc<dyn Fn(&usize, &mut Window, &mut App) + 'static>;
@@ -80,8 +80,10 @@ impl RenderOnce for Breadcrumb {
             .flex()
             .flex_wrap()
             .items_center()
-            .gap(px(10.0))
+            // nova's `gap-1.5` between crumbs and separators.
+            .gap(px(6.0))
             .text_sm()
+            .line_height(px(20.0))
             .text_color(muted);
 
         for (ix, crumb) in self.crumbs.into_iter().enumerate() {
@@ -134,34 +136,14 @@ impl RenderOnce for Breadcrumb {
     }
 }
 
-/// Three dots built from divs, so it renders the same in any font. Text color does not reach
-/// fills, so the dots take their color directly.
+/// Lucide's more-horizontal at 16px, centered in the ellipsis' 20px box.
 fn dots(color: Hsla) -> impl IntoElement {
-    div()
-        .flex()
-        .gap(px(3.0))
-        .children((0..3).map(move |_| div().size(px(3.0)).rounded_full().bg(color)))
+    icon(ELLIPSIS).text_color(color)
 }
 
-/// Lucide's chevron-right, drawn as a path because the preview fonts carry no icon glyphs.
+/// Lucide's chevron-right at 14px (`[&>svg]:size-3.5`).
 fn chevron_right(color: Hsla) -> impl IntoElement {
-    canvas(
-        |_, _, _| {},
-        move |bounds, _, window, _| {
-            let origin = bounds.origin;
-            let unit = bounds.size.width / 24.0;
-            let at = |x: f32, y: f32| point(origin.x + unit * x, origin.y + unit * y);
-            let mut path = PathBuilder::stroke(unit * 2.0);
-            path.move_to(at(9.0, 6.0));
-            path.line_to(at(15.0, 12.0));
-            path.line_to(at(9.0, 18.0));
-            if let Ok(path) = path.build() {
-                window.paint_path(path, color);
-            }
-        },
-    )
-    .flex_none()
-    .size(px(14.0))
+    icon(CHEVRON_RIGHT).size(px(14.0)).text_color(color)
 }
 
 /// shadcn's `transition-colors` (150ms) as a critically damped spring: quick, no overshoot.

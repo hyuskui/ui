@@ -1,15 +1,16 @@
 //! Basic
 //!
-//! A card whose header row is the trigger. The chevron flips to show which way the section will
-//! move.
-//! @order 2
+//! A trigger row that reveals more content below it. The section is tinted while open.
+//! @order 1
+//! @height 288
 
-use gpui::{div, prelude::*, px, svg, Context, FontWeight, Window};
+use gpui::{div, prelude::*, px, radians, FontWeight, Transformation, Window};
 
+use crate::icons::{icon, CHEVRON_DOWN};
 use crate::theme::ActiveTheme;
 use crate::ui::button::{Button, ButtonSize};
+use crate::ui::card::Card;
 use crate::ui::collapsible::Collapsible;
-use crate::icons::{CHEVRON_DOWN, CHEVRON_UP};
 
 #[derive(Default)]
 pub struct CollapsibleBasic {
@@ -17,68 +18,59 @@ pub struct CollapsibleBasic {
 }
 
 impl Render for CollapsibleBasic {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let header = div()
+        let muted = theme.muted;
+        // shadcn's full-width ghost button: the label on the left, the chevron pushed right.
+        let trigger = div()
+            .id("product-trigger")
             .flex()
             .items_center()
-            .justify_between()
+            .gap(px(6.0))
+            .h(px(32.0))
+            .px(px(11.0))
+            .rounded(theme.radius_lg())
+            .text_sm()
+            .line_height(px(20.0))
+            .font_weight(FontWeight::MEDIUM)
+            .cursor_pointer()
+            .hover(move |style| style.bg(muted))
+            .child("Product details")
+            .child(div().flex_1())
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child("Product details"))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child("Walnut desk organizer, 3 compartments"),
-                    ),
-            )
-            .child(
-                svg()
-                    .data(if self.open { CHEVRON_UP } else { CHEVRON_DOWN })
-                    .size(px(16.0))
-                    .text_color(theme.muted_foreground),
+                icon(CHEVRON_DOWN)
+                    .text_color(theme.foreground)
+                    .when(self.open, |this| this.with_transformation(Transformation::rotate(radians(std::f32::consts::PI)))),
             );
-        let row = |label: &'static str, value: &'static str| {
-            div()
-                .flex()
-                .justify_between()
-                .text_sm()
-                .child(div().text_color(theme.muted_foreground).child(label))
-                .child(value)
-        };
 
-        div()
-            .w(px(350.0))
-            .p_4()
-            .rounded(theme.radius)
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.background)
-            .child(
-                Collapsible::new("collapsible-basic", self.open)
-                    .trigger(header)
-                    .content(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .mt_4()
-                            .pt_4()
-                            .border_t_1()
-                            .border_color(theme.border)
-                            .child(row("Material", "Solid walnut"))
-                            .child(row("Dimensions", "32 x 12 x 8 cm"))
-                            .child(row("Ships in", "2-3 business days"))
-                            .child(div().mt_2().child(Button::new("collapsible-basic-cart", "Add to cart").size(ButtonSize::Sm))),
-                    )
-                    .on_open_change(cx.listener(|this, open: &bool, _, cx| {
-                        this.open = *open;
-                        cx.notify();
-                    })),
-            )
+        let content = div()
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap_2()
+            .p(px(10.0))
+            .pt_0()
+            .text_sm()
+            .line_height(px(20.0))
+            .child("This panel can be expanded or collapsed to reveal additional content.")
+            .child(Button::new("learn-more", "Learn More").size(ButtonSize::Xs));
+
+        // shadcn's preview keeps the card at its top edge while it opens and closes.
+        div().w(px(384.0)).min_h(px(208.0)).child(
+            Card::new().child(
+                div()
+                    .rounded(theme.radius_md())
+                    .when(self.open, |this| this.bg(muted))
+                    .child(
+                        Collapsible::new("product", self.open)
+                            .trigger(trigger)
+                            .content(content)
+                            .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                                this.open = *open;
+                                cx.notify();
+                            })),
+                    ),
+            ),
+        )
     }
 }

@@ -1,32 +1,37 @@
-use gpui::{div, prelude::*, px, App, Window};
+use std::time::Duration;
 
-use crate::theme::ActiveTheme;
+use gpui::{div, prelude::*, px, Context, Task, Window};
+
 use crate::ui::progress::Progress;
 
-pub fn progress_demo(_window: &mut Window, cx: &mut App) -> impl IntoElement {
-    let theme = cx.theme();
-    let upload = |name: &'static str, percent: f32| {
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(
-                div()
-                    .flex()
-                    .justify_between()
-                    .text_sm()
-                    .child(name)
-                    .child(div().text_color(theme.muted_foreground).child(format!("{percent}%"))),
-            )
-            .child(Progress::new(percent))
-    };
+/// shadcn's demo mounts at 13% and jumps to 66% after half a second, to show the transition.
+const DELAY: Duration = Duration::from_millis(500);
 
-    div()
-        .flex()
-        .flex_col()
-        .gap_5()
-        .w(px(360.0))
-        .child(upload("invoice-2026.pdf", 100.0))
-        .child(upload("design-review.fig", 66.0))
-        .child(upload("onboarding.mp4", 13.0))
+pub struct ProgressDemo {
+    value: f32,
+    timer: Option<Task<()>>,
+}
+
+// Starts at 13%, so `Default` is written out instead of derived.
+impl Default for ProgressDemo {
+    fn default() -> Self {
+        Self { value: 13.0, timer: None }
+    }
+}
+
+impl Render for ProgressDemo {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.timer.is_none() {
+            self.timer = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(DELAY).await;
+                this.update(cx, |this, cx| {
+                    this.value = 66.0;
+                    cx.notify();
+                })
+                .ok();
+            }));
+        }
+        // shadcn's `w-[60%]` of its 560px preview.
+        div().w(px(336.0)).child(Progress::new(self.value).id("progress-demo"))
+    }
 }

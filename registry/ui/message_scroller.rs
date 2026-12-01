@@ -299,7 +299,7 @@ impl RenderOnce for MessageScroller {
             let icon_only = self.jump_label.is_empty();
             let button = Button::new("jump-to-latest", self.jump_label)
                 .variant(ButtonVariant::Outline)
-                .size(if icon_only { ButtonSize::Compact } else { ButtonSize::Sm })
+                .size(if icon_only { ButtonSize::Compact } else { ButtonSize::Md })
                 .when(icon_only, |this| this.icon_only())
                 .rounded_full()
                 .leading(svg().data(ARROW_DOWN).size(px(16.0)).text_color(fg))

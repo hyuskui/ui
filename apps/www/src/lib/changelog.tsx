@@ -41,6 +41,50 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-01",
+    title: "Every Component in shadcn's base-nova Style",
+    summary:
+      "The theme and all components now follow the base-nova style that ui.shadcn.com uses today, with every docs example ported from shadcn's source.",
+    body: (
+      <>
+        <P>
+          shadcn&apos;s docs moved from new-york to the base-nova style, and hyuskui follows. The theme uses
+          shadcn&apos;s neutral colors and a 10px radius scale (<Code>radius_sm()</Code> to <Code>radius_4xl()</Code>),
+          every component was re-measured against its live page, and every docs example is ported from shadcn&apos;s
+          base examples.
+        </P>
+        <H3>Breaking changes</H3>
+        <List
+          items={[
+            <>
+              Button sizes are 24, 28, 32 and 36px: <Code>ButtonSize::Sm</Code> is now 28px. Pass{" "}
+              <Code>.style(ButtonStyle::NewYork)</Code> to keep the old sizes.
+            </>,
+            <>
+              Card, Dialog, Sidebar and Input gain a <Code>NewYork</Code> style, which the blocks and charts use
+              because shadcn&apos;s /blocks and /charts still render new-york.
+            </>,
+            <>
+              Combobox is rebuilt as a type-to-filter input with chips, and Toast follows Base UI&apos;s Toast.
+            </>,
+          ]}
+        />
+        <H3>New behavior</H3>
+        <List
+          items={[
+            <>Menus support arrow keys, type-to-jump and submenus from the keyboard.</>,
+            <>Drawers drag, swipe to dismiss and snap; dialogs and popovers can focus their first input.</>,
+            <>Popovers and hover cards can overflow their docs preview frame.</>,
+            <>
+              <A href="/create">Create</A> uses shadcn&apos;s base colors and accents, and its <Code>theme.rs</Code>{" "}
+              matches the new theme.
+            </>,
+          ]}
+        />
+      </>
+    ),
+  },
+  {
+    date: "2026-12-01",
     title: "AI Elements, Item and Hover Card ported from shadcn",
     summary:
       "Every AI Element demo now follows shadcn's source and timing, previews use the same Geist as shadcn and grow with their content, and Item and Hover Card match shadcn's docs.",

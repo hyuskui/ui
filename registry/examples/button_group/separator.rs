@@ -1,7 +1,7 @@
 //! Separator
 //!
-//! Outline segments share a border, but filled variants have none, so the group draws a hairline
-//! between them. No separate separator element is needed.
+//! `separator()` draws a hairline between two buttons. Filled variants like `Secondary` have no
+//! border to share, so the separator marks the seam.
 //! @order 4
 
 use gpui::prelude::*;
@@ -14,5 +14,6 @@ pub fn button_group_separator() -> impl IntoElement {
         .variant(ButtonVariant::Secondary)
         .size(ButtonSize::Sm)
         .child(GroupButton::new("Copy"))
+        .separator()
         .child(GroupButton::new("Paste"))
 }

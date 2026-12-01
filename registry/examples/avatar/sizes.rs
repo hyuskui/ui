@@ -1,19 +1,25 @@
 //! Sizes
 //!
 //! `AvatarSize::Sm` is 24px, `Default` 32px and `Lg` 40px. Pass pixels for anything else.
-//! @order 4
+//! @order 7
 
-use gpui::{div, prelude::*, px};
+use gpui::{div, prelude::*};
 
 use crate::ui::avatar::{Avatar, AvatarSize};
 
 pub fn avatar_sizes() -> impl IntoElement {
+    let shadcn = |size: AvatarSize| {
+        Avatar::new("CN")
+            .src("https://avatars.githubusercontent.com/u/124599?v=4")
+            .size(size)
+            .grayscale(true)
+    };
     div()
         .flex()
+        .flex_wrap()
         .items_center()
-        .gap_4()
-        .child(Avatar::new("SM").size(AvatarSize::Sm))
-        .child(Avatar::new("MD"))
-        .child(Avatar::new("LG").size(AvatarSize::Lg))
-        .child(Avatar::new("XL").size(px(56.0)))
+        .gap_2()
+        .child(shadcn(AvatarSize::Sm))
+        .child(shadcn(AvatarSize::Default))
+        .child(shadcn(AvatarSize::Lg))
 }

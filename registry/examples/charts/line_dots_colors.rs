@@ -6,7 +6,7 @@
 use gpui::{div, prelude::*, px, svg, App, FontWeight, Window};
 
 use crate::theme::ActiveTheme;
-use crate::ui::card::Card;
+use crate::ui::card::{Card, CardStyle};
 use crate::ui::chart::{chart_colors, Chart, ChartKind, ChartSeries};
 use crate::icons::TRENDING_UP;
 
@@ -15,7 +15,7 @@ pub fn chart_line_dots_colors(_window: &mut Window, cx: &mut App) -> impl IntoEl
     let theme = cx.theme().clone();
     // Fills the preview, so cards in a grid row line up at the top.
     div().size_full().child(
-        Card::new()
+        Card::new().style(CardStyle::NewYork)
             .title("Line Chart - Dots Colors")
             .description("January - June 2024")
             .child(

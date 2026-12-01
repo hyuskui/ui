@@ -29,7 +29,9 @@ impl RenderOnce for Separator {
         let line = div().flex_none().bg(cx.theme().border);
         match self.orientation {
             Orientation::Horizontal => line.w_full().h(px(1.0)),
-            Orientation::Vertical => line.h_full().w(px(1.0)),
+            // shadcn's `self-stretch` sizes it from a flex row's content; `h_full` still fills a
+            // parent with a fixed height that isn't a flex row.
+            Orientation::Vertical => line.h_full().self_stretch().w(px(1.0)),
         }
     }
 }

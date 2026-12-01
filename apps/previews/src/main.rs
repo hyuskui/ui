@@ -15,8 +15,13 @@ use gpui::{
 use theme::{ActiveTheme, OverlayCount, Theme};
 
 const SANS: &str = "Geist";
-/// Space around the demo inside its frame.
+/// Space around the demo inside its frame. Blocks are whole pages and fill their frame edge to
+/// edge, as on shadcn's /blocks.
 const STAGE_PADDING: f32 = 24.0;
+
+fn stage_padding(name: &str) -> f32 {
+    if name.starts_with("blocks/") { 0.0 } else { STAGE_PADDING }
+}
 
 /// The preview's text font. The /create page swaps it at runtime.
 struct PreviewFont(gpui::SharedString);
@@ -79,11 +84,12 @@ impl Render for Preview {
                 ))
                 .into_any_element(),
         };
+        let padding = stage_padding(&self.name);
         let stage_box = div()
             .flex()
             .items_center()
             .justify_center()
-            .p(px(STAGE_PADDING))
+            .p(px(padding))
             .bg(theme.background);
         let reported = self.overlay_reported.clone();
 
@@ -132,7 +138,7 @@ impl Render for Preview {
                             .child(content)
                             .on_children_prepainted(move |children, _, _| {
                                 let Some(child) = children.first() else { return };
-                                let needed = (f32::from(child.size.height) + 2.0 * STAGE_PADDING).ceil();
+                                let needed = (f32::from(child.size.height) + 2.0 * padding).ceil();
                                 if needed != reported.get() {
                                     reported.set(needed);
                                     host::report_height(needed);

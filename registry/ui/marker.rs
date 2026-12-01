@@ -1,14 +1,18 @@
-use std::time::Duration;
+use std::{ops::Range, time::Duration};
 
 use gpui::{
     div, prelude::*, pulsating_between, px, Animation, AnimationExt, AnyElement, App, ClickEvent,
-    ElementId, Window,
+    ElementId, HighlightStyle, SharedString, StyledText, Window,
 };
 
 use crate::theme::ActiveTheme;
 
-/// One shimmer sweep. GPUI can't mask text with a moving gradient, so the shimmer is a pulse.
-const SHIMMER: Duration = Duration::from_millis(1500);
+/// One sweep of shadcn's `shimmer` across a label (2s, linear).
+const SHIMMER: Duration = Duration::from_millis(2000);
+/// The shimmer band fades the text to this share of its alpha at its center.
+const SHIMMER_FLOOR: f32 = 0.2;
+/// Children other than a label can't be swept glyph by glyph, so they pulse instead.
+const PULSE: Duration = Duration::from_millis(1500);
 
 #[derive(Clone, Copy, Default, PartialEq)]
 pub enum MarkerVariant {
@@ -30,7 +34,10 @@ pub struct Marker {
     id: ElementId,
     variant: MarkerVariant,
     icon: Option<AnyElement>,
+    label: Option<SharedString>,
     shimmer: bool,
+    column: bool,
+    link: bool,
     children: Vec<AnyElement>,
     on_click: Option<ClickHandler>,
 }
@@ -41,7 +48,10 @@ impl Marker {
             id: id.into(),
             variant: MarkerVariant::default(),
             icon: None,
+            label: None,
             shimmer: false,
+            column: false,
+            link: false,
             children: Vec::new(),
             on_click: None,
         }
@@ -59,13 +69,32 @@ impl Marker {
         self
     }
 
-    /// Pulses the text while something is still streaming, e.g. "Thinking...".
+    /// The marker's text. Unlike children, a label can shimmer glyph by glyph.
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// Stacks the icon above the text, both centered.
+    pub fn column(mut self, column: bool) -> Self {
+        self.column = column;
+        self
+    }
+
+    /// Shimmers the text while something is still streaming, e.g. "Thinking...": a light band
+    /// sweeps across a `label`; other children pulse.
     pub fn shimmer(mut self, shimmer: bool) -> Self {
         self.shimmer = shimmer;
         self
     }
 
-    /// Makes the marker a link: underlined text that brightens on hover.
+    /// Underlines the text, for a marker that links somewhere. Pair it with `on_click`.
+    pub fn link(mut self, link: bool) -> Self {
+        self.link = link;
+        self
+    }
+
+    /// Makes the marker a button: the text brightens on hover.
     pub fn on_click(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -82,31 +111,28 @@ impl ParentElement for Marker {
 }
 
 impl RenderOnce for Marker {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
         let (muted_fg, fg, border) = (theme.muted_foreground, theme.foreground, theme.border);
         let separator = self.variant == MarkerVariant::Separator;
-        let link = self.on_click.is_some();
         let rule = || div().flex_1().min_w_0().h(px(1.0)).bg(border);
 
         let content = div()
             .id("content")
             .min_w_0()
-            .when(separator, |this| this.flex_none())
-            .when(link, |this| this.underline())
-            .children(self.children);
-        let content = if self.shimmer {
-            content
+            .when(separator || self.column, |this| this.flex_none())
+            .when(self.link, |this| this.underline());
+        let content = match (self.shimmer, self.label) {
+            (true, Some(label)) => shimmer(content, label, window).into_any_element(),
+            (true, None) => content
+                .children(self.children)
                 .with_animation(
                     "shimmer",
-                    Animation::new(SHIMMER)
-                        .repeat()
-                        .with_easing(pulsating_between(0.4, 1.0)),
+                    Animation::new(PULSE).repeat().with_easing(pulsating_between(0.4, 1.0)),
                     |this, opacity| this.opacity(opacity),
                 )
-                .into_any_element()
-        } else {
-            content.into_any_element()
+                .into_any_element(),
+            (false, label) => content.children(label).children(self.children).into_any_element(),
         };
 
         div()
@@ -116,7 +142,9 @@ impl RenderOnce for Marker {
             .gap_2()
             .w_full()
             .min_h(px(16.0))
+            .when(self.column, |this| this.flex_col().justify_center())
             .text_sm()
+            .line_height(px(20.0))
             .text_color(muted_fg)
             .when(self.variant == MarkerVariant::Border, |this| {
                 this.border_b_1().border_color(border).pb_2()
@@ -133,4 +161,44 @@ impl RenderOnce for Marker {
                     .on_click(move |event, window, cx| handler(event, window, cx))
             })
     }
+}
+
+/// shadcn's `shimmer`: a band where the text fades to a fifth of its alpha sweeps left to right
+/// every 2s. GPUI can't clip a gradient to text, so each glyph takes the gradient's alpha at its
+/// center. The band is `3ch + 40px` to each side of its center and travels from one band-width
+/// before the text to one past its end.
+fn shimmer(content: gpui::Stateful<gpui::Div>, text: SharedString, window: &mut Window) -> impl IntoElement {
+    let style = window.text_style();
+    let font_size = px(14.0);
+    let shape = |text: SharedString, window: &mut Window| {
+        let run = style.to_run(text.len());
+        window.text_system().shape_line(text, font_size, &[run], None)
+    };
+    // One line: shaping a newline would trip `shape_line`'s assertion.
+    let line = shape(text.replace(['\n', '\r'], " ").into(), window);
+    let ch = f32::from(shape("0".into(), window).width);
+    let width = f32::from(line.width);
+    let spread = 3.0 * ch + 40.0;
+    let glyphs: Vec<(Range<usize>, f32)> = text
+        .char_indices()
+        .map(|(start, c)| {
+            let end = start + c.len_utf8();
+            let center = (f32::from(line.x_for_index(start)) + f32::from(line.x_for_index(end))) / 2.0;
+            (start..end, center)
+        })
+        .collect();
+
+    content.with_animation("shimmer", Animation::new(SHIMMER).repeat(), move |this, t| {
+        let band = -spread + t * (width + 2.0 * spread);
+        let highlights = glyphs.iter().filter_map(|(range, x)| {
+            let distance = (x - band).abs();
+            (distance < spread).then(|| {
+                let alpha = SHIMMER_FLOOR + (1.0 - SHIMMER_FLOOR) * distance / spread;
+                // Fades the current color, so it follows the marker's (and a hover's) color.
+                let style = HighlightStyle { fade_out: Some(1.0 - alpha), ..Default::default() };
+                (range.clone(), style)
+            })
+        });
+        this.child(StyledText::new(text.clone()).with_highlights(highlights.collect::<Vec<_>>()))
+    })
 }

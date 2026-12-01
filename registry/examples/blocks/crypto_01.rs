@@ -11,7 +11,7 @@ use crate::icons::{icon, ARROW_UP_DOWN, CHEVRON_DOWN, SETTINGS_2, TRENDING_UP};
 use crate::theme::ActiveTheme;
 use crate::ui::avatar::{Avatar, AvatarSize};
 use crate::ui::badge::{Badge, BadgeVariant};
-use crate::ui::button::{Button, ButtonSize, ButtonVariant};
+use crate::ui::button::{Button, ButtonSize, ButtonStyle, ButtonVariant};
 use crate::ui::card::Card;
 use crate::ui::chart::{Chart, ChartKind, ChartSeries};
 use crate::ui::form::{field, Form, FormExt, Mode, Schema};
@@ -159,14 +159,14 @@ impl Render for Crypto01 {
                     .items_center()
                     .gap_2()
                     .child(
-                        Button::new("network", "Mainnet")
+                        Button::new("network", "Mainnet").style(ButtonStyle::NewYork)
                             .variant(ButtonVariant::Outline)
                             .size(ButtonSize::Sm)
                             .leading(Avatar::new("M").size(AvatarSize::Custom(px(16.0))))
                             .trailing(icon(CHEVRON_DOWN).size(px(12.0)).text_color(theme.muted_foreground)),
                     )
                     .child(
-                        Button::new("account", Address::parse(ACCOUNT).map(|a| a.short()).unwrap_or_default())
+                        Button::new("account", Address::parse(ACCOUNT).map(|a| a.short()).unwrap_or_default()).style(ButtonStyle::NewYork)
                             .variant(ButtonVariant::Secondary)
                             .size(ButtonSize::Sm),
                     ),
@@ -186,7 +186,7 @@ impl Render for Crypto01 {
             div().flex_1().min_w_0().child(input).into_any_element(),
             from,
             usd_cents(amount_in, from.decimals, from.price_e8).unwrap_or(0),
-            Some(Button::new("max", "Max").variant(ButtonVariant::Ghost).size(ButtonSize::Xs).on_click(max).into_any_element()),
+            Some(Button::new("max", "Max").style(ButtonStyle::NewYork).variant(ButtonVariant::Ghost).size(ButtonSize::Xs).on_click(max).into_any_element()),
             &theme,
         );
         let receive = panel(
@@ -282,7 +282,7 @@ impl Render for Crypto01 {
                     .justify_between()
                     .child(div().text_base().font_weight(FontWeight::SEMIBOLD).child("Swap"))
                     .child(
-                        Button::new("settings", "")
+                        Button::new("settings", "").style(ButtonStyle::NewYork)
                             .variant(ButtonVariant::Ghost)
                             .size(ButtonSize::Sm)
                             .icon_only()
@@ -293,7 +293,7 @@ impl Render for Crypto01 {
             .children(details)
             .child(
                 div().flex().flex_col().child(
-                    Button::new("swap", problem.clone().unwrap_or_else(|| "Swap".into()))
+                    Button::new("swap", problem.clone().unwrap_or_else(|| "Swap".into())).style(ButtonStyle::NewYork)
                         .size(ButtonSize::Lg)
                         .disabled(problem.is_some())
                         .on_click({

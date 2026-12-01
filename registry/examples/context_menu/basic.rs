@@ -7,7 +7,7 @@ use gpui::{div, prelude::*, px, App, Context, Window};
 
 use crate::theme::ActiveTheme;
 use crate::ui::context_menu::ContextMenu;
-use crate::ui::dropdown_menu::MenuItem;
+use crate::ui::dropdown_menu::{MenuItem};
 
 #[derive(Default)]
 pub struct ContextMenuBasic {
@@ -25,19 +25,19 @@ impl Render for ContextMenuBasic {
             .item(MenuItem::new("Back"))
             .item(MenuItem::new("Forward").disabled(true))
             .item(MenuItem::new("Reload"))
-            .item(MenuItem::new("Save page as..."))
     }
 }
 
+/// `aspect-video w-full max-w-xs rounded-xl border border-dashed text-sm`.
 fn area(cx: &App) -> impl IntoElement {
     let theme = cx.theme();
     div()
-        .w(px(300.0))
-        .h(px(150.0))
+        .w(px(320.0))
+        .h(px(180.0))
         .flex()
         .items_center()
         .justify_center()
-        .rounded(theme.radius)
+        .rounded(theme.radius_xl())
         .border_1()
         .border_dashed()
         .border_color(theme.border)

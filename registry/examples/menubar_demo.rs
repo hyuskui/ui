@@ -1,36 +1,82 @@
-use gpui::{div, prelude::*, px, Context, Window};
+use gpui::{div, prelude::*, px, ClickEvent, Context, Window};
 
-use crate::ui::dropdown_menu::MenuItem;
+use crate::ui::dropdown_menu::{MenuItem, Submenu};
 use crate::ui::menubar::{Menubar, MenubarMenu};
 
-#[derive(Default)]
+const PROFILES: [&str; 3] = ["Andy", "Benoit", "Luis"];
+
 pub struct AppMenubar {
     open: Option<usize>,
+    bookmarks: bool,
+    full_urls: bool,
+    profile: usize,
+}
+
+// Full URLs and Benoit start selected, so `Default` is written out instead of derived.
+impl Default for AppMenubar {
+    fn default() -> Self {
+        Self {
+            open: None,
+            bookmarks: false,
+            full_urls: true,
+            profile: 1,
+        }
+    }
 }
 
 impl Render for AppMenubar {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Top-aligned so the menus have room to open downward in the preview.
-        div().h(px(300.0)).flex().items_start().child(
-            Menubar::new("app-menubar", self.open)
-                .on_open_change(cx.listener(|this, open: &Option<usize>, _, cx| {
-                    this.open = *open;
+        let mut profiles = MenubarMenu::new("Profiles");
+        for (ix, name) in PROFILES.into_iter().enumerate() {
+            profiles = profiles.item(MenuItem::new(name).radio(self.profile == ix).on_select(cx.listener(
+                move |this, _: &ClickEvent, _, cx| {
+                    this.profile = ix;
                     cx.notify();
-                }))
+                },
+            )));
+        }
+        let profiles = profiles
+            .separator()
+            .item(MenuItem::new("Edit...").inset(true))
+            .separator()
+            .item(MenuItem::new("Add Profile...").inset(true));
+
+        // Top-aligned so the menus have room to open downward in the preview.
+        div().h(px(280.0)).w(px(420.0)).child(
+            Menubar::new("app-menubar", self.open)
+            .width(px(288.0))
+            .on_open_change(cx.listener(|this, open: &Option<usize>, _, cx| {
+                this.open = *open;
+                cx.notify();
+            }))
                 .menu(
                     MenubarMenu::new("File")
-                        .item(MenuItem::new("New Tab").shortcut("Ctrl+T"))
-                        .item(MenuItem::new("New Window").shortcut("Ctrl+N"))
+                        .item(MenuItem::new("New Tab").shortcut("⌘T"))
+                        .item(MenuItem::new("New Window").shortcut("⌘N"))
                         .item(MenuItem::new("New Incognito Window").disabled(true))
                         .separator()
-                        .item(MenuItem::new("Share"))
+                        .submenu(
+                            Submenu::new("Share")
+                                .item(MenuItem::new("Email link"))
+                                .item(MenuItem::new("Messages"))
+                                .item(MenuItem::new("Notes")),
+                        )
                         .separator()
-                        .item(MenuItem::new("Print...").shortcut("Ctrl+P")),
+                        .item(MenuItem::new("Print...").shortcut("⌘P")),
                 )
                 .menu(
                     MenubarMenu::new("Edit")
-                        .item(MenuItem::new("Undo").shortcut("Ctrl+Z"))
-                        .item(MenuItem::new("Redo").shortcut("Ctrl+Y"))
+                        .item(MenuItem::new("Undo").shortcut("⌘Z"))
+                        .item(MenuItem::new("Redo").shortcut("⇧⌘Z"))
+                        .separator()
+                        .submenu(
+                            Submenu::new("Find")
+                                .item(MenuItem::new("Search the web"))
+                                .separator()
+                                .item(MenuItem::new("Find..."))
+                                .item(MenuItem::new("Find Next"))
+                                .item(MenuItem::new("Find Previous")),
+                        )
                         .separator()
                         .item(MenuItem::new("Cut"))
                         .item(MenuItem::new("Copy"))
@@ -38,22 +84,28 @@ impl Render for AppMenubar {
                 )
                 .menu(
                     MenubarMenu::new("View")
-                        .item(MenuItem::new("Reload").shortcut("Ctrl+R"))
-                        .item(MenuItem::new("Force Reload").shortcut("Ctrl+Shift+R").disabled(true))
+                        .width(px(176.0))
+                        .item(MenuItem::new("Bookmarks Bar").checked(self.bookmarks).on_select(cx.listener(
+                            |this, _: &ClickEvent, _, cx| {
+                                this.bookmarks = !this.bookmarks;
+                                cx.notify();
+                            },
+                        )))
+                        .item(MenuItem::new("Full URLs").checked(self.full_urls).on_select(cx.listener(
+                            |this, _: &ClickEvent, _, cx| {
+                                this.full_urls = !this.full_urls;
+                                cx.notify();
+                            },
+                        )))
                         .separator()
-                        .item(MenuItem::new("Toggle Fullscreen"))
+                        .item(MenuItem::new("Reload").inset(true).shortcut("⌘R"))
+                        .item(MenuItem::new("Force Reload").inset(true).shortcut("⇧⌘R").disabled(true))
                         .separator()
-                        .item(MenuItem::new("Hide Sidebar")),
+                        .item(MenuItem::new("Toggle Fullscreen").inset(true))
+                        .separator()
+                        .item(MenuItem::new("Hide Sidebar").inset(true)),
                 )
-                .menu(
-                    MenubarMenu::new("Profiles")
-                        .label("Switch profile")
-                        .item(MenuItem::new("Andy"))
-                        .item(MenuItem::new("Benoit"))
-                        .item(MenuItem::new("Luis"))
-                        .separator()
-                        .item(MenuItem::new("Edit...")),
-                ),
+                .menu(profiles),
         )
     }
 }

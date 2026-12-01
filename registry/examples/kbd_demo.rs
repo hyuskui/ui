@@ -1,14 +1,19 @@
 use gpui::{div, prelude::*};
 
-use crate::ui::kbd::Kbd;
+use crate::ui::kbd::{Kbd, KbdGroup};
 
 pub fn kbd_demo() -> impl IntoElement {
     div()
         .flex()
+        .flex_col()
         .items_center()
-        .gap_1()
-        .text_sm()
-        .child("Open the command palette with")
-        .child(Kbd::new("Ctrl"))
-        .child(Kbd::new("K"))
+        .gap_4()
+        .child(
+            KbdGroup::new()
+                .child(Kbd::new("⌘"))
+                .child(Kbd::new("⇧"))
+                .child(Kbd::new("⌥"))
+                .child(Kbd::new("⌃")),
+        )
+        .child(KbdGroup::new().child(Kbd::new("Ctrl")).child("+").child(Kbd::new("B")))
 }

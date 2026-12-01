@@ -11,7 +11,7 @@ use gpui::{div, prelude::*, px, AnyElement, Context, FontWeight, SharedString, W
 use crate::icons::{icon, CIRCLE_CHECK, CIRCLE_X, PENCIL, TRIANGLE_ALERT};
 use crate::theme::ActiveTheme;
 use crate::ui::badge::{Badge, BadgeVariant};
-use crate::ui::button::{Button, ButtonVariant};
+use crate::ui::button::{Button, ButtonStyle, ButtonVariant};
 use crate::ui::dialog::Dialog;
 use crate::ui::onchain::{format_units, Address};
 use crate::ui::scroll_area::ScrollArea;
@@ -129,7 +129,7 @@ impl Render for SigningRequestPattern {
 
         let dialog = Dialog::new("signing", self.open)
             .trigger(
-                Button::new("review", "Review signature request")
+                Button::new("review", "Review signature request").style(ButtonStyle::NewYork)
                     .variant(ButtonVariant::Outline)
                     .leading(icon(PENCIL).size(px(14.0)).text_color(theme.foreground)),
             )
@@ -191,11 +191,11 @@ impl Render for SigningRequestPattern {
                     .flex()
                     .gap_2()
                     .child(
-                        Button::new("reject", "Reject")
+                        Button::new("reject", "Reject").style(ButtonStyle::NewYork)
                             .variant(ButtonVariant::Outline)
                             .on_click(cx.listener(|this, _, _, cx| this.decide(Outcome::Rejected, cx))),
                     )
-                    .child(Button::new("sign", "Sign").on_click(cx.listener(|this, _, _, cx| this.decide(Outcome::Signed, cx)))),
+                    .child(Button::new("sign", "Sign").style(ButtonStyle::NewYork).on_click(cx.listener(|this, _, _, cx| this.decide(Outcome::Signed, cx)))),
             );
 
         let note: Option<AnyElement> = match self.outcome {

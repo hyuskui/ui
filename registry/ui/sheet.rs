@@ -1,6 +1,9 @@
 use std::{rc::Rc, sync::Arc};
 
-use gpui::{div, prelude::*, px, AnyElement, App, ElementId, FontWeight, SharedString, Window};
+use gpui::{
+    div, prelude::*, px, AnyElement, App, ElementId, FocusHandle, FontWeight, Pixels, SharedString,
+    Window,
+};
 
 use crate::theme::ActiveTheme;
 use crate::ui::dialog::{close_button, Modal, ModalPlacement, ModalTransition};
@@ -28,6 +31,8 @@ pub struct Sheet {
     description: Option<SharedString>,
     children: Vec<AnyElement>,
     footer: Option<AnyElement>,
+    max_height: Option<Pixels>,
+    initial_focus: Option<FocusHandle>,
     show_close_button: bool,
     on_open_change: Option<OpenChangeHandler>,
 }
@@ -43,6 +48,8 @@ impl Sheet {
             description: None,
             children: Vec::new(),
             footer: None,
+            max_height: None,
+            initial_focus: None,
             show_close_button: true,
             on_open_change: None,
         }
@@ -69,7 +76,20 @@ impl Sheet {
         self
     }
 
-    /// Actions pinned to the end of the sheet.
+    /// Caps a top or bottom sheet's height (it otherwise fits its content); the content between
+    /// header and footer scrolls. shadcn's side example uses half the window.
+    pub fn max_height(mut self, height: impl Into<Pixels>) -> Self {
+        self.max_height = Some(height.into());
+        self
+    }
+
+    /// Focuses this handle, such as a form's first input, when the sheet opens.
+    pub fn initial_focus(mut self, handle: FocusHandle) -> Self {
+        self.initial_focus = Some(handle);
+        self
+    }
+
+    /// Actions pinned to the bottom of the sheet, stacked full width.
     pub fn footer(mut self, footer: impl IntoElement) -> Self {
         self.footer = Some(footer.into_any_element());
         self
@@ -126,8 +146,9 @@ impl RenderOnce for Sheet {
             .flex()
             .flex_col()
             .gap_4()
-            .bg(theme.background)
+            .bg(theme.card)
             .text_color(theme.foreground)
+            .text_sm()
             .border_color(theme.border)
             .shadow_lg()
             .map(|this| match side {
@@ -136,32 +157,42 @@ impl RenderOnce for Sheet {
                 SheetSide::Top => this.w(viewport.width).border_b_1(),
                 SheetSide::Bottom => this.w(viewport.width).border_t_1(),
             })
+            .when_some(self.max_height.filter(|_| !vertical), |this, height| this.max_h(height))
             .when(self.title.is_some() || self.description.is_some(), |this| {
                 this.child(
                     div()
                         .flex()
+                        .flex_none()
                         .flex_col()
-                        .gap(px(6.0))
+                        .gap(px(2.0))
                         .p_4()
-                        .when(self.show_close_button, |this| this.pr_10())
                         .when_some(self.title, |this, title| {
-                            this.child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                            this.child(
+                                div()
+                                    .text_base()
+                                    .line_height(px(24.0))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(title),
+                            )
                         })
                         .when_some(self.description, |this, description| {
-                            this.child(div().text_sm().text_color(theme.muted_foreground).child(description))
+                            this.child(div().text_sm().line_height(px(20.0)).text_color(theme.muted_foreground).child(description))
                         }),
                 )
             })
-            .child(div().flex().flex_col().gap_4().px_4().children(self.children))
+            .child(
+                div()
+                    .id("sheet-body")
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .px_4()
+                    .children(self.children),
+            )
             .when_some(self.footer, |this, footer| {
-                this.child(
-                    div()
-                        .flex()
-                        .gap_2()
-                        .p_4()
-                        .when(vertical, |this| this.mt_auto().flex_col())
-                        .child(footer),
-                )
+                this.child(div().flex().flex_none().flex_col().gap_2().p_4().mt_auto().child(footer))
             })
             .when(self.show_close_button, |this| {
                 this.child(close_button(
@@ -186,6 +217,7 @@ impl RenderOnce for Sheet {
         Modal::new(self.id, self.open)
             .placement(placement)
             .transition(ModalTransition::SHEET)
+            .when_some(self.initial_focus, |this, focus| this.initial_focus(focus))
             .when_some(self.trigger, |this, trigger| this.trigger(trigger))
             .when_some(on_open_change, |this, handler| {
                 this.on_open_change(move |open, window, cx| handler(open, window, cx))

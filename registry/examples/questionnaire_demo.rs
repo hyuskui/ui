@@ -1,102 +1,81 @@
-use gpui::{div, prelude::*, px, Context, Entity, FontWeight, Window};
+use gpui::{div, prelude::*, px, Context, Entity, SharedString, Window};
 
-use crate::theme::ActiveTheme;
-use crate::ui::button::{Button, ButtonVariant};
 use crate::ui::input::TextInput;
 use crate::ui::questionnaire::{
-    Questionnaire, QuestionnaireChoice, QuestionnaireQuestion, QuestionnaireState,
+    Questionnaire, QuestionnaireChoice, QuestionnaireQuestion, QuestionnaireShortcuts, QuestionnaireState,
 };
+use crate::ui::toast::{toast, Toast, Toaster};
 
-#[derive(Default)]
 pub struct QuestionnaireDemo {
     state: QuestionnaireState,
-    notes: Option<Entity<TextInput>>,
-    submitted: bool,
+    another: Option<Entity<TextInput>>,
+}
+
+impl Default for QuestionnaireDemo {
+    fn default() -> Self {
+        Self {
+            state: QuestionnaireState::default(),
+            another: None,
+        }
+    }
+}
+
+/// The chosen value of question `ix`, or "None", like the shadcn example's toast.
+fn picked(state: &QuestionnaireState, ix: usize) -> SharedString {
+    let answer = state.answer(ix);
+    if answer.is_empty() { "None".into() } else { answer.join(", ").into() }
 }
 
 impl Render for QuestionnaireDemo {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let notes = self
-            .notes
-            .get_or_insert_with(|| cx.new(|cx| TextInput::new(cx).placeholder("Tell us more")))
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _ = &window;
+        let another = self
+            .another
+            .get_or_insert_with(|| cx.new(|cx| TextInput::new(cx).placeholder("Describe another feature…")))
             .clone();
-        let theme = cx.theme();
-
-        if self.submitted {
-            let platforms = self.state.answer(1).join(", ");
-            return div()
-                .w(px(420.0))
-                .flex()
-                .flex_col()
-                .gap_3()
-                .child(
-                    div()
-                        .text_base()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child("Thanks, you're all set."),
-                )
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child(format!("We'll set up a starter for {platforms}.")),
-                )
-                .child(
-                    div().child(
-                        Button::new("restart", "Start over")
-                            .variant(ButtonVariant::Outline)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.state = QuestionnaireState::default();
-                                this.submitted = false;
-                                if let Some(notes) = this.notes.clone() {
-                                    notes.update(cx, |input, cx| input.set_text("", window, cx));
-                                }
-                                cx.notify();
-                            })),
-                    ),
-                )
-                .into_any_element();
-        }
-
         let questions = vec![
-            QuestionnaireQuestion::new("What are you building?")
-                .description("We'll tailor the starter project to it.")
-                .choice(
-                    QuestionnaireChoice::new("app", "An app")
-                        .description("Something people install and run."),
-                )
-                .choice(
-                    QuestionnaireChoice::new("library", "A library")
-                        .description("Code other developers depend on."),
-                ),
-            QuestionnaireQuestion::new("Which platforms do you target?")
-                .description("Pick all that apply.")
+            QuestionnaireQuestion::new("What should the agent build next?")
+                .description("Choose a direction or describe another task.")
+                .choice(QuestionnaireChoice::new("tool-calls", "Tool call timeline").description("Show what the agent ran and what came back.").medium())
+                .choice(QuestionnaireChoice::new("approvals", "Approval checkpoints").description("Ask before sensitive or destructive actions.").medium())
+                .choice(QuestionnaireChoice::new("handoffs", "Sub-agent handoffs").description("Make delegated work and results easier to follow.").medium())
+                .input(another.clone()),
+            QuestionnaireQuestion::new("What should every progress update include?")
+                .description("Select all that apply, or skip this question.")
+                .choice(QuestionnaireChoice::new("progress", "Progress").medium())
+                .choice(QuestionnaireChoice::new("decisions", "Decisions").medium())
+                .choice(QuestionnaireChoice::new("risks", "Risks").medium())
+                .choice(QuestionnaireChoice::new("next-step", "Next step").medium())
                 .multiple(true)
-                .choice(QuestionnaireChoice::new("macOS", "macOS"))
-                .choice(QuestionnaireChoice::new("Windows", "Windows"))
-                .choice(QuestionnaireChoice::new("Linux", "Linux")),
-            QuestionnaireQuestion::new("Anything else we should know?")
-                .description("Optional. Mention deadlines or constraints.")
-                .required(false)
-                .choice(QuestionnaireChoice::new("none", "Nothing else"))
-                .input(notes),
+                .required(false),
+            QuestionnaireQuestion::new("When should work begin?")
+                .description("Choose when the agent should begin the work.")
+                .choice(QuestionnaireChoice::new("now", "Start now").medium())
+                .choice(QuestionnaireChoice::new("next-cycle", "Next development cycle").medium())
+                .choice(QuestionnaireChoice::new("backlog", "Add it to the backlog").medium()),
         ];
+        let questionnaire = Questionnaire::new("QuestionnaireDemo", questions, &self.state)
+            .shortcuts(QuestionnaireShortcuts::Letters)
+            .submit_label("Save plan")
+            .on_change(cx.listener(|this, state: &QuestionnaireState, _, cx| {
+                this.state = state.clone();
+                
+                cx.notify();
+            }))
+            .on_submit(cx.listener(|this, state: &QuestionnaireState, _, cx| {
+                let _ = this;
+                toast(Toast::new("Agent plan saved").description(SharedString::from(format!("Direction: {} · Progress signals: {} · Timing: {}", picked(state, 0), picked(state, 1), picked(state, 2)))), cx);
+            }));
 
+        // shadcn's preview pins the form to the bottom, 32px from the edge, so it stays put as
+        // questions of different heights come and go.
         div()
-            .w(px(460.0))
-            .child(
-                Questionnaire::new("onboarding", questions, &self.state)
-                    .shortcuts(true)
-                    .on_change(cx.listener(|this, state: &QuestionnaireState, _, cx| {
-                        this.state = state.clone();
-                        cx.notify();
-                    }))
-                    .on_submit(cx.listener(|this, state: &QuestionnaireState, _, cx| {
-                        this.state = state.clone();
-                        this.submitted = true;
-                        cx.notify();
-                    })),
-            )
-            .into_any_element()
+            .w(px(448.0))
+            .h(px(496.0))
+            .flex()
+            .flex_col()
+            .justify_end()
+            .child(questionnaire)
+            .child(Toaster::new())
     }
 }

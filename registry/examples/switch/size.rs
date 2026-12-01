@@ -3,7 +3,7 @@
 //! `size(SwitchSize::Sm)` draws a smaller track and thumb for dense layouts.
 //! @order 5
 
-use gpui::{div, prelude::*, Context, Window};
+use gpui::{div, prelude::*, px, Context, Window};
 
 use crate::ui::switch::{Switch, SwitchSize};
 
@@ -16,9 +16,10 @@ pub struct SwitchSizes {
 impl Render for SwitchSizes {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
+            .w(px(160.))
             .flex()
             .flex_col()
-            .gap_4()
+            .gap(px(20.))
             .child(
                 Switch::new("switch-size-sm", self.small)
                     .label("Small")

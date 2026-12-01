@@ -9,24 +9,36 @@ use crate::theme::ActiveTheme;
 use crate::ui::breadcrumb::Breadcrumb;
 use crate::ui::dropdown_menu::{DropdownMenu, MenuItem};
 use crate::ui::input::TextInput;
-use crate::ui::input_group::InputGroup;
 use crate::ui::separator::Separator;
-use crate::ui::sidebar::{Sidebar, SidebarCollapsible, SidebarGroup, SidebarMenuButton, SidebarTrigger};
+use crate::ui::sidebar::{SidebarStyle, Sidebar, SidebarCollapsible, SidebarGroup, SidebarMenuButton, SidebarTrigger};
 use crate::icons::{CHEVRONS_UP_DOWN, GALLERY_VERTICAL_END, SEARCH};
 
 /// The docs navigation: sections, each with its pages.
 const NAV: [(&str, &[&str]); 5] = [
     ("Getting Started", &["Installation", "Project Structure"]),
     (
-        "Building Your Application",
-        &["Windows", "Views", "Elements", "Styling", "Actions", "Keybindings", "Focus", "Text Input", "Animation", "Async Tasks", "Testing", "Platforms"],
+        "Build Your Application",
+        &[
+            "Routing",
+            "Data Fetching",
+            "Rendering",
+            "Caching",
+            "Styling",
+            "Optimizing",
+            "Configuring",
+            "Testing",
+            "Authentication",
+            "Deploying",
+            "Upgrading",
+            "Examples",
+        ],
     ),
-    ("API Reference", &["App", "Window", "Context", "Entity", "Element", "Styled", "Interactive Elements", "Canvas"]),
-    ("Architecture", &["Accessibility", "Rendering", "Layout", "Text System", "WebAssembly"]),
+    ("API Reference", &["Components", "File Conventions", "Functions", "next.config.js Options", "CLI", "Edge Runtime"]),
+    ("Architecture", &["Accessibility", "Fast Refresh", "Next.js Compiler", "Supported Browsers", "Turbopack"]),
     ("Community", &["Contribution Guide"]),
 ];
 /// The page the preview is on.
-const CURRENT: &str = "Elements";
+const CURRENT: &str = "Data Fetching";
 const VERSIONS: [&str; 3] = ["1.0.1", "1.1.0-alpha", "2.0.0-beta1"];
 
 #[derive(Default)]
@@ -43,8 +55,8 @@ impl Render for Sidebar02 {
         let versions = VERSIONS.iter().enumerate().fold(
             DropdownMenu::new("versions", self.versions_open)
                 .full_width(true)
-                .width(px(240.0))
-                .trigger(switcher("version", GALLERY_VERTICAL_END, "Documentation".into(), format!("v{}", VERSIONS[version]).into(), false, cx))
+                .width(px(239.0))
+                .trigger(switcher("version", format!("v{}", VERSIONS[version]).into(), cx))
                 .on_open_change(cx.listener(|this, open: &bool, _, cx| {
                     this.versions_open = *open;
                     cx.notify();
@@ -58,10 +70,10 @@ impl Render for Sidebar02 {
             },
         );
 
-        let mut sidebar = Sidebar::new("sidebar", self.collapsed)
+        let mut sidebar = Sidebar::new("sidebar", self.collapsed).style(SidebarStyle::NewYork)
             .collapsible(SidebarCollapsible::Offcanvas)
             .header_child(versions)
-            .header_child(search("Search the docs...", window, cx));
+            .header_child(search(window, cx));
         for (section_ix, (section, pages)) in NAV.iter().enumerate() {
             let group = pages.iter().enumerate().fold(SidebarGroup::new().label(*section).collapsible(true), |group, (ix, page)| {
                 group.button(SidebarMenuButton::new(("page", section_ix * 100 + ix), *page).active(*page == CURRENT))
@@ -75,31 +87,30 @@ impl Render for Sidebar02 {
         }));
         let theme = cx.theme();
         let (bg, fg) = (theme.background, theme.foreground);
-        div()
-            .size_full()
-            .flex()
-            .bg(bg)
-            .text_color(fg)
-            .child(sidebar)
-            .child(page(trigger, &["Building Your Application", CURRENT], cx))
+        div().size_full().flex().bg(bg).text_color(fg).child(sidebar).child(page(trigger, cx))
     }
 }
 
-/// A large row with an icon tile and two lines of text, like the header menu button, to open a
-/// dropdown from. Collapsed to the icon rail it shows only the tile.
-fn switcher(id: &'static str, icon: &'static [u8], title: SharedString, subtitle: SharedString, collapsed: bool, cx: &App) -> Stateful<Div> {
+/// The version switcher's row: a large menu button with the docs logo, the name over the
+/// selected version (`leading-none`, 2px apart) and a chevrons-up-down at the end.
+fn switcher(id: &'static str, version: SharedString, cx: &App) -> Stateful<Div> {
     let theme = cx.theme();
-    let (accent, primary, primary_fg, muted_fg) = (theme.accent, theme.primary, theme.primary_foreground, theme.muted_foreground);
+    let (accent, primary, primary_fg, fg, radius) =
+        (theme.accent, theme.primary, theme.primary_foreground, theme.foreground, theme.radius);
     div()
         .id(id)
         .flex()
         .flex_none()
         .items_center()
         .gap_2()
-        .rounded(px(6.0))
+        .w_full()
+        .h(px(48.0))
+        .p_2()
+        .rounded(radius - px(2.0))
+        .text_sm()
+        .text_color(fg)
         .cursor_pointer()
         .hover(move |style| style.bg(accent))
-        .map(|this| if collapsed { this.size(px(32.0)) } else { this.w_full().h(px(48.0)).p_2() })
         .child(
             div()
                 .flex()
@@ -107,38 +118,56 @@ fn switcher(id: &'static str, icon: &'static [u8], title: SharedString, subtitle
                 .items_center()
                 .justify_center()
                 .size(px(32.0))
-                .rounded(px(8.0))
+                .rounded(radius)
                 .bg(primary)
-                .child(svg().data(icon).size(px(16.0)).text_color(primary_fg)),
+                .child(svg().data(GALLERY_VERTICAL_END).size(px(16.0)).text_color(primary_fg)),
         )
-        .when(!collapsed, |this| {
-            this.child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .text_sm()
-                    .child(div().truncate().font_weight(FontWeight::SEMIBOLD).child(title))
-                    .child(div().truncate().text_xs().text_color(muted_fg).child(subtitle)),
-            )
-            .child(svg().data(CHEVRONS_UP_DOWN).flex_none().size(px(16.0)).text_color(muted_fg))
-        })
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_0p5()
+                .line_height(px(14.0))
+                .child(div().font_weight(FontWeight::MEDIUM).child("Documentation"))
+                .child(version),
+        )
+        .child(svg().data(CHEVRONS_UP_DOWN).flex_none().ml_auto().size(px(16.0)).text_color(fg))
 }
 
-/// The search field under the header.
-fn search(placeholder: &'static str, window: &mut Window, cx: &mut App) -> impl IntoElement {
-    let input = window.use_keyed_state("search", cx, move |_, cx| TextInput::new(cx).placeholder(placeholder).bare());
-    let muted_fg = cx.theme().muted_foreground;
-    InputGroup::new(input).leading(svg().data(SEARCH).size(px(16.0)).text_color(muted_fg))
-}
-
-/// The page beside the sidebar: a header with the sidebar toggle and a breadcrumb, over
-/// placeholder content.
-fn page(trigger: impl IntoElement, trail: &[&str], cx: &App) -> Div {
+/// shadcn's SearchForm: a 32px sidebar input with a search icon, inset like a group.
+fn search(window: &mut Window, cx: &mut App) -> impl IntoElement {
+    let input = window.use_keyed_state("search", cx, |_, cx| TextInput::new(cx).placeholder("Search the docs...").bare());
     let theme = cx.theme();
-    let (muted, border) = (theme.muted, theme.border);
-    let tile = move || div().rounded(px(12.0)).bg(muted.opacity(0.5));
+    div().px_2().child(
+        div()
+            .relative()
+            .flex()
+            .items_center()
+            .h(px(32.0))
+            .pl(px(32.0))
+            .pr_3()
+            .rounded(theme.radius - px(2.0))
+            .border_1()
+            .border_color(theme.input)
+            .bg(theme.background)
+            .text_sm()
+            .child(
+                svg()
+                    .data(SEARCH)
+                    .absolute()
+                    .left(px(7.0))
+                    .size(px(16.0))
+                    .text_color(theme.foreground.opacity(0.5)),
+            )
+            .child(div().flex_1().child(input)),
+    )
+}
+
+/// The page beside the sidebar: a bordered header with the sidebar toggle and a breadcrumb,
+/// over a column of placeholder rows.
+fn page(trigger: impl IntoElement, cx: &App) -> Div {
+    let theme = cx.theme();
+    let (muted, border, radius) = (theme.muted, theme.border, theme.radius);
     div()
         .flex_1()
         .min_w_0()
@@ -154,18 +183,19 @@ fn page(trigger: impl IntoElement, trail: &[&str], cx: &App) -> Div {
                 .px_4()
                 .border_b_1()
                 .border_color(border)
-                .child(trigger)
+                .child(div().ml(px(-4.0)).child(trigger))
                 .child(div().h(px(16.0)).mr_2().child(Separator::vertical()))
-                .child(trail.iter().fold(Breadcrumb::new("trail"), |crumbs, item| crumbs.item(item.to_string()))),
+                .child(Breadcrumb::new("trail").item("Build Your Application").item(CURRENT)),
         )
         .child(
             div()
                 .flex_1()
+                .min_h_0()
+                .overflow_hidden()
                 .flex()
                 .flex_col()
                 .gap_4()
                 .p_4()
-                .child(div().flex().gap_4().children((0..3).map(move |_| tile().flex_1().h(px(180.0)))))
-                .child(tile().flex_1()),
+                .children((0..24).map(move |_| div().flex_none().h(px(48.0)).w_full().rounded(radius).bg(muted.opacity(0.5)))),
         )
 }

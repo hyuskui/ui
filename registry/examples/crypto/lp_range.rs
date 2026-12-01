@@ -11,7 +11,7 @@ use gpui::{div, prelude::*, px, relative, Context, FontWeight, Window};
 use crate::icons::{icon, MINUS, PLUS};
 use crate::theme::ActiveTheme;
 use crate::ui::badge::{Badge, BadgeVariant};
-use crate::ui::button::{Button, ButtonSize, ButtonVariant};
+use crate::ui::button::{Button, ButtonSize, ButtonStyle, ButtonVariant};
 use crate::ui::onchain::{format_bps, format_usd_cents};
 use crate::ui::slider::Slider;
 
@@ -103,7 +103,7 @@ impl Render for LpRangePattern {
                         .items_center()
                         .gap_2()
                         .child(
-                            Button::new((id, 0usize), "")
+                            Button::new((id, 0usize), "").style(ButtonStyle::NewYork)
                                 .variant(ButtonVariant::Outline)
                                 .size(ButtonSize::Xs)
                                 .icon_only()
@@ -117,7 +117,7 @@ impl Render for LpRangePattern {
                         )
                         .child(div().w(px(84.0)).text_center().text_base().font_weight(FontWeight::SEMIBOLD).child(format_usd_cents(cents)))
                         .child(
-                            Button::new((id, 1usize), "")
+                            Button::new((id, 1usize), "").style(ButtonStyle::NewYork)
                                 .variant(ButtonVariant::Outline)
                                 .size(ButtonSize::Xs)
                                 .icon_only()
@@ -211,7 +211,7 @@ impl Render for LpRangePattern {
                         "Not earning fees: the price is outside the range."
                     })
                     .child(
-                        Button::new("move", if self.price == 0 { "Move price" } else { "Reset price" })
+                        Button::new("move", if self.price == 0 { "Move price" } else { "Reset price" }).style(ButtonStyle::NewYork)
                             .variant(ButtonVariant::Ghost)
                             .size(ButtonSize::Xs)
                             .on_click(cx.listener(|this, _, _, cx| {

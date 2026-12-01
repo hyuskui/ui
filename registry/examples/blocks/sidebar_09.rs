@@ -3,31 +3,31 @@
 //! Collapsible nested sidebars
 //! @order 9
 
-use gpui::{div, prelude::*, px, svg, App, Context, Div, FontWeight, Window};
+use gpui::{div, prelude::*, px, App, Context, Div, FontWeight, Window};
 
 use crate::theme::ActiveTheme;
 use crate::ui::avatar::{Avatar, AvatarSize};
 use crate::ui::breadcrumb::Breadcrumb;
 use crate::ui::input::TextInput;
-use crate::ui::input_group::InputGroup;
-use crate::ui::scroll_area::ScrollArea;
 use crate::ui::separator::Separator;
-use crate::ui::sidebar::{Sidebar, SidebarGroup, SidebarMenuButton, SidebarMenuButtonSize, SidebarTrigger};
+use crate::ui::sidebar::{SidebarStyle, Sidebar, SidebarGroup, SidebarMenuButton, SidebarMenuButtonSize, SidebarTrigger};
 use crate::ui::switch::Switch;
-use crate::icons::{ARCHIVE_X, COMMAND, FILE, INBOX, SEARCH, SEND, TRASH_2};
+use crate::icons::{ARCHIVE_X, COMMAND, FILE, INBOX, SEND, TRASH_2};
 
 const FOLDERS: [(&str, &[u8]); 5] = [("Inbox", INBOX), ("Drafts", FILE), ("Sent", SEND), ("Junk", ARCHIVE_X), ("Trash", TRASH_2)];
 
 /// Sender, subject, when, preview, and whether it's unread.
-const MAILS: [(&str, &str, &str, &str, bool); 8] = [
-    ("Ada Lovelace", "Meeting Tomorrow", "09:34 AM", "A reminder about our meeting tomorrow at 10 AM. Please come with your notes on the engine.", true),
-    ("Charles Babbage", "Re: Project Update", "Yesterday", "Thanks for the update. The progress looks great so far. Let's schedule a call to go over next steps.", true),
-    ("Grace Hopper", "Weekend Plans", "2 days ago", "Hey everyone! I'm thinking of organizing a team outing this weekend. Would you be interested?", false),
-    ("Alan Turing", "Re: Question about Budget", "2 days ago", "I've reviewed the budget numbers you sent over. Can we set up a quick call to discuss a few items?", false),
-    ("Katherine Johnson", "Important Announcement", "1 week ago", "Please join us for an all-hands meeting this Friday at 3 PM. We have exciting news to share.", true),
-    ("Margaret Hamilton", "Feedback on Proposal", "1 week ago", "Thank you for sending over the proposal. I've reviewed it and have some thoughts to share.", false),
-    ("Dennis Ritchie", "New Project Idea", "1 week ago", "I've been brainstorming and came up with an interesting project concept. Do you have time this week?", false),
-    ("Barbara Liskov", "Updated Schedule", "1 week ago", "I wanted to let you know that there have been some changes to the project schedule.", false),
+const MAILS: [(&str, &str, &str, &str, bool); 10] = [
+    ("William Smith", "Meeting Tomorrow", "09:34 AM", "Hi team, just a reminder about our meeting tomorrow at 10 AM. Please come prepared with your project updates.", true),
+    ("Alice Smith", "Re: Project Update", "Yesterday", "Thanks for the update. The progress looks great so far. Let's schedule a call to discuss the next steps.", true),
+    ("Bob Johnson", "Weekend Plans", "2 days ago", "Hey everyone! I'm thinking of organizing a team outing this weekend. Would you be interested in a hiking trip or a beach day?", true),
+    ("Emily Davis", "Re: Question about Budget", "2 days ago", "I've reviewed the budget numbers you sent over. Can we set up a quick call to discuss some potential adjustments?", true),
+    ("Michael Wilson", "Important Announcement", "1 week ago", "Please join us for an all-hands meeting this Friday at 3 PM. We have some exciting news to share about the company's future.", true),
+    ("Sarah Brown", "Re: Feedback on Proposal", "1 week ago", "Thank you for sending over the proposal. I've reviewed it and have some thoughts. Could we schedule a meeting to discuss my feedback in detail?", true),
+    ("David Lee", "New Project Idea", "1 week ago", "I've been brainstorming and came up with an interesting project concept. Do you have time this week to discuss its potential impact and feasibility?", true),
+    ("Olivia Wilson", "Vacation Plans", "1 week ago", "Just a heads up that I'll be taking a two-week vacation next month. I'll make sure all my projects are up to date before I leave.", true),
+    ("James Martin", "Re: Conference Registration", "1 week ago", "I've completed the registration for the upcoming tech conference. Let me know if you need any additional information from my end.", true),
+    ("Sophia White", "Team Dinner", "1 week ago", "To celebrate our recent project success, I'd like to organize a team dinner. Are you available next Friday evening? Please let me know your preferences.", true),
 ];
 
 #[derive(Default)]
@@ -50,10 +50,10 @@ impl Render for Sidebar09 {
                 }),
             ))
         });
-        let rail = Sidebar::new("rail", true)
+        let rail = Sidebar::new("rail", true).style(SidebarStyle::NewYork)
             .header(SidebarMenuButton::new("company", "Acme Inc").icon(COMMAND).size(SidebarMenuButtonSize::Lg))
             .group(folders)
-            .footer_child(div().flex().justify_center().child(Avatar::new("AL").size(AvatarSize::Custom(px(32.0)))));
+            .footer_child(div().flex().justify_center().child(Avatar::new("CN").src("https://avatars.githubusercontent.com/u/124599?v=4").size(AvatarSize::Custom(px(32.0))).radius(cx.theme().radius_lg())));
 
         let unread_toggle = Switch::new("unreads", self.unread_only).on_toggle(cx.listener(|this, on: &bool, _, cx| {
             this.unread_only = *on;
@@ -69,15 +69,18 @@ impl Render for Sidebar09 {
         let search_input = window.use_keyed_state("search", cx, |_, cx| TextInput::new(cx).placeholder("Type to search...").bare());
 
         // The second sidebar: the folder's mail.
-        let mails = MAILS.iter().filter(|mail| !self.unread_only || mail.4).map(|(from, subject, when, preview, unread)| {
+        // Each mail: sender and date, the subject, then two lines of its opening
+        // (`text-sm leading-tight`, 8px apart).
+        let mails = MAILS.iter().filter(|mail| !self.unread_only || mail.4).map(|(from, subject, when, preview, _)| {
             div()
                 .flex()
                 .flex_col()
-                .gap_1()
+                .gap_2()
                 .p_4()
                 .border_b_1()
                 .border_color(theme.border)
                 .text_sm()
+                .line_height(px(17.5))
                 .cursor_pointer()
                 .hover(move |style| style.bg(accent))
                 .child(
@@ -85,28 +88,28 @@ impl Render for Sidebar09 {
                         .flex()
                         .items_center()
                         .gap_2()
-                        .child(div().font_weight(FontWeight::MEDIUM).child(*from))
-                        .when(*unread, |this| this.child(div().size(px(6.0)).rounded_full().bg(theme.ring)))
-                        .child(div().ml_auto().text_xs().text_color(theme.muted_foreground).child(*when)),
+                        .child(div().child(*from))
+                        .child(div().ml_auto().text_xs().child(*when)),
                 )
                 .child(div().font_weight(FontWeight::MEDIUM).child(*subject))
-                .child(div().text_xs().text_color(theme.muted_foreground).line_clamp(2).child(*preview))
+                .child(div().w(px(260.0)).text_xs().line_height(px(15.0)).line_clamp(2).child(*preview))
         });
         let list = (!self.collapsed).then(|| {
             div()
                 .flex()
                 .flex_col()
                 .flex_none()
-                .w(px(320.0))
+                // shadcn's block sets `--sidebar-width: 350px`, shared with the 49px icon rail.
+                .w(px(301.0))
                 .h_full()
                 .border_r_1()
                 .border_color(theme.border)
-                .bg(theme.muted.opacity(0.5))
+                .bg(theme.background.blend(theme.muted.opacity(0.5)))
                 .child(
                     div()
                         .flex()
                         .flex_col()
-                        .gap_3()
+                        .gap(px(14.0))
                         .p_4()
                         .border_b_1()
                         .border_color(theme.border)
@@ -118,9 +121,21 @@ impl Render for Sidebar09 {
                                 .child(div().text_base().font_weight(FontWeight::MEDIUM).child(FOLDERS[self.folder].0))
                                 .child(div().flex().items_center().gap_2().text_sm().child("Unreads").child(unread_toggle)),
                         )
-                        .child(InputGroup::new(search_input).leading(svg().data(SEARCH).size(px(16.0)).text_color(theme.muted_foreground))),
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .h(px(32.0))
+                                .px_3()
+                                .rounded(theme.radius - px(2.0))
+                                .border_1()
+                                .border_color(theme.input)
+                                .bg(theme.background)
+                                .text_sm()
+                                .child(div().flex_1().child(search_input)),
+                        ),
                 )
-                .child(ScrollArea::new("mails").flex_1().min_h_0().child(div().flex().flex_col().children(mails)))
+                .child(div().id("mails").flex_1().min_h_0().overflow_y_scroll().child(div().flex().flex_col().children(mails)))
         });
 
         div()
@@ -134,12 +149,11 @@ impl Render for Sidebar09 {
     }
 }
 
-/// The page beside the sidebar: a header with the sidebar toggle and a breadcrumb, over
-/// placeholder content.
+/// The page beside the sidebar: a bordered header with the sidebar toggle and a breadcrumb,
+/// over a column of placeholder rows.
 fn page(trigger: impl IntoElement, trail: &[&str], cx: &App) -> Div {
     let theme = cx.theme();
-    let (muted, border) = (theme.muted, theme.border);
-    let tile = move || div().rounded(px(12.0)).bg(muted.opacity(0.5));
+    let (muted, border, radius) = (theme.muted, theme.border, theme.radius);
     div()
         .flex_1()
         .min_w_0()
@@ -151,22 +165,22 @@ fn page(trigger: impl IntoElement, trail: &[&str], cx: &App) -> Div {
                 .flex_none()
                 .items_center()
                 .gap_2()
-                .h(px(64.0))
-                .px_4()
+                .p_4()
                 .border_b_1()
                 .border_color(border)
-                .child(trigger)
+                .child(div().ml(px(-4.0)).child(trigger))
                 .child(div().h(px(16.0)).mr_2().child(Separator::vertical()))
                 .child(trail.iter().fold(Breadcrumb::new("trail"), |crumbs, item| crumbs.item(item.to_string()))),
         )
         .child(
             div()
                 .flex_1()
+                .min_h_0()
+                .overflow_hidden()
                 .flex()
                 .flex_col()
                 .gap_4()
                 .p_4()
-                .child(div().flex().gap_4().children((0..3).map(move |_| tile().flex_1().h(px(180.0)))))
-                .child(tile().flex_1()),
+                .children((0..24).map(move |_| div().flex_none().h(px(48.0)).w_full().rounded(radius).bg(muted.opacity(0.5)))),
         )
 }

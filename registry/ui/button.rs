@@ -2,7 +2,7 @@ use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use gpui::{
     div, point, prelude::*, px, AnimationExt, AnyElement, App, BoxShadow, ClickEvent, ElementId,
-    Entity, FocusHandle, FontWeight, Hsla, Interpolate, SharedString, SpringAnimation,
+    Entity, FocusHandle, FontWeight, Hsla, Interpolate, Pixels, SharedString, SpringAnimation,
     SpringAnimationElement, SpringConfig, Window,
 };
 
@@ -20,17 +20,34 @@ pub enum ButtonVariant {
     Link,
 }
 
+/// shadcn's (base-nova) button sizes. With `icon_only` each is a square of its height, like
+/// `icon-xs`, `icon-sm`, `icon` and `icon-lg`.
 #[derive(Clone, Copy, Default, PartialEq)]
 pub enum ButtonSize {
     /// 24px tall with 12px text, for dense toolbars and inline actions.
     Xs,
-    /// 28px tall, the small size of shadcn's AI elements (the rhea style). Pair it with
-    /// `rounded_full()` for their pill buttons, such as Replay or a suggestion chip.
+    /// 28px tall with 14px text and 12px padding, the small size of shadcn's AI elements (the
+    /// rhea style). Pair it with `rounded_full()` for their pill buttons, such as Replay or a
+    /// suggestion chip.
     Compact,
+    /// 28px tall with 12.8px text.
     Sm,
+    /// 32px tall: shadcn's `default`.
     #[default]
     Md,
+    /// 36px tall.
     Lg,
+}
+
+/// Which shadcn style the button is drawn in.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum ButtonStyle {
+    /// base-nova, shadcn's current docs: 28/32/36px sizes, `rounded-lg`, a tinted destructive.
+    #[default]
+    Nova,
+    /// new-york-v4, which shadcn's blocks and charts still render: `Sm` is 32px, `Md` 36px and
+    /// `Lg` 40px, with wider padding, `rounded-md`, a shadowed outline and a filled destructive.
+    NewYork,
 }
 
 type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -41,10 +58,15 @@ pub struct Button {
     label: SharedString,
     variant: ButtonVariant,
     size: ButtonSize,
+    style: ButtonStyle,
     disabled: bool,
     icon_only: bool,
     rounded_full: bool,
     muted: bool,
+    expanded: bool,
+    full_width: bool,
+    height: Option<Pixels>,
+    padding_x: Option<Pixels>,
     leading: Option<AnyElement>,
     trailing: Option<AnyElement>,
     focus_handle: Option<FocusHandle>,
@@ -58,10 +80,15 @@ impl Button {
             label: label.into(),
             variant: ButtonVariant::default(),
             size: ButtonSize::default(),
+            style: ButtonStyle::default(),
             disabled: false,
             icon_only: false,
             rounded_full: false,
             muted: false,
+            expanded: false,
+            full_width: false,
+            height: None,
+            padding_x: None,
             leading: None,
             trailing: None,
             focus_handle: None,
@@ -76,6 +103,12 @@ impl Button {
 
     pub fn size(mut self, size: ButtonSize) -> Self {
         self.size = size;
+        self
+    }
+
+    /// Draw the button in another shadcn style, such as [`ButtonStyle::NewYork`] for blocks.
+    pub fn style(mut self, style: ButtonStyle) -> Self {
+        self.style = style;
         self
     }
 
@@ -118,6 +151,31 @@ impl Button {
         self
     }
 
+    /// Marks the button as the trigger of an open menu or popover, like `aria-expanded`:
+    /// Outline and Ghost turn muted with foreground text, Secondary keeps its colors.
+    pub fn expanded(mut self, expanded: bool) -> Self {
+        self.expanded = expanded;
+        self
+    }
+
+    /// Stretches the button to its container's width, like `w-full`.
+    pub fn full_width(mut self) -> Self {
+        self.full_width = true;
+        self
+    }
+
+    /// A height other than the size's, such as the 34px confirm button of a rhea drawer.
+    pub fn height(mut self, height: impl Into<Pixels>) -> Self {
+        self.height = Some(height.into());
+        self
+    }
+
+    /// Side padding other than the size's, such as a rhea drawer's 12px.
+    pub fn padding_x(mut self, padding: impl Into<Pixels>) -> Self {
+        self.padding_x = Some(padding.into());
+        self
+    }
+
     /// Focus the button through this handle, from `cx.focus_handle()`, to move focus to it from
     /// code. Without one it keeps its own. A button with an `on_click` is a tab stop, and Enter
     /// or Space clicks it once focused.
@@ -142,54 +200,168 @@ impl RenderOnce for Button {
         let link = self.variant == ButtonVariant::Link;
         let clear = gpui::transparent_black();
 
-        // Idle and hovered colors, eased between like shadcn's `transition-all`.
-        let (bg, fg, hover_bg, hover_fg, border) = match self.variant {
-            ButtonVariant::Default => (
-                theme.primary,
-                theme.primary_foreground,
-                theme.primary.opacity(0.9),
-                theme.primary_foreground,
-                None,
-            ),
+        // Idle and hovered colors, eased between like shadcn's `transition-all`. Every variant
+        // has a 1px border, transparent unless it is drawn, so all sizes measure the same.
+        let dark = theme.background.l < 0.5;
+        let destructive = self.variant == ButtonVariant::Destructive;
+        let new_york = self.style == ButtonStyle::NewYork;
+        // new-york-v4's colors: `/90` and `/80` hovers, accent-colored hovers, a filled
+        // destructive with white text.
+        let new_york_colors = match self.variant {
+            ButtonVariant::Default => {
+                (theme.primary, theme.primary_foreground, theme.primary.opacity(0.9), theme.primary_foreground, clear)
+            }
             ButtonVariant::Secondary => (
                 theme.secondary,
                 theme.secondary_foreground,
                 theme.secondary.opacity(0.8),
                 theme.secondary_foreground,
-                None,
+                clear,
+            ),
+            ButtonVariant::Outline if dark => (
+                theme.input.opacity(theme.input.a * 0.3),
+                theme.foreground,
+                theme.input.opacity(theme.input.a * 0.5),
+                theme.foreground,
+                theme.input,
+            ),
+            ButtonVariant::Outline => {
+                (theme.background, theme.foreground, theme.accent, theme.accent_foreground, theme.border)
+            }
+            ButtonVariant::Ghost => (
+                clear,
+                theme.foreground,
+                if dark { theme.accent.opacity(0.5) } else { theme.accent },
+                theme.accent_foreground,
+                clear,
+            ),
+            ButtonVariant::Destructive => {
+                let fill = if dark { theme.destructive.opacity(0.6) } else { theme.destructive };
+                (fill, gpui::white(), fill.opacity(fill.a * 0.9), gpui::white(), clear)
+            }
+            ButtonVariant::Link => (clear, theme.primary, clear, theme.primary, clear),
+        };
+        let nova_colors = match self.variant {
+            ButtonVariant::Default => (
+                theme.primary,
+                theme.primary_foreground,
+                theme.primary.opacity(0.8),
+                theme.primary_foreground,
+                clear,
+            ),
+            // `color-mix(in oklch, var(--secondary), var(--foreground) 5%)`.
+            ButtonVariant::Secondary => (
+                theme.secondary,
+                theme.secondary_foreground,
+                theme.secondary.blend(theme.foreground.opacity(0.05)),
+                theme.secondary_foreground,
+                clear,
+            ),
+            ButtonVariant::Outline if dark => (
+                theme.input.opacity(theme.input.a * 0.3),
+                theme.foreground,
+                theme.input.opacity(theme.input.a * 0.5),
+                theme.foreground,
+                theme.input,
             ),
             ButtonVariant::Outline => (
                 theme.background,
                 theme.foreground,
-                theme.accent,
-                theme.accent_foreground,
-                Some(theme.input),
+                theme.muted,
+                theme.foreground,
+                theme.border,
             ),
-            ButtonVariant::Ghost => {
-                (clear, theme.foreground, theme.accent, theme.accent_foreground, None)
-            }
+            ButtonVariant::Ghost => (
+                clear,
+                theme.foreground,
+                if dark { theme.muted.opacity(0.5) } else { theme.muted },
+                theme.foreground,
+                clear,
+            ),
             ButtonVariant::Destructive => (
+                theme.destructive.opacity(if dark { 0.2 } else { 0.1 }),
                 theme.destructive,
-                theme.destructive_foreground,
-                theme.destructive.opacity(0.9),
-                theme.destructive_foreground,
-                None,
+                theme.destructive.opacity(if dark { 0.3 } else { 0.2 }),
+                theme.destructive,
+                clear,
             ),
-            ButtonVariant::Link => (clear, theme.primary, clear, theme.primary, None),
+            ButtonVariant::Link => (clear, theme.primary, clear, theme.primary, clear),
         };
 
-        let (height, pad_x) = match self.size {
-            ButtonSize::Xs => (px(24.0), px(8.0)),
-            ButtonSize::Compact => (px(28.0), px(12.0)),
-            ButtonSize::Sm => (px(32.0), px(12.0)),
-            ButtonSize::Md => (px(36.0), px(16.0)),
-            ButtonSize::Lg => (px(40.0), px(24.0)),
+        let (bg, fg, hover_bg, hover_fg, border) = if new_york { new_york_colors } else { nova_colors };
+
+        let (height, pad_x) = match (self.style, self.size) {
+            (_, ButtonSize::Xs) => (px(24.0), px(8.0)),
+            (_, ButtonSize::Compact) => (px(28.0), px(12.0)),
+            (ButtonStyle::Nova, ButtonSize::Sm) => (px(28.0), px(10.0)),
+            (ButtonStyle::Nova, ButtonSize::Md) => (px(32.0), px(10.0)),
+            (ButtonStyle::Nova, ButtonSize::Lg) => (px(36.0), px(10.0)),
+            (ButtonStyle::NewYork, ButtonSize::Sm) => (px(32.0), px(12.0)),
+            (ButtonStyle::NewYork, ButtonSize::Md) => (px(36.0), px(16.0)),
+            (ButtonStyle::NewYork, ButtonSize::Lg) => (px(40.0), px(24.0)),
         };
         // rhea's xs pill pads 10px (`px-2.5`); the square-cornered xs keeps 8px.
         let pad_x = if self.size == ButtonSize::Xs && self.rounded_full { px(10.0) } else { pad_x };
-        let pad_x = if self.icon_only { px(0.0) } else { pad_x };
-        let muted = self.muted && matches!(self.variant, ButtonVariant::Outline | ButtonVariant::Ghost);
-        let fg = if muted { theme.muted_foreground } else { fg };
+        // An icon beside the label takes the place of some padding on its side, like nova's
+        // `has-data-[icon=inline-start]:pl-2` (`pl-1.5` at xs and sm).
+        let icon_pad = match self.size {
+            ButtonSize::Xs | ButtonSize::Sm => px(6.0),
+            ButtonSize::Compact => pad_x,
+            ButtonSize::Md | ButtonSize::Lg => px(8.0),
+        };
+        let has_label = !self.label.is_empty();
+        let has_icon = self.leading.is_some() || self.trailing.is_some();
+        let (pad_left, pad_right) = if self.icon_only {
+            (px(0.0), px(0.0))
+        } else if new_york && self.size != ButtonSize::Compact {
+            // new-york's `has-[>svg]:px-*` narrows both sides when the button holds an icon.
+            let pad = if has_icon {
+                match self.size {
+                    ButtonSize::Xs => px(6.0),
+                    ButtonSize::Sm => px(10.0),
+                    ButtonSize::Md => px(12.0),
+                    _ => px(16.0),
+                }
+            } else {
+                pad_x
+            };
+            (pad, pad)
+        } else if self.rounded_full {
+            (pad_x, pad_x)
+        } else {
+            (
+                if self.leading.is_some() && has_label { icon_pad } else { pad_x },
+                if self.trailing.is_some() && has_label { icon_pad } else { pad_x },
+            )
+        };
+        // nova's `rounded-lg`, and `rounded-[min(var(--radius-md),10px|12px)]` at xs and sm.
+        let radius = match self.size {
+            _ if new_york => theme.radius_md(),
+            ButtonSize::Xs => theme.radius_md().min(px(10.0)),
+            ButtonSize::Sm => theme.radius_md().min(px(12.0)),
+            _ => theme.radius_lg(),
+        };
+        let muted = self.muted && matches!(self.variant, ButtonVariant::Outline | ButtonVariant::Ghost | ButtonVariant::Link);
+        // `aria-expanded:bg-muted aria-expanded:text-foreground` (Secondary already matches).
+        let (bg, fg) = if self.expanded && matches!(self.variant, ButtonVariant::Outline | ButtonVariant::Ghost) {
+            (if dark && self.variant == ButtonVariant::Ghost { theme.muted.opacity(0.5) } else { theme.muted }, theme.foreground)
+        } else {
+            (bg, fg)
+        };
+        let height = self.height.unwrap_or(height);
+        let (pad_left, pad_right) = match self.padding_x {
+            Some(pad) if !self.icon_only => (pad, pad),
+            _ => (pad_left, pad_right),
+        };
+        let fg = if muted && !self.expanded { theme.muted_foreground } else { fg };
+        // Focus draws `border-ring` and a 3px `ring-ring/50` (destructive tints both).
+        let (focus_border, focus_ring) = if destructive && new_york {
+            (theme.ring, theme.destructive.opacity(if dark { 0.4 } else { 0.2 }))
+        } else if destructive {
+            (theme.destructive.opacity(0.4), theme.destructive.opacity(if dark { 0.4 } else { 0.2 }))
+        } else {
+            (theme.ring, theme.ring.opacity(0.5))
+        };
 
         let key = ElementId::NamedChild(Arc::new(self.id.clone()), "ease".into());
         let ease = ease_state(key.clone(), window, cx);
@@ -206,49 +378,64 @@ impl RenderOnce for Button {
             // GPUI paints a shadow's whole shape, so a ringed button needs an opaque fill.
             bg: if focus_visible && bg.a == 0.0 { theme.background } else { bg },
             fg: if hovered { hover_fg } else { fg },
-            border: match border {
-                Some(_) if focus_visible => theme.ring,
-                Some(border) => border,
-                None => clear,
-            },
+            border: if focus_visible { focus_border } else { border },
         };
 
         let button = div()
             .id(self.id)
             .when(focusable, |this| this.track_focus(&focus).end_visible_focus_on_press(&focus, cx))
-            .when(focus_visible, |this| {
-                this.shadow(vec![BoxShadow {
-                    color: theme.ring.opacity(0.5),
-                    offset: point(px(0.), px(0.)),
-                    blur_radius: px(0.),
-                    spread_radius: px(3.),
-                    inset: false,
-                }])
+            .map(|this| {
+                let mut shadows = Vec::new();
+                // new-york's outline sits on a `shadow-xs`.
+                if new_york && self.variant == ButtonVariant::Outline {
+                    shadows.push(BoxShadow {
+                        color: gpui::black().opacity(0.05),
+                        offset: point(px(0.), px(1.)),
+                        blur_radius: px(2.),
+                        spread_radius: px(0.),
+                        inset: false,
+                    });
+                }
+                if focus_visible {
+                    shadows.push(BoxShadow {
+                        color: focus_ring,
+                        offset: point(px(0.), px(0.)),
+                        blur_radius: px(0.),
+                        spread_radius: px(3.),
+                        inset: false,
+                    });
+                }
+                if shadows.is_empty() { this } else { this.shadow(shadows) }
             })
             .relative()
             .flex()
             .items_center()
             .justify_center()
-            .map(|this| match self.size {
-                ButtonSize::Xs | ButtonSize::Compact => this.gap_1(),
-                _ => this.gap_2(),
+            .map(|this| match (new_york, self.size) {
+                (_, ButtonSize::Xs | ButtonSize::Compact) => this.gap_1(),
+                (false, ButtonSize::Sm) => this.gap_1(),
+                (true, ButtonSize::Sm) | (false, ButtonSize::Md | ButtonSize::Lg) => this.gap_1p5(),
+                (true, ButtonSize::Md | ButtonSize::Lg) => this.gap_2(),
             })
             .h(height)
-            .px(pad_x)
+            .pl(pad_left)
+            .pr(pad_right)
             .when(self.icon_only, |this| this.w(height))
+            .when(self.full_width, |this| this.w_full())
             .map(|this| {
                 if self.rounded_full {
                     this.rounded_full()
                 } else {
-                    this.rounded(theme.radius)
+                    this.rounded(radius)
                 }
             })
             .map(|this| match self.size {
                 ButtonSize::Xs => this.text_xs().line_height(px(16.0)),
+                ButtonSize::Sm if !new_york => this.text_size(px(12.8)).line_height(px(16.0)),
                 _ => this.text_sm().line_height(px(20.0)),
             })
             .font_weight(FontWeight::MEDIUM)
-            .when(border.is_some(), |this| this.border_1())
+            .border_1()
             // Tracks hover even while disabled, so the flag is right once it is enabled.
             .on_hover(track_hover(&ease))
             .when(disabled, |this| this.opacity(0.5).cursor_not_allowed())

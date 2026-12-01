@@ -1,7 +1,7 @@
 //! Field Group
 //!
 //! Stack several fields with a shared set of actions. Reset clears every input with `set_text`.
-//! @order 2
+//! @order 3
 
 use gpui::{div, prelude::*, px, App, Window};
 
@@ -19,10 +19,10 @@ pub fn input_field_group(window: &mut Window, cx: &mut App) -> impl IntoElement 
     let inputs = [name.clone(), email.clone()];
 
     div()
-        .w(px(360.))
+        .w(px(320.))
         .flex()
         .flex_col()
-        .gap_6()
+        .gap_5()
         .child(Field::new().label("Name").child(name))
         .child(
             Field::new()

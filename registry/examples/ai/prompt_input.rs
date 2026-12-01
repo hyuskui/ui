@@ -227,13 +227,13 @@ impl Render for PromptInputPattern {
 
         let attach = Button::new("attach", "")
             .variant(ButtonVariant::Outline)
-            .size(ButtonSize::Sm)
+            .size(ButtonSize::Md)
             .icon_only()
             .rounded_full()
             .leading(icon(PLUS).size(px(16.0)).text_color(muted_fg))
             .on_click(cx.listener(|this, _, _, cx| this.attach(cx)));
         let send = Button::new("send", "")
-            .size(ButtonSize::Sm)
+            .size(ButtonSize::Md)
             .icon_only()
             .rounded_full()
             .disabled(!can_send)

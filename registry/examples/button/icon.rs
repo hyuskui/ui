@@ -8,7 +8,7 @@ use gpui::{prelude::*, px, svg, App, Window};
 
 use crate::theme::ActiveTheme;
 use crate::ui::button::{Button, ButtonVariant};
-use crate::icons::CIRCLE_ARROW_UP;
+use crate::icons::CIRCLE_FADING_ARROW_UP;
 
 pub fn button_icon(_window: &mut Window, cx: &mut App) -> impl IntoElement {
     Button::new("upgrade", "")
@@ -16,7 +16,7 @@ pub fn button_icon(_window: &mut Window, cx: &mut App) -> impl IntoElement {
         .icon_only()
         .leading(
             svg()
-                .data(CIRCLE_ARROW_UP)
+                .data(CIRCLE_FADING_ARROW_UP)
                 .flex_none()
                 .size(px(16.0))
                 .text_color(cx.theme().foreground),

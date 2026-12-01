@@ -6,12 +6,48 @@ use gpui::{
 };
 
 use crate::theme::{focus_visible, ActiveTheme, FocusRing};
-use crate::ui::calendar::{Calendar, CivilDate, Weekday, CALENDAR_WIDTH};
+use crate::icons::{CALENDAR, CHEVRON_DOWN};
+use crate::ui::calendar::{CaptionLayout, Calendar, CivilDate, DateRange, Weekday, MONTH_SHORT_NAMES};
 use crate::ui::popover::{return_focus, Align, Popover, Side};
-use crate::icons::CALENDAR;
 
 type DateHandler = Rc<dyn Fn(&CivilDate, &mut Window, &mut App) + 'static>;
+type RangeHandler = Rc<dyn Fn(&DateRange, &mut Window, &mut App) + 'static>;
 type OpenHandler = Rc<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
+type Formatter = Rc<dyn Fn(CivilDate) -> SharedString + 'static>;
+
+/// Where the trigger's icon sits.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DatePickerIcon {
+    /// No icon.
+    None,
+    /// A calendar before the label.
+    #[default]
+    Calendar,
+    /// A chevron at the far end, with the label pushed to the start.
+    Chevron,
+}
+
+/// `format(date, "PPP")`: "December 1st, 2026".
+pub fn format_long(date: CivilDate) -> SharedString {
+    let suffix = match (date.day % 10, date.day % 100) {
+        (_, 11..=13) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    };
+    format!("{} {}{}, {}", date.month_name(), date.day, suffix, date.year).into()
+}
+
+/// `format(date, "LLL dd, y")`: "Jan 20, 2026".
+pub fn format_short(date: CivilDate) -> SharedString {
+    format!("{} {:02}, {}", MONTH_SHORT_NAMES[(date.month.clamp(1, 12) - 1) as usize], date.day, date.year).into()
+}
+
+/// `date.toLocaleDateString()` in en-US: "12/1/2026".
+pub fn format_numeric(date: CivilDate) -> SharedString {
+    format!("{}/{}/{}", date.month, date.day, date.year).into()
+}
 
 /// A button showing the chosen date that opens a calendar in a popover. The parent view owns
 /// `open`, the selected date and the month the calendar shows; picking a day closes it.
@@ -26,6 +62,13 @@ pub struct DatePicker {
     week_starts_on: Weekday,
     placeholder: SharedString,
     width: Pixels,
+    icon: DatePickerIcon,
+    muted_placeholder: bool,
+    format: Formatter,
+    caption: CaptionLayout,
+    months: usize,
+    range: Option<DateRange>,
+    on_range_change: Option<RangeHandler>,
     invalid: bool,
     focus_handle: Option<FocusHandle>,
     on_select: Option<DateHandler>,
@@ -49,7 +92,14 @@ impl DatePicker {
             today: None,
             week_starts_on: Weekday::default(),
             placeholder: "Pick a date".into(),
-            width: px(240.0),
+            width: px(212.0),
+            icon: DatePickerIcon::default(),
+            muted_placeholder: true,
+            format: Rc::new(format_long),
+            caption: CaptionLayout::default(),
+            months: 1,
+            range: None,
+            on_range_change: None,
             invalid: false,
             focus_handle: None,
             on_select: None,
@@ -83,6 +133,52 @@ impl DatePicker {
     /// `cx.focus_handle()`, to move focus to it from code. Without one it keeps its own.
     pub fn focus_handle(mut self, handle: FocusHandle) -> Self {
         self.focus_handle = Some(handle);
+        self
+    }
+
+    /// The trigger's icon: a leading calendar (the default), a trailing chevron, or none.
+    pub fn icon(mut self, icon: DatePickerIcon) -> Self {
+        self.icon = icon;
+        self
+    }
+
+    /// Whether the placeholder is muted, like shadcn's `data-[empty=true]:text-muted-foreground`
+    /// (on by default). Off, it reads like a chosen value.
+    pub fn muted_placeholder(mut self, muted: bool) -> Self {
+        self.muted_placeholder = muted;
+        self
+    }
+
+    /// How the trigger writes a date; [`format_long`] ("December 1st, 2026") by default.
+    pub fn format(mut self, format: impl Fn(CivilDate) -> SharedString + 'static) -> Self {
+        self.format = Rc::new(format);
+        self
+    }
+
+    /// The calendar's caption: a label, or month and year dropdowns.
+    pub fn caption_layout(mut self, caption: CaptionLayout) -> Self {
+        self.caption = caption;
+        self
+    }
+
+    /// How many months the calendar shows side by side.
+    pub fn months(mut self, months: usize) -> Self {
+        self.months = months.max(1);
+        self
+    }
+
+    /// Picks a range instead of a single date. The trigger shows "start - end".
+    pub fn range(mut self, range: DateRange) -> Self {
+        self.range = Some(range);
+        self
+    }
+
+    /// Receives the *next* range. The picker stays open while a range is picked.
+    pub fn on_range_change(
+        mut self,
+        handler: impl Fn(&DateRange, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_range_change = Some(Rc::new(handler));
         self
     }
 
@@ -140,48 +236,61 @@ impl RenderOnce for DatePicker {
         let open = self.open;
         let open_handler = self.on_open_change.clone();
 
-        let (label, label_color) = match self.selected {
-            Some(date) => (
-                SharedString::from(format!("{} {}, {}", date.month_name(), date.day, date.year)),
-                theme.foreground,
-            ),
-            None => (self.placeholder, theme.muted_foreground),
+        let format = self.format.clone();
+        let label = match self.range {
+            Some(DateRange { start: Some(start), end: Some(end) }) => {
+                Some(SharedString::from(format!("{} - {}", format(start), format(end))))
+            }
+            Some(DateRange { start: Some(start), end: None }) => Some(format(start)),
+            Some(_) => None,
+            None => self.selected.map(|date| format(date)),
         };
+        let empty = label.is_none();
+        let label = label.unwrap_or(self.placeholder);
+        let label_color = if empty && self.muted_placeholder { theme.muted_foreground } else { theme.foreground };
+        let chevron = self.icon == DatePickerIcon::Chevron;
 
-        // Styled like an outline button; `Button` takes only a text label, not an icon.
+        // shadcn's outline button with `font-normal`: 32px tall, `px-2.5` (8px on the side of an
+        // icon), muted on hover, the label muted while empty.
         let trigger = div()
             .id("date-picker-trigger")
             .flex()
             .items_center()
-            .gap_2()
+            .gap_1p5()
             .w(self.width)
-            .h(px(36.0))
-            .px(px(12.0))
-            .rounded(theme.radius)
+            .h(px(32.0))
+            .pl(px(if self.icon == DatePickerIcon::Calendar { 8.0 } else { 10.0 }))
+            .pr(px(if chevron { 8.0 } else { 10.0 }))
+            .rounded(theme.radius_lg())
             .border_1()
             .border_color(match (self.invalid, focus_visible) {
                 (true, _) => theme.destructive,
                 (false, true) => theme.ring,
-                (false, false) => theme.input,
+                (false, false) => theme.border,
             })
             .bg(theme.background)
             // The opaque background keeps the ring outside the border.
-            .map(|this| match ring {
-                Some(color) => this.shadow(vec![BoxShadow {
+            .when_some(ring, |this, color| {
+                this.shadow(vec![BoxShadow {
                     color,
                     offset: point(px(0.), px(0.)),
                     blur_radius: px(0.),
                     spread_radius: px(3.),
                     inset: false,
-                }]),
-                None => this.shadow_xs(),
+                }])
             })
             .text_sm()
             .text_color(label_color)
             .cursor_pointer()
-            .hover(|style| style.bg(theme.accent))
-            .child(svg().data(CALENDAR).flex_none().size(px(16.0)).text_color(label_color))
-            .child(label);
+            .when(open, |this| this.bg(theme.muted).text_color(theme.foreground))
+            .hover(|style| style.bg(theme.muted).text_color(theme.foreground))
+            .when(self.icon == DatePickerIcon::Calendar, |this| {
+                this.child(svg().data(CALENDAR).flex_none().size(px(16.0)).text_color(theme.foreground))
+            })
+            .child(div().flex_1().min_w_0().truncate().child(label))
+            .when(chevron, |this| {
+                this.child(svg().data(CHEVRON_DOWN).flex_none().size(px(16.0)).text_color(theme.foreground))
+            });
 
         let on_select = self.on_select;
         let close = self.on_open_change.clone();
@@ -189,6 +298,8 @@ impl RenderOnce for DatePicker {
         let mut calendar = Calendar::new("calendar", self.month)
             .today(self.today)
             .week_starts_on(self.week_starts_on)
+            .caption_layout(self.caption)
+            .months(self.months)
             .selected(self.selected)
             .on_select(move |date, window, cx| {
                 if let Some(handler) = &on_select {
@@ -203,12 +314,18 @@ impl RenderOnce for DatePicker {
         if let Some(handler) = self.on_month_change {
             calendar = calendar.on_month_change(move |month, window, cx| handler(month, window, cx));
         }
+        if let Some(range) = self.range {
+            calendar = calendar.range(range);
+            if let Some(handler) = self.on_range_change {
+                calendar = calendar.on_range_change(move |range, window, cx| handler(range, window, cx));
+            }
+        }
 
         let mut popover = Popover::new(self.id, self.open)
             .side(Side::Bottom)
             .align(Align::Start)
-            // The calendar plus the popover's 1px border on each side.
-            .width(CALENDAR_WIDTH + px(2.0))
+            // `w-auto`: as wide as the calendar. The popover's edge is a ring outside it.
+            .width(px(28.0 * 7.0 * self.months as f32 + 16.0 * (self.months as f32 - 1.0) + 16.0))
             .padded(false)
             .trigger(trigger)
             .child(calendar);

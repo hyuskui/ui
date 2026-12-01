@@ -11,8 +11,9 @@ use crate::ui::input::TextInput;
 pub struct Textarea;
 
 impl Textarea {
-    /// Three rows tall by default; it grows as the text wraps. Enter inserts a newline.
+    /// At least 64px tall, like shadcn's `min-h-16`; it grows as the text wraps. Enter inserts
+    /// a newline.
     pub fn new(cx: &mut Context<TextInput>) -> TextInput {
-        TextInput::new(cx).multi_line(3)
+        TextInput::new(cx).multi_line(1)
     }
 }

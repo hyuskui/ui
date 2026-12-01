@@ -1,36 +1,45 @@
 //! Nested
 //!
-//! Put several groups in a row with a gap between them to build a toolbar of related clusters.
+//! Groups inside a group sit side by side with a gap, for clusters of related controls.
 //! @order 3
 
-use gpui::{div, prelude::*, px, svg, App, Hsla, Svg, Window};
+use gpui::{div, prelude::*, px, svg, Context, Entity, Window};
 
-use crate::theme::ActiveTheme;
-use crate::ui::button::ButtonSize;
-use crate::ui::button_group::{ButtonGroup, GroupButton};
 use crate::icons::{AUDIO_LINES, PLUS};
+use crate::theme::ActiveTheme;
+use crate::ui::button_group::{ButtonGroup, GroupButton};
+use crate::ui::input::TextInput;
+use crate::ui::input_group::InputGroup;
+use crate::ui::tooltip::Tooltip;
 
-pub fn button_group_nested(_window: &mut Window, cx: &mut App) -> impl IntoElement {
-    let fg = cx.theme().foreground;
-    div()
-        .flex()
-        .items_center()
-        .gap_2()
-        .child(
-            ButtonGroup::new("pages")
-                .size(ButtonSize::Sm)
-                .child(GroupButton::new("1"))
-                .child(GroupButton::new("2"))
-                .child(GroupButton::new("3")),
-        )
-        .child(
-            ButtonGroup::new("tools")
-                .size(ButtonSize::Sm)
-                .child(GroupButton::new("").icon_only().leading(icon(PLUS, fg)))
-                .child(GroupButton::new("").icon_only().leading(icon(AUDIO_LINES, fg))),
-        )
+#[derive(Default)]
+pub struct ButtonGroupNested {
+    message: Option<Entity<TextInput>>,
 }
 
-fn icon(data: &'static [u8], color: Hsla) -> Svg {
-    svg().data(data).flex_none().size(px(16.0)).text_color(color)
+impl Render for ButtonGroupNested {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let message = self
+            .message
+            .get_or_insert_with(|| cx.new(|cx| TextInput::new(cx).placeholder("Send a message...").bare()))
+            .clone();
+        let theme = cx.theme();
+        let (fg, muted_fg) = (theme.foreground, theme.muted_foreground);
+        ButtonGroup::new("composer")
+            .group(
+                ButtonGroup::new("attach").child(
+                    GroupButton::new("")
+                        .icon_only()
+                        .leading(svg().data(PLUS).flex_none().size(px(16.0)).text_color(fg)),
+                ),
+            )
+            .group(
+                ButtonGroup::new("message").element(div().w(px(212.0)).child(
+                    InputGroup::new(message).trailing(
+                        Tooltip::new("voice-tip", "Voice Mode")
+                            .trigger(svg().data(AUDIO_LINES).flex_none().size(px(16.0)).text_color(muted_fg)),
+                    ),
+                )),
+            )
+    }
 }

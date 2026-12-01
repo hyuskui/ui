@@ -1,96 +1,76 @@
-use gpui::{div, prelude::*, px, Context, FontWeight, Window};
+use gpui::{prelude::*, px, Context, Window};
 
-use crate::theme::ActiveTheme;
-use crate::ui::button::{Button, ButtonSize, ButtonVariant};
-use crate::ui::drawer::Drawer;
+use crate::ui::badge::{Badge, BadgeVariant};
+use crate::ui::button::{Button, ButtonVariant};
+use crate::ui::drawer::{Drawer, DrawerSide, DrawerStyle};
+use crate::ui::radio_group::RadioGroup;
 
-const BASE_GOAL: i32 = 350;
-const STEP: i32 = 10;
+const DELIVERY_TIMES: [(&str, &str); 5] = [
+    ("Standard delivery", "25–35 min · Driver assigned now"),
+    ("5:00 PM – 5:15 PM", "Prep starts at 4:45 PM"),
+    ("5:30 PM – 5:45 PM", "Good if you're heading home"),
+    ("6:00 PM – 6:15 PM", "Most popular · High demand"),
+    ("6:30 PM – 6:45 PM", "Last slot before kitchen closes"),
+];
 
 #[derive(Default)]
-pub struct GoalView {
+pub struct DrawerDemo {
     open: bool,
-    /// Change from the default goal, so `Default` starts at `BASE_GOAL`.
-    adjustment: i32,
+    delivery_time: usize,
 }
 
-impl Render for GoalView {
+impl Render for DrawerDemo {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let goal = BASE_GOAL + self.adjustment;
+        let close = |this: &mut Self, _: &gpui::ClickEvent, _: &mut Window, cx: &mut Context<Self>| {
+            this.open = false;
+            cx.notify();
+        };
 
-        Drawer::new("goal", self.open)
-            .trigger(Button::new("goal-trigger", "Open drawer").variant(ButtonVariant::Outline))
-            .title("Move goal")
-            .description("Set your daily activity goal.")
+        // shadcn's docs page shows the Rhea drawer, from the right on a desktop-sized window.
+        Drawer::new("drawer-demo", self.open)
+            .style(DrawerStyle::Rhea)
+            .side(DrawerSide::Right)
+            .trigger(Button::new("drawer-demo-trigger", "Open Drawer").variant(ButtonVariant::Secondary))
+            .title("Pick a delivery time")
+            .description("We'll prepare your order as soon as possible.")
             .on_open_change(cx.listener(|this, open: &bool, _, cx| {
                 this.open = *open;
                 cx.notify();
             }))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .gap_6()
-                    .child(
-                        Button::new("goal-less", "−")
-                            .variant(ButtonVariant::Outline)
-                            .size(ButtonSize::Sm)
-                            .disabled(goal <= 200)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.adjustment -= STEP;
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .child(
-                                div()
-                                    .text_size(px(48.0))
-                                    .font_weight(FontWeight::BOLD)
-                                    .line_height(px(52.0))
-                                    .child(goal.to_string()),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child("CALORIES/DAY"),
-                            ),
-                    )
-                    .child(
-                        Button::new("goal-more", "+")
-                            .variant(ButtonVariant::Outline)
-                            .size(ButtonSize::Sm)
-                            .disabled(goal >= 500)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.adjustment += STEP;
-                                cx.notify();
-                            })),
-                    ),
+                DELIVERY_TIMES
+                    .iter()
+                    .fold(RadioGroup::new("drawer-demo-times", Some(self.delivery_time)).cards(true), |group, (label, description)| {
+                        let group = group.option_with_description(*label, *description);
+                        // shadcn badges the first slot as the fastest.
+                        if *label == "Standard delivery" {
+                            group.suffix(Badge::new("Fastest").variant(BadgeVariant::Secondary))
+                        } else {
+                            group
+                        }
+                    })
+                    .on_change(cx.listener(|this, index: &usize, _, cx| {
+                        this.delivery_time = *index;
+                        cx.notify();
+                    })),
             )
             .footer(
-                div()
+                gpui::div()
                     .flex()
+                    .flex_col()
                     .gap_2()
+                    .child(Button::new("drawer-demo-confirm", "Confirm Delivery Time")
+                            .rounded_full()
+                            // rhea buttons: 12px side padding, and this one is 34px tall.
+                            .padding_x(px(12.0))
+                            .height(px(34.0)).on_click(cx.listener(close)))
                     .child(
-                        Button::new("goal-cancel", "Cancel")
+                        Button::new("drawer-demo-cancel", "Cancel")
                             .variant(ButtonVariant::Outline)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.open = false;
-                                cx.notify();
-                            })),
-                    )
-                    .child(Button::new("goal-submit", "Submit").on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.open = false;
-                            cx.notify();
-                        },
-                    ))),
+                            .rounded_full()
+                            .padding_x(px(12.0))
+                            .on_click(cx.listener(close)),
+                    ),
             )
     }
 }

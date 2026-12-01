@@ -469,7 +469,7 @@ impl Render for ChatPattern {
                 Tooltip::new("reset-tip", "Reset").trigger(
                     Button::new("reset", "")
                         .variant(ButtonVariant::Outline)
-                        .size(ButtonSize::Sm)
+                        .size(ButtonSize::Md)
                         .icon_only()
                         .rounded_full()
                         .disabled(busy)

@@ -1,6 +1,6 @@
 //! Size
 //!
-//! `ToggleSize::Sm` is 32px tall, `Md` (the default) 36px and `Lg` 40px.
+//! `ToggleSize::Sm` is 28px tall with smaller text, `Md` (the default) 32px and `Lg` 36px.
 //! @order 3
 
 use gpui::{div, prelude::*, Context, Window};

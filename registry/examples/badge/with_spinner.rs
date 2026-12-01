@@ -1,6 +1,6 @@
 //! With Spinner
 //!
-//! A small `Spinner` in the `leading` slot marks a badge whose state is still changing.
+//! A small `Spinner` before or after the label marks a badge whose state is still changing.
 //! @order 3
 
 use gpui::{div, prelude::*, App, Window};
@@ -13,16 +13,16 @@ pub fn badge_with_spinner(_window: &mut Window, cx: &mut App) -> impl IntoElemen
     let theme = cx.theme();
     div()
         .flex()
-        .items_center()
+        .flex_wrap()
         .gap_2()
         .child(
             Badge::new("Deleting")
                 .variant(BadgeVariant::Destructive)
-                .leading(Spinner::new().size(SpinnerSize::Sm).color(theme.destructive_foreground)),
+                .leading(Spinner::new().size(SpinnerSize::Sm).color(theme.destructive)),
         )
         .child(
             Badge::new("Generating")
                 .variant(BadgeVariant::Secondary)
-                .leading(Spinner::new().size(SpinnerSize::Sm).color(theme.secondary_foreground)),
+                .trailing(Spinner::new().size(SpinnerSize::Sm).color(theme.secondary_foreground)),
         )
 }

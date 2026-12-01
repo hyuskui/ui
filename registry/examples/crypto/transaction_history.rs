@@ -10,7 +10,7 @@ use gpui::{div, prelude::*, px, App, Context, FontWeight, Window};
 use crate::icons::{icon, ARROW_DOWN, ARROW_UP_DOWN, ARROW_UP_RIGHT, CHECK};
 use crate::theme::ActiveTheme;
 use crate::ui::badge::{Badge, BadgeVariant};
-use crate::ui::button::{Button, ButtonSize, ButtonVariant};
+use crate::ui::button::{Button, ButtonSize, ButtonStyle, ButtonVariant};
 use crate::ui::onchain::{format_amount, truncate_middle};
 use crate::ui::scroll_area::ScrollArea;
 use crate::ui::tabs::Tabs;
@@ -168,7 +168,7 @@ impl Render for TransactionHistoryPattern {
                     // The host opens its explorer at the transaction's hash.
                     .child(
                         Tooltip::new(("explorer-tip", ix), "View on explorer").trigger(
-                            Button::new(("explorer", ix), "")
+                            Button::new(("explorer", ix), "").style(ButtonStyle::NewYork)
                                 .variant(ButtonVariant::Ghost)
                                 .size(ButtonSize::Sm)
                                 .icon_only()

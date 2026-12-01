@@ -13,14 +13,14 @@ pub fn field_input(window: &mut Window, cx: &mut App) -> impl IntoElement {
         TextInput::new(cx).placeholder("Max Leiter")
     });
     let password = window.use_keyed_state("field-input-password", cx, |_, cx| {
-        TextInput::new(cx).placeholder("••••••••")
+        TextInput::new(cx).placeholder("••••••••").password()
     });
 
     div()
-        .w(px(360.))
+        .w(px(320.))
         .flex()
         .flex_col()
-        .gap_6()
+        .gap_5()
         .child(
             Field::new()
                 .label("Username")
@@ -31,6 +31,7 @@ pub fn field_input(window: &mut Window, cx: &mut App) -> impl IntoElement {
             Field::new()
                 .label("Password")
                 .description("Must be at least 8 characters long.")
+                .description_first(true)
                 .child(password),
         )
 }

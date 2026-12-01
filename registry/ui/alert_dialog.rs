@@ -6,12 +6,12 @@ use gpui::{
 
 use crate::theme::ActiveTheme;
 use crate::ui::button::{Button, ButtonVariant};
-use crate::ui::dialog::Modal;
+use crate::ui::dialog::{footer_band, panel_ring, Modal};
 
 /// How wide an [`AlertDialog`] is and how it lays out its content.
 #[derive(Clone, Copy, Default, PartialEq)]
 pub enum AlertDialogSize {
-    /// 448px wide, text aligned left, buttons at the end of the footer.
+    /// 384px wide, text aligned left, buttons at the end of the footer.
     #[default]
     Default,
     /// 320px wide, text centered, buttons sharing the footer's width.
@@ -31,11 +31,13 @@ pub struct AlertDialog {
     trigger: Option<AnyElement>,
     title: SharedString,
     description: Option<SharedString>,
+    description_element: Option<AnyElement>,
     cancel_label: SharedString,
     action_label: SharedString,
     destructive: bool,
     size: AlertDialogSize,
     media: Option<AnyElement>,
+    media_destructive: bool,
     on_action: Option<ActionHandler>,
     on_open_change: Option<OpenChangeHandler>,
 }
@@ -48,11 +50,13 @@ impl AlertDialog {
             trigger: None,
             title: title.into(),
             description: None,
+            description_element: None,
             cancel_label: "Cancel".into(),
             action_label: "Continue".into(),
             destructive: false,
             size: AlertDialogSize::default(),
             media: None,
+            media_destructive: false,
             on_action: None,
             on_open_change: None,
         }
@@ -66,6 +70,13 @@ impl AlertDialog {
 
     pub fn description(mut self, description: impl Into<SharedString>) -> Self {
         self.description = Some(description.into());
+        self
+    }
+
+    /// A description built from your own element, such as text with a link in it. It replaces
+    /// `description`; style it as muted 14px text yourself.
+    pub fn description_element(mut self, description: impl IntoElement) -> Self {
+        self.description_element = Some(description.into_any_element());
         self
     }
 
@@ -98,6 +109,13 @@ impl AlertDialog {
         self
     }
 
+    /// Tints the media tile red (`bg-destructive/10 text-destructive`), to pair with
+    /// `destructive(true)`. Color an SVG icon with `theme.destructive` yourself.
+    pub fn media_destructive(mut self, destructive: bool) -> Self {
+        self.media_destructive = destructive;
+        self
+    }
+
     /// Runs when the action button is clicked, before the dialog asks to close.
     pub fn on_action(
         mut self,
@@ -126,38 +144,61 @@ impl RenderOnce for AlertDialog {
         let confirm = on_open_change.clone();
         let on_action = self.on_action;
         let small = self.size == AlertDialogSize::Sm;
+        let has_media = self.media.is_some();
 
         let media = self.media.map(|media| {
+            let (bg, fg) = if self.media_destructive {
+                let dark = theme.background.l < 0.5;
+                (theme.destructive.opacity(if dark { 0.2 } else { 0.1 }), theme.destructive)
+            } else {
+                (theme.muted, theme.foreground)
+            };
             div()
                 .flex_none()
                 .size(px(40.0))
+                .mb_2()
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(theme.radius)
-                .bg(theme.muted)
-                .text_color(theme.foreground)
+                .rounded(theme.radius_md())
+                .bg(bg)
+                .text_color(fg)
                 .child(media)
         });
 
+        let description = self.description_element.or_else(|| {
+            self.description.map(|description| {
+                div()
+                    .text_sm()
+                    .line_height(px(20.0))
+                    .text_color(theme.muted_foreground)
+                    .child(description)
+                    .into_any_element()
+            })
+        });
         let text = div()
             .flex()
             .flex_col()
-            .gap_2()
+            .gap(px(6.0))
             .when(small, |this| this.items_center().text_center())
             .child(
                 div()
-                    .text_lg()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .line_height(px(20.0))
+                    .text_base()
+                    .line_height(px(24.0))
+                    .font_weight(FontWeight::MEDIUM)
                     .child(self.title),
             )
-            .when_some(self.description, |this, description| {
-                this.child(div().text_sm().text_color(theme.muted_foreground).child(description))
-            });
+            .children(description);
 
-        let header = if small {
-            div().flex().flex_col().items_center().gap_2().children(media).child(text)
+        // Small: one centered column. Default: the media spans both text rows, 16px beside them.
+        let header = if small || !has_media {
+            div()
+                .flex()
+                .flex_col()
+                .when(small, |this| this.items_center())
+                .gap(px(6.0))
+                .children(media)
+                .child(text)
         } else {
             div()
                 .flex()
@@ -191,29 +232,23 @@ impl RenderOnce for AlertDialog {
 
         let footer = if small {
             // Each button gets half the row, as shadcn's two-column footer grid.
-            div()
-                .flex()
-                .gap_2()
+            footer_band(cx)
                 .child(div().flex_1().flex().flex_col().child(cancel_button))
                 .child(div().flex_1().flex().flex_col().child(action_button))
         } else {
-            div().flex().justify_end().gap_2().child(cancel_button).child(action_button)
+            footer_band(cx).justify_end().child(cancel_button).child(action_button)
         };
 
         let panel = div()
             .relative()
             .flex()
             .flex_col()
-            .gap_4()
-            .w(px(if small { 320.0 } else { 448.0 }))
-            .p_6()
-            .rounded(theme.radius)
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.background)
+            .w(px(if small { 320.0 } else { 384.0 }))
+            .rounded(theme.radius_xl())
+            .bg(theme.card)
             .text_color(theme.foreground)
-            .shadow_lg()
-            .child(header)
+            .shadow(panel_ring(cx))
+            .child(div().p_4().child(header))
             .child(footer);
 
         // The modal fades and zooms the panel in and out, like the dialog.

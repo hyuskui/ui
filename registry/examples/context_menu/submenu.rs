@@ -16,40 +16,37 @@ pub struct ContextMenuSubmenu {
 
 impl Render for ContextMenuSubmenu {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Wide enough for the submenu to open beside the menu inside the preview.
-        div().w(px(560.0)).child(
-            ContextMenu::new("context-menu-submenu", self.open)
-                .trigger(area(cx))
-                .on_open_change(cx.listener(|this, open: &bool, _, cx| {
-                    this.open = *open;
-                    cx.notify();
-                }))
-                .item(MenuItem::new("Back"))
-                .item(MenuItem::new("Forward"))
-                .item(MenuItem::new("Reload"))
-                .submenu(
-                    Submenu::new("More tools")
-                        .item(MenuItem::new("Save page as..."))
-                        .item(MenuItem::new("Create shortcut..."))
-                        .item(MenuItem::new("Name window..."))
-                        .separator()
-                        .item(MenuItem::new("Developer tools")),
-                )
-                .separator()
-                .item(MenuItem::new("Delete").destructive(true)),
-        )
+        ContextMenu::new("context-menu-submenu", self.open)
+            .trigger(area(cx))
+            .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                this.open = *open;
+                cx.notify();
+            }))
+            .item(MenuItem::new("Copy").shortcut("⌘C"))
+            .item(MenuItem::new("Cut").shortcut("⌘X"))
+            .submenu(
+                Submenu::new("More Tools")
+                    .item(MenuItem::new("Save Page..."))
+                    .item(MenuItem::new("Create Shortcut..."))
+                    .item(MenuItem::new("Name Window..."))
+                    .separator()
+                    .item(MenuItem::new("Developer Tools"))
+                    .separator()
+                    .item(MenuItem::new("Delete").destructive(true)),
+            )
     }
 }
 
+/// `aspect-video w-full max-w-xs rounded-xl border border-dashed text-sm`.
 fn area(cx: &App) -> impl IntoElement {
     let theme = cx.theme();
     div()
-        .w(px(300.0))
-        .h(px(150.0))
+        .w(px(320.0))
+        .h(px(180.0))
         .flex()
         .items_center()
         .justify_center()
-        .rounded(theme.radius)
+        .rounded(theme.radius_xl())
         .border_1()
         .border_dashed()
         .border_color(theme.border)

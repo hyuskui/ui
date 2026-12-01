@@ -12,7 +12,7 @@ use gpui::{div, prelude::*, px, AnyElement, App, Context, FontWeight, SharedStri
 use crate::icons::{icon, ARROW_UP_RIGHT, CIRCLE_CHECK, CIRCLE_X};
 use crate::theme::ActiveTheme;
 use crate::ui::badge::{Badge, BadgeVariant};
-use crate::ui::button::{Button, ButtonSize, ButtonVariant};
+use crate::ui::button::{Button, ButtonSize, ButtonStyle, ButtonVariant};
 use crate::ui::onchain::{format_amount, truncate_middle};
 use crate::ui::progress::Progress;
 use crate::ui::spinner::{Spinner, SpinnerSize};
@@ -177,7 +177,7 @@ impl Render for TransactionStatusPattern {
                                     .child(truncate_middle(hash, 10, 8)),
                             )
                             .child(
-                                Button::new("explorer", "View on explorer")
+                                Button::new("explorer", "View on explorer").style(ButtonStyle::NewYork)
                                     .variant(ButtonVariant::Link)
                                     .size(ButtonSize::Sm)
                                     .trailing(icon(ARROW_UP_RIGHT).size(px(14.0)).text_color(theme.foreground))
@@ -208,13 +208,13 @@ impl Render for TransactionStatusPattern {
                     .justify_center()
                     .gap_2()
                     .child(
-                        Button::new("send-ok", "Send sample")
+                        Button::new("send-ok", "Send sample").style(ButtonStyle::NewYork)
                             .size(ButtonSize::Sm)
                             .disabled(busy)
                             .on_click(cx.listener(|this, _, _, cx| this.send(false, cx))),
                     )
                     .child(
-                        Button::new("send-fail", "Send failing sample")
+                        Button::new("send-fail", "Send failing sample").style(ButtonStyle::NewYork)
                             .variant(ButtonVariant::Outline)
                             .size(ButtonSize::Sm)
                             .disabled(busy)

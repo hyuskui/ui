@@ -1,6 +1,6 @@
 //! Badge
 //!
-//! A small spinner at the start or end of a badge marks a status that is still in progress.
+//! A small spinner at the start of a badge marks a status that is still in progress.
 //! @order 4
 
 use gpui::{div, prelude::*, App, Window};
@@ -25,6 +25,6 @@ pub fn spinner_badge(_window: &mut Window, cx: &mut App) -> impl IntoElement {
         .child(
             Badge::new("Processing")
                 .variant(BadgeVariant::Outline)
-                .trailing(spinner(theme.foreground)),
+                .leading(spinner(theme.foreground)),
         )
 }

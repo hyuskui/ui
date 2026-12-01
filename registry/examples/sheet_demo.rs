@@ -1,70 +1,51 @@
-use gpui::{div, prelude::*, Context, Window};
+use gpui::{div, prelude::*, Context, Focusable, Window};
 
 use crate::ui::button::{Button, ButtonVariant};
-use crate::ui::sheet::{Sheet, SheetSide};
-use crate::ui::switch::Switch;
+use crate::ui::input::TextInput;
+use crate::ui::label::Label;
+use crate::ui::sheet::Sheet;
 
 #[derive(Default)]
-pub struct NotificationsView {
-    /// The side the sheet is open on, or `None` when closed.
-    open_on: Option<SheetSide>,
-    mentions: bool,
-    digest: bool,
+pub struct SheetDemo {
+    open: bool,
 }
 
-impl Render for NotificationsView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let sides = [
-            ("Top", SheetSide::Top),
-            ("Right", SheetSide::Right),
-            ("Bottom", SheetSide::Bottom),
-            ("Left", SheetSide::Left),
-        ];
+impl Render for SheetDemo {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let name = window.use_keyed_state("sheet-demo-name", cx, |_, cx| {
+            TextInput::new(cx).default_value("Pedro Duarte")
+        });
+        let username = window.use_keyed_state("sheet-demo-username", cx, |_, cx| {
+            TextInput::new(cx).default_value("@peduarte")
+        });
+        let first = name.read(cx).focus_handle(cx);
+        let field = |label: &'static str, input| div().flex().flex_col().gap_3().child(Label::new(label)).child(input);
+        let close = |this: &mut Self, _: &gpui::ClickEvent, _: &mut Window, cx: &mut Context<Self>| {
+            this.open = false;
+            cx.notify();
+        };
 
-        div()
-            .flex()
-            .gap_2()
-            .children(sides.into_iter().map(|(label, side)| {
-                Button::new(label, label)
-                    .variant(ButtonVariant::Outline)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.open_on = Some(side);
-                        cx.notify();
-                    }))
+        Sheet::new("sheet-demo", self.open)
+            .trigger(Button::new("sheet-demo-trigger", "Open").variant(ButtonVariant::Outline))
+            .initial_focus(first)
+            .title("Edit profile")
+            .description("Make changes to your profile here. Click save when you're done.")
+            .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                this.open = *open;
+                cx.notify();
             }))
-            .child(
-                Sheet::new("notifications", self.open_on.is_some())
-                    .side(self.open_on.unwrap_or_default())
-                    .title("Notifications")
-                    .description("Choose what we email you about.")
-                    .on_open_change(cx.listener(|this, open: &bool, _, cx| {
-                        if !open {
-                            this.open_on = None;
-                        }
-                        cx.notify();
-                    }))
+            .child(div().flex().flex_col().gap_6().child(field("Name", name)).child(field("Username", username)))
+            .footer(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(Button::new("sheet-demo-save", "Save changes").on_click(cx.listener(close)))
                     .child(
-                        Switch::new("mentions", self.mentions)
-                            .label("Mentions and replies")
-                            .on_toggle(cx.listener(|this, on: &bool, _, cx| {
-                                this.mentions = *on;
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        Switch::new("digest", self.digest)
-                            .label("Weekly digest")
-                            .on_toggle(cx.listener(|this, on: &bool, _, cx| {
-                                this.digest = *on;
-                                cx.notify();
-                            })),
-                    )
-                    .footer(Button::new("save", "Save changes").on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.open_on = None;
-                            cx.notify();
-                        },
-                    ))),
+                        Button::new("sheet-demo-close", "Close")
+                            .variant(ButtonVariant::Outline)
+                            .on_click(cx.listener(close)),
+                    ),
             )
     }
 }

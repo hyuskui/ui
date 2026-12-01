@@ -4,18 +4,24 @@
 
 use std::{cmp::Ordering, collections::BTreeSet, rc::Rc};
 
-use gpui::{div, prelude::*, px, svg, AnyElement, App, ElementId, Entity, Pixels, SharedString, Window};
+use gpui::{div, prelude::*, px, AnyElement, App, ElementId, Entity, Pixels, SharedString, Window};
 
+use crate::icons::{icon, ARROW_UP_DOWN, CHEVRON_DOWN};
 use crate::theme::ActiveTheme;
 use crate::ui::button::{Button, ButtonSize, ButtonVariant};
 use crate::ui::checkbox::Checkbox;
+use crate::ui::dropdown_menu::{DropdownMenu, MenuItem};
 use crate::ui::input::TextInput;
+use crate::ui::popover::Align;
 use crate::ui::table::{Table, TableColumn};
-use crate::icons::{ARROW_DOWN, ARROW_UP, ARROW_UP_DOWN};
 
-const SELECT_COLUMN_WIDTH: Pixels = px(40.0);
-/// A sort button's horizontal padding, pulled back out so its label lines up with the cells.
-const SORT_BUTTON_INSET: Pixels = px(-12.0);
+/// The checkbox column: the 16px box after the cell's 8px left padding, with no right padding
+/// (`[&:has([role=checkbox])]:pr-0`), plus the share of the spare width shadcn's table gives it.
+const SELECT_COLUMN_WIDTH: Pixels = px(33.0);
+/// `max-w-sm` for the filter input.
+const FILTER_WIDTH: Pixels = px(384.0);
+/// `w-44` for the Columns menu.
+const COLUMNS_MENU_WIDTH: Pixels = px(176.0);
 
 type ChangeHandler = Rc<dyn Fn(&DataTableState, &mut Window, &mut App) + 'static>;
 type Compare<R> = Rc<dyn Fn(&R, &R) -> Ordering + 'static>;
@@ -36,6 +42,10 @@ pub struct DataTableState {
     pub selected: BTreeSet<SharedString>,
     /// The current page, from 1. Clamped to the pages that exist when drawn.
     pub page: usize,
+    /// The ids of the columns hidden from the Columns menu.
+    pub hidden: BTreeSet<SharedString>,
+    /// Whether the Columns menu is open.
+    pub columns_menu_open: bool,
 }
 
 impl Default for DataTableState {
@@ -44,6 +54,8 @@ impl Default for DataTableState {
             sort: None,
             selected: BTreeSet::new(),
             page: 1,
+            hidden: BTreeSet::new(),
+            columns_menu_open: false,
         }
     }
 }
@@ -56,6 +68,7 @@ pub struct DataColumn<R> {
     align_end: bool,
     cell: Box<dyn Fn(&R) -> AnyElement + 'static>,
     compare: Option<Compare<R>>,
+    hideable: bool,
 }
 
 impl<R: 'static> DataColumn<R> {
@@ -72,7 +85,15 @@ impl<R: 'static> DataColumn<R> {
             align_end: false,
             cell: Box::new(move |row| cell(row).into_any_element()),
             compare: None,
+            hideable: true,
         }
+    }
+
+    /// Whether the Columns menu lists the column, so it can be hidden. On by default; turn
+    /// it off for columns such as row actions.
+    pub fn hideable(mut self, hideable: bool) -> Self {
+        self.hideable = hideable;
+        self
     }
 
     pub fn width(mut self, width: Pixels) -> Self {
@@ -110,6 +131,7 @@ pub struct DataTable<R: 'static> {
     on_change: Option<ChangeHandler>,
     filter: Option<(Entity<TextInput>, Box<dyn Fn(&R, &str) -> bool + 'static>)>,
     selectable: bool,
+    column_menu: bool,
     page_size: usize,
     empty: SharedString,
 }
@@ -132,6 +154,7 @@ impl<R: 'static> DataTable<R> {
             on_change: None,
             filter: None,
             selectable: false,
+            column_menu: false,
             page_size: 10,
             empty: "No results.".into(),
         }
@@ -153,6 +176,13 @@ impl<R: 'static> DataTable<R> {
     /// Adds a checkbox column. The header checkbox selects or clears the current page.
     pub fn selectable(mut self, selectable: bool) -> Self {
         self.selectable = selectable;
+        self
+    }
+
+    /// Adds a Columns menu beside the filter, with a checkbox to show or hide each hideable
+    /// column.
+    pub fn column_menu(mut self, column_menu: bool) -> Self {
+        self.column_menu = column_menu;
         self
     }
 
@@ -234,7 +264,13 @@ impl<R: 'static> RenderOnce for DataTable<R> {
             .filter(|row| state.selected.contains(&(self.row_key)(row)))
             .count();
 
-        let mut table = Table::new();
+        // Hidden columns drop out of the table but stay in the Columns menu.
+        let (shown, all_columns): (Vec<&DataColumn<R>>, &Vec<DataColumn<R>>) = (
+            self.columns.iter().filter(|column| !state.hidden.contains(&column.id)).collect(),
+            &self.columns,
+        );
+
+        let mut table = Table::new().id(ElementId::NamedChild(std::sync::Arc::new(self.id.clone()), "table".into()));
         let mut header: Vec<AnyElement> = Vec::new();
         if self.selectable {
             table = table.column(TableColumn::new("").width(SELECT_COLUMN_WIDTH));
@@ -256,7 +292,7 @@ impl<R: 'static> RenderOnce for DataTable<R> {
                     .into_any_element(),
             );
         }
-        for column in &self.columns {
+        for column in &shown {
             let mut table_column = TableColumn::new(column.header.clone());
             if let Some(width) = column.width {
                 table_column = table_column.width(width);
@@ -275,11 +311,6 @@ impl<R: 'static> RenderOnce for DataTable<R> {
                 .as_ref()
                 .filter(|(id, _)| id == &column.id)
                 .map(|(_, direction)| *direction);
-            let icon = match direction {
-                None => ARROW_UP_DOWN,
-                Some(SortDirection::Ascending) => ARROW_UP,
-                Some(SortDirection::Descending) => ARROW_DOWN,
-            };
             let id = column.id.clone();
             // A second click flips the order; sorting starts over on the first page.
             let toggle = emit(Box::new(move |state| {
@@ -290,34 +321,14 @@ impl<R: 'static> RenderOnce for DataTable<R> {
                 state.sort = Some((id.clone(), next));
                 state.page = 1;
             }));
-            let button = Button::new(
-                ElementId::Name(format!("sort-{}", column.id).into()),
-                column.header.clone(),
-            )
-            .variant(ButtonVariant::Ghost)
-            .size(ButtonSize::Sm)
-            .trailing(
-                svg()
-                    .data(icon)
-                    .flex_none()
-                    .size(px(16.0))
-                    .text_color(if direction.is_some() {
-                        foreground
-                    } else {
-                        muted_foreground
-                    }),
-            )
-            .on_click(move |_, window, cx| toggle(window, cx));
+            // shadcn's header is a default-size ghost button with an up-down arrow, whatever
+            // the order.
             header.push(
-                div()
-                    .map(|this| {
-                        if column.align_end {
-                            this.mr(SORT_BUTTON_INSET)
-                        } else {
-                            this.ml(SORT_BUTTON_INSET)
-                        }
-                    })
-                    .child(button)
+                Button::new(ElementId::Name(format!("sort-{}", column.id).into()), column.header.clone())
+                    .variant(ButtonVariant::Ghost)
+                    .size(ButtonSize::Md)
+                    .trailing(icon(ARROW_UP_DOWN).text_color(foreground))
+                    .on_click(move |_, window, cx| toggle(window, cx))
                     .into_any_element(),
             );
         }
@@ -340,7 +351,7 @@ impl<R: 'static> RenderOnce for DataTable<R> {
                         .into_any_element(),
                 );
             }
-            cells.extend(self.columns.iter().map(|column| (column.cell)(row)));
+            cells.extend(shown.iter().map(|column| (column.cell)(row)));
             table = if selected {
                 table.selected_row(cells)
             } else {
@@ -348,6 +359,7 @@ impl<R: 'static> RenderOnce for DataTable<R> {
             };
         }
 
+        // `h-24 text-center` across every column.
         let empty = (filtered == 0).then(|| {
             div()
                 .flex()
@@ -359,16 +371,64 @@ impl<R: 'static> RenderOnce for DataTable<R> {
                 .child(self.empty.clone())
         });
 
+        let columns_menu = self.column_menu.then(|| {
+            let open = emit(Box::new(|state| state.columns_menu_open = !state.columns_menu_open));
+            let trigger = Button::new("columns", "Columns")
+                .variant(ButtonVariant::Outline)
+                .size(ButtonSize::Md)
+                .trailing(icon(CHEVRON_DOWN).text_color(foreground));
+            all_columns.iter().filter(|column| column.hideable).fold(
+                DropdownMenu::new("columns-menu", state.columns_menu_open)
+                    .trigger(trigger)
+                    .align(Align::End)
+                    .width(COLUMNS_MENU_WIDTH)
+                    .on_open_change(move |_, window, cx| open(window, cx)),
+                |menu, column| {
+                    let id = column.id.clone();
+                    let toggle = emit(Box::new(move |state| {
+                        if !state.hidden.remove(&id) {
+                            state.hidden.insert(id.clone());
+                        }
+                    }));
+                    // The menu lists column ids, capitalized like shadcn's `capitalize`.
+                    let mut label = column.id.to_string();
+                    if let Some(first) = label.get(..1) {
+                        label = first.to_uppercase() + &label[1..];
+                    }
+                    menu.item(
+                        MenuItem::new(label)
+                            .checked(!state.hidden.contains(&column.id))
+                            .close_on_select(false)
+                            .on_select(move |_, window, cx| toggle(window, cx)),
+                    )
+                },
+            )
+        });
+
+        let toolbar = (self.filter.is_some() || columns_menu.is_some()).then(|| {
+            div()
+                .flex()
+                .items_center()
+                .py_4()
+                .when_some(self.filter.as_ref().map(|(input, _)| input.clone()), |this, input| {
+                    this.child(div().w(FILTER_WIDTH).max_w_full().child(input))
+                })
+                .when_some(columns_menu, |this, menu| this.child(div().ml_auto().child(menu)))
+        });
+
         let previous = emit(Box::new(move |state| state.page = page - 1));
         let next = emit(Box::new(move |state| state.page = page + 1));
         let footer = div()
             .flex()
             .items_center()
+            .justify_end()
             .gap_2()
+            .py_4()
             .child(
                 div()
                     .flex_1()
                     .text_sm()
+                    .line_height(px(20.0))
                     .text_color(muted_foreground)
                     .when(self.selectable, |this| {
                         this.child(format!("{selected_count} of {filtered} row(s) selected."))
@@ -394,13 +454,11 @@ impl<R: 'static> RenderOnce for DataTable<R> {
             .w_full()
             .flex()
             .flex_col()
-            .gap_3()
-            .when_some(self.filter.map(|(input, _)| input), |this, input| {
-                this.child(div().w(px(384.0)).max_w_full().child(input))
-            })
+            .children(toolbar)
             .child(
+                // `rounded-md border`.
                 div()
-                    .rounded(theme.radius)
+                    .rounded(theme.radius - px(2.0))
                     .border_1()
                     .border_color(theme.border)
                     .overflow_hidden()

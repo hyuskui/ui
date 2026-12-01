@@ -13,7 +13,7 @@ pub fn field_textarea(window: &mut Window, cx: &mut App) -> impl IntoElement {
         Textarea::new(cx).placeholder("Your feedback helps us improve...")
     });
 
-    div().w(px(360.)).child(
+    div().w(px(320.)).child(
         Field::new()
             .label("Feedback")
             .description("Share your thoughts about our service.")
