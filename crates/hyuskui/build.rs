@@ -17,6 +17,9 @@ struct Item {
     kind: String,
     description: String,
     dependencies: Vec<String>,
+    /// crates.io dependencies, in `cargo add` syntax such as `sha3@0.10`.
+    #[serde(default)]
+    crates: Vec<String>,
     files: Vec<String>,
 }
 
@@ -38,8 +41,8 @@ fn main() {
     let mut out = String::from("pub static ITEMS: &[Item] = &[\n");
     for item in &manifest.items {
         out.push_str(&format!(
-            "    Item {{ name: {:?}, kind: {:?}, description: {:?}, dependencies: &{:?}, files: &[\n",
-            item.name, item.kind, item.description, item.dependencies
+            "    Item {{ name: {:?}, kind: {:?}, description: {:?}, dependencies: &{:?}, crates: &{:?}, files: &[\n",
+            item.name, item.kind, item.description, item.dependencies, item.crates
         ));
         for file in &item.files {
             let source = registry.join(file);

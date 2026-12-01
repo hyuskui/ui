@@ -10,6 +10,8 @@ pub struct Item {
     pub kind: &'static str,
     pub description: &'static str,
     pub dependencies: &'static [&'static str],
+    /// crates.io dependencies in `cargo add` syntax, such as `sha3@0.10`.
+    pub crates: &'static [&'static str],
     pub files: &'static [File],
 }
 

@@ -82,10 +82,10 @@ export default async function ComponentPage({ params }: PageProps<"/docs/compone
               registers the module in <Code>src/ui/mod.rs</Code>.
             </P>
             {item.crates && item.crates.length > 0 && (
-              <>
-                <InlineCommand command={`cargo add ${item.crates.join(" ")}`} />
-                <P>The CLI copies files only, so add the crates this component uses yourself.</P>
-              </>
+              <P>
+                It also runs <Code>cargo add {item.crates.join(" ")}</Code> for the crates this component uses,
+                unless your <Code>Cargo.toml</Code> already lists them.
+              </P>
             )}
           </>
         }

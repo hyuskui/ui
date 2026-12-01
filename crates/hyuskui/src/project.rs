@@ -135,13 +135,38 @@ impl Project {
         Ok(())
     }
 
+    /// Runs `cargo add` for the crates.io dependencies of `items` and everything they depend on,
+    /// skipping crates the manifest already lists so a pinned version is never changed.
+    pub fn add_crates(&self, items: &[&Item]) -> Result<()> {
+        let manifest_path = self.root.join("Cargo.toml");
+        let manifest = fs::read_to_string(&manifest_path).unwrap_or_default();
+        let mut specs = Vec::new();
+        for item in items {
+            collect_crates(item, &mut specs);
+        }
+        specs.retain(|spec| !declares_dependency(&manifest, crate_name(spec)));
+        if specs.is_empty() {
+            return Ok(());
+        }
+
+        // Cargo sets $CARGO for subcommands, so this is the same toolchain that ran us.
+        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        let status = std::process::Command::new(cargo)
+            .arg("add")
+            .arg("--manifest-path")
+            .arg(&manifest_path)
+            .args(&specs)
+            .status()
+            .context("running `cargo add`")?;
+        if !status.success() {
+            bail!("`cargo add {}` failed; run it yourself to finish the install", specs.join(" "));
+        }
+        Ok(())
+    }
+
     pub fn check_gpui(&self) {
         let manifest = fs::read_to_string(self.root.join("Cargo.toml")).unwrap_or_default();
-        let has_gpui = manifest.lines().any(|line| {
-            let line = line.trim_start();
-            line.starts_with("gpui ") || line.starts_with("gpui=") || line.starts_with("gpui.")
-        });
-        if !has_gpui {
+        if !declares_dependency(&manifest, "gpui") {
             println!(
                 "\nnote: this crate does not depend on gpui yet. The components are tested against this \
                  Zed commit (build it with Rust {TESTED_RUST}):\n\n  \
@@ -215,6 +240,44 @@ impl Project {
     }
 }
 
+fn collect_crates(item: &Item, out: &mut Vec<&'static str>) {
+    for dependency in item.dependencies {
+        if let Some(dep) = registry::find(dependency) {
+            collect_crates(dep, out);
+        }
+    }
+    for spec in item.crates {
+        if !out.iter().any(|seen| crate_name(seen) == crate_name(spec)) {
+            out.push(spec);
+        }
+    }
+}
+
+/// `sha3@0.10` -> `sha3`.
+fn crate_name(spec: &str) -> &str {
+    spec.split('@').next().unwrap_or(spec)
+}
+
+/// Whether a manifest line declares `name`, as `name = ...`, `name.workspace = true` or a
+/// `[dependencies.name]` table. A line-level check, so it also counts dev and target deps.
+fn declares_dependency(manifest: &str, name: &str) -> bool {
+    manifest.lines().any(|line| {
+        let line = line.trim();
+        let key = line
+            .strip_prefix('[')
+            .and_then(|table| table.strip_suffix(']'))
+            .and_then(|table| table.rsplit_once('.'))
+            .map(|(section, key)| (section.ends_with("dependencies"), key));
+        match key {
+            Some((true, key)) => key.trim() == name,
+            Some((false, _)) => false,
+            None => line
+                .strip_prefix(name)
+                .is_some_and(|rest| rest.starts_with([' ', '=', '.', '\t'])),
+        }
+    })
+}
+
 fn declares_module(source: &str, name: &str) -> bool {
     source.lines().any(|line| {
         let line = line.trim();
@@ -274,6 +337,27 @@ mod tests {
     fn groups_with_existing_mods() {
         let out = insert_module("mod app;\n\nfn main() {}\n", "theme");
         assert_eq!(out, "mod app;\nmod theme;\n\nfn main() {}\n");
+    }
+
+    #[test]
+    fn detects_declared_dependencies() {
+        let manifest = "[package]\nname = \"app\"\n\n[dependencies]\nsha3 = \"0.10\"\ngpui.workspace = true\n\n[dependencies.serde]\nversion = \"1\"\n";
+        assert!(declares_dependency(manifest, "sha3"));
+        assert!(declares_dependency(manifest, "gpui"));
+        assert!(declares_dependency(manifest, "serde"));
+        assert!(!declares_dependency(manifest, "sha"));
+        assert!(!declares_dependency(manifest, "app"));
+        assert!(!declares_dependency(manifest, "package"));
+    }
+
+    #[test]
+    fn collects_crates_from_dependencies() {
+        let onchain = registry::find("onchain").expect("registry has onchain");
+        let mut specs = Vec::new();
+        collect_crates(onchain, &mut specs);
+        collect_crates(onchain, &mut specs);
+        assert_eq!(specs, ["sha3@0.10"]);
+        assert_eq!(crate_name("sha3@0.10"), "sha3");
     }
 
     #[test]

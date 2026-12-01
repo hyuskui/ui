@@ -65,8 +65,8 @@ export default async function CryptoElementPage({ params }: PageProps<"/docs/cry
           <Step title="Add the crates">
             <InlineCommand command={cargoAdd(element.crates)} />
             <P>
-              <Code>onchain.rs</Code> hashes addresses with Keccak-256 for their EIP-55 checksum. The CLI copies
-              files only, so add the crate yourself.
+              <Code>onchain.rs</Code> hashes addresses with Keccak-256 for their EIP-55 checksum.{" "}
+              <Code>cargo hyuskui add</Code> runs this for you; you need it only when copying the files by hand.
             </P>
           </Step>
         )}
