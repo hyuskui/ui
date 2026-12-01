@@ -17,6 +17,8 @@ export const chartTypes = [
   { slug: "radar", title: "Radar Charts", label: "Radar Chart" },
   { slug: "radial", title: "Radial Charts", label: "Radial Chart" },
   { slug: "tooltip", title: "Tooltips", label: "Tooltip" },
+  { slug: "orderbook", title: "Order Book", label: "Order Book" },
+  { slug: "portfolio", title: "Portfolio", label: "Portfolio Chart" },
 ] as const;
 
 export type ChartType = (typeof chartTypes)[number];

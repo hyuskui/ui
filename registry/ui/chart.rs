@@ -7,6 +7,7 @@
 //! - [`shape`]: turns points into GPUI paths (curves, pie sectors).
 //! - [`Chart`], [`PieChart`], [`RadarChart`] and [`RadialChart`]: ready-made charts with
 //!   axes, tooltips and legends.
+//! - [`OrderBook`] and [`PortfolioChart`]: market blocks, ported from spectrum-ui (Apache-2.0).
 
 use std::cell::{Cell, RefCell};
 use std::f32::consts::TAU;
@@ -15,7 +16,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnimationExt, App, Background, Global, BorderStyle, Bounds, ContentMask, Corners, ElementId, FontWeight, Hsla, LineCap, LineJoin, PaintQuad,
+    Animation, AnimationExt, App, Background, Global, BorderStyle, Bounds, ContentMask, Corners, ElementId, Entity, FontWeight, Hsla, LineCap, LineJoin, PaintQuad,
     PathBuilder, PathStyle, Pixels, SharedString, StrokeOptions, TextAlign, TextRun, Window, canvas, div, fill, hsla,
     linear_color_stop, linear_gradient, point, prelude::*, px, relative, svg,
 };
@@ -2259,6 +2260,1148 @@ pub mod shape {
 
     fn pt(x: f32, y: f32) -> Point<Pixels> {
         point(px(x), px(y))
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Markets: an order book ladder and a portfolio chart.
+//
+// Ported from spectrum-ui's Order Book and Portfolio Chart blocks
+// (https://github.com/arihantcodes/spectrum-ui, Apache-2.0), including its seeded sample data,
+// so the numbers match the originals.
+// ---------------------------------------------------------------------------------------------
+
+/// Rising, bid and profit green, as in spectrum-ui.
+pub fn market_up(theme: &Theme) -> Hsla {
+    if is_dark(theme) { rgb_hex(0x34d399) } else { rgb_hex(0x059669) }
+}
+
+/// Falling, ask and loss red, as in spectrum-ui.
+pub fn market_down(theme: &Theme) -> Hsla {
+    if is_dark(theme) { rgb_hex(0xfb7185) } else { rgb_hex(0xe11d48) }
+}
+
+fn is_dark(theme: &Theme) -> bool {
+    theme.background.l < 0.5
+}
+
+fn rgb_hex(hex: u32) -> Hsla {
+    gpui::rgb(hex).into()
+}
+
+/// A small seeded random generator (mulberry32), so sample data is the same on every load and
+/// matches spectrum-ui's JavaScript bit for bit.
+pub fn mulberry32(seed: u32) -> impl FnMut() -> f64 {
+    let mut a = seed;
+    move || {
+        a = a.wrapping_add(0x6d2b_79f5);
+        let mut t = (a ^ (a >> 15)).wrapping_mul(1 | a);
+        t = t.wrapping_add((t ^ (t >> 7)).wrapping_mul(61 | t)) ^ t;
+        f64::from(t ^ (t >> 14)) / 4_294_967_296.0
+    }
+}
+
+fn round2(value: f64) -> f64 {
+    (value * 100.0).round() / 100.0
+}
+
+/// Groups an integer's digits in threes: `1234567` becomes `1,234,567`.
+fn group_thousands(digits: &str) -> String {
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (ix, ch) in digits.chars().enumerate() {
+        if ix > 0 && (digits.len() - ix) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// `$3,842.60`: two decimals, or four under a dollar.
+pub fn format_money(value: f64) -> SharedString {
+    let digits = if value.abs() >= 1.0 { 2 } else { 4 };
+    let text = format!("{:.*}", digits, value.abs());
+    let (int, frac) = text.split_once('.').unwrap_or((&text, ""));
+    let sign = if value < 0.0 { "-" } else { "" };
+    format!("{sign}${}.{frac}", group_thousands(int)).into()
+}
+
+/// `$96.82K`: thousands, millions and billions with up to two decimals.
+pub fn format_money_compact(value: f64) -> SharedString {
+    let sign = if value < 0.0 { "-" } else { "" };
+    format!("{sign}${}", compact_number(value.abs(), 2)).into()
+}
+
+/// `8.3K`, `816`: a size with a K, M or B suffix and at most `decimals` decimals.
+fn compact_number(value: f64, decimals: usize) -> String {
+    let (scaled, suffix) = match value.abs() {
+        v if v >= 1e12 => (value / 1e12, "T"),
+        v if v >= 1e9 => (value / 1e9, "B"),
+        v if v >= 1e6 => (value / 1e6, "M"),
+        v if v >= 1e3 => (value / 1e3, "K"),
+        _ => (value, ""),
+    };
+    let mut text = format!("{scaled:.decimals$}");
+    if text.contains('.') {
+        text = text.trim_end_matches('0').trim_end_matches('.').to_string();
+    }
+    format!("{text}{suffix}")
+}
+
+/// An order size: one decimal from 100 up, two below, as spectrum-ui shows them.
+fn compact_size(value: f64) -> String {
+    compact_number(value, if value >= 100.0 { 1 } else { 2 })
+}
+
+/// `+45.44%`, `−5.33%` (with a true minus sign).
+pub fn format_signed_pct(value: f64) -> SharedString {
+    let sign = if value > 0.0 { "+" } else if value < 0.0 { "\u{2212}" } else { "" };
+    format!("{sign}{:.2}%", value.abs()).into()
+}
+
+const MONTH_NAMES: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/// The calendar date of a day counted from 1970-01-01 (Howard Hinnant's `civil_from_days`).
+fn civil_from_days(day: i64) -> (i64, usize, i64) {
+    let z = day + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    (y, (m - 1) as usize, d)
+}
+
+/// Days from 1970-01-01 to a calendar date (`month` counts from 1).
+pub fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    let (m, d) = (i64::from(month), i64::from(day));
+    let y = if m <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// `Aug 21`.
+pub fn date_short(day: i64) -> SharedString {
+    let (_, month, d) = civil_from_days(day);
+    format!("{} {d}", MONTH_NAMES[month]).into()
+}
+
+/// `Aug 21, 2026`.
+pub fn date_full(day: i64) -> SharedString {
+    let (y, month, d) = civil_from_days(day);
+    format!("{} {d}, {y}", MONTH_NAMES[month]).into()
+}
+
+/// Round tick values for a price axis, about `target` of them (spectrum-ui's `niceTicks`).
+fn price_ticks(lo: f64, hi: f64, target: usize) -> Vec<f64> {
+    if !lo.is_finite() || !hi.is_finite() || hi <= lo {
+        return vec![lo];
+    }
+    let raw = (hi - lo) / target as f64;
+    let magnitude = 10f64.powf(raw.log10().floor());
+    let norm = raw / magnitude;
+    let step = magnitude
+        * if norm >= 7.5 {
+            10.0
+        } else if norm >= 3.5 {
+            5.0
+        } else if norm >= 2.25 {
+            2.5
+        } else if norm >= 1.5 {
+            2.0
+        } else {
+            1.0
+        };
+    let mut ticks = Vec::new();
+    let mut value = (lo / step).ceil() * step;
+    while value <= hi + step * 0.001 {
+        ticks.push((value / step).round() * step);
+        value += step;
+    }
+    ticks
+}
+
+/// A price on an axis: compact from $10K up.
+fn axis_price(value: f64) -> SharedString {
+    if value.abs() >= 10_000.0 { format_money_compact(value) } else { format_money(value) }
+}
+
+/// Paints one line of monospaced text with its left edge at `x` and its middle at `y`, or with
+/// its center at `x` when `centered`. Returns the text's width.
+#[allow(clippy::too_many_arguments)]
+fn paint_mono(
+    window: &mut Window,
+    cx: &mut App,
+    text: SharedString,
+    x: f32,
+    y: f32,
+    size: f32,
+    color: Hsla,
+    weight: FontWeight,
+    centered: bool,
+) -> f32 {
+    let run = TextRun {
+        len: text.len(),
+        font: gpui::Font { weight, ..gpui::font(MONO) },
+        color,
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let line = window.text_system().shape_line(text, px(size), &[run], None);
+    let width = f32::from(line.width);
+    let line_height = size * 1.4;
+    let left = if centered { x - width / 2.0 } else { x };
+    line.paint(point(px(left), px(y - line_height / 2.0)), px(line_height), TextAlign::Left, None, window, cx).ok();
+    width
+}
+
+/// Adds `points` to a stroke path as dashes `on` long with `off` gaps, measured along the line.
+fn dash(builder: &mut PathBuilder, points: &[(f32, f32)], on: f32, off: f32) {
+    let period = on + off;
+    let mut walked = 0.0f32;
+    for pair in points.windows(2) {
+        let ((x0, y0), (x1, y1)) = (pair[0], pair[1]);
+        let length = (x1 - x0).hypot(y1 - y0);
+        if length <= f32::EPSILON {
+            continue;
+        }
+        let mut at = 0.0;
+        while at < length {
+            let phase = (walked + at) % period;
+            let (drawing, left) = if phase < on { (true, on - phase) } else { (false, period - phase) };
+            let end = (at + left).min(length);
+            if drawing {
+                let lerp = |s: f32| (x0 + (x1 - x0) * s / length, y0 + (y1 - y0) * s / length);
+                let (a, b) = (lerp(at), lerp(end));
+                builder.move_to(point(px(a.0), px(a.1)));
+                builder.line_to(point(px(b.0), px(b.1)));
+            }
+            at = end;
+        }
+        walked += length;
+    }
+}
+
+fn stroke_builder(width: f32) -> PathBuilder {
+    PathBuilder::fill().with_style(PathStyle::Stroke(StrokeOptions {
+        line_width: width,
+        line_cap: LineCap::Round,
+        line_join: LineJoin::Round,
+        ..Default::default()
+    }))
+}
+
+/// One price level of an order book: the price, the size resting there, and the running total
+/// from the spread out to this level.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BookLevel {
+    pub price: f64,
+    pub size: f64,
+    pub total: f64,
+}
+
+/// The two sides of an order book, best price first on each side.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Book {
+    pub mid: f64,
+    pub bids: Vec<BookLevel>,
+    pub asks: Vec<BookLevel>,
+}
+
+impl Book {
+    /// A book from `(price, size)` pairs, best price first. Totals are summed for you.
+    pub fn new(mid: f64, bids: impl IntoIterator<Item = (f64, f64)>, asks: impl IntoIterator<Item = (f64, f64)>) -> Self {
+        let side = |levels: Vec<(f64, f64)>| {
+            let mut total = 0.0;
+            levels
+                .into_iter()
+                .map(|(price, size)| {
+                    total += size;
+                    BookLevel { price, size, total }
+                })
+                .collect()
+        };
+        Self { mid, bids: side(bids.into_iter().collect()), asks: side(asks.into_iter().collect()) }
+    }
+
+    /// A seeded sample book around `mid`: `levels` per side, `tick` apart (6 bps of the mid by
+    /// default), sizes growing with distance and the odd large order.
+    pub fn sample(mid: f64, seed: u32, levels: usize, tick: Option<f64>, depth: f64) -> Self {
+        let mut rand = mulberry32(seed);
+        let step = tick.unwrap_or_else(|| round2(mid * 0.0006).max(0.01));
+        let mut side = |direction: f64| {
+            let mut total = 0.0;
+            (0..levels)
+                .map(|i| {
+                    let distance = (i + 1) as f64 / levels as f64;
+                    let base = depth * (0.18 + distance * 0.9);
+                    let whale = if rand() > 0.87 { 2.4 } else { 1.0 };
+                    let size = (base * (0.55 + rand() * 0.9) * whale).round();
+                    total += size;
+                    BookLevel { price: round2(mid + direction * step * (i + 1) as f64), size, total }
+                })
+                .collect::<Vec<_>>()
+        };
+        let asks = side(1.0);
+        let bids = side(-1.0);
+        Self { mid, bids, asks }
+    }
+
+    /// The gap between the best ask and the best bid.
+    pub fn spread(&self) -> f64 {
+        let bid = self.bids.first().map_or(self.mid, |level| level.price);
+        let ask = self.asks.first().map_or(self.mid, |level| level.price);
+        ask - bid
+    }
+
+    /// The same book with every size nudged by up to ±20%, as a stand-in for a live feed.
+    fn jittered(&self, tick: u32) -> Self {
+        let mut rand = mulberry32(0xb00c_u32.wrapping_add(tick));
+        let mut jitter = |levels: &[BookLevel]| {
+            let mut total = 0.0;
+            levels
+                .iter()
+                .map(|level| {
+                    let size = (level.size * (0.82 + rand() * 0.4)).round().max(1.0);
+                    total += size;
+                    BookLevel { size, total, ..*level }
+                })
+                .collect::<Vec<_>>()
+        };
+        let bids = jitter(&self.bids);
+        let asks = jitter(&self.asks);
+        Self { mid: self.mid, bids, asks }
+    }
+}
+
+/// Which side of the book a level is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BookSide {
+    Bid,
+    Ask,
+}
+
+#[derive(Default)]
+struct BookState {
+    hover: Option<(BookSide, usize)>,
+    tick: u32,
+    ticker: Option<gpui::Task<()>>,
+}
+
+const BOOK_ROW: f32 = 22.0;
+const BOOK_FLASH: Duration = Duration::from_millis(520);
+
+/// A trading ladder: asks above, bids below, a spread row between them, and a bar behind each
+/// level for the cumulative size out to it. Hovering a level highlights the depth up to it.
+/// With [`OrderBook::live`], sizes change every 1.4s and changed levels flash.
+#[derive(IntoElement)]
+pub struct OrderBook {
+    id: ElementId,
+    book: Book,
+    symbol: SharedString,
+    live: bool,
+    interval: Duration,
+}
+
+impl OrderBook {
+    pub fn new(id: impl Into<ElementId>, book: Book) -> Self {
+        Self { id: id.into(), book, symbol: "SOL".into(), live: false, interval: Duration::from_millis(1_400) }
+    }
+
+    /// The ticker shown in the header.
+    pub fn symbol(mut self, symbol: impl Into<SharedString>) -> Self {
+        self.symbol = symbol.into();
+        self
+    }
+
+    /// Simulates a live feed: a pulsing Live badge, sizes that change, and flashing levels.
+    pub fn live(mut self, live: bool) -> Self {
+        self.live = live;
+        self
+    }
+
+    /// How often a live book updates.
+    pub fn interval(mut self, interval: Duration) -> Self {
+        self.interval = interval;
+        self
+    }
+}
+
+impl RenderOnce for OrderBook {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let state = window.use_keyed_state(self.id.clone(), cx, |_, _| BookState::default());
+        if self.live && state.read(cx).ticker.is_none() {
+            let interval = self.interval;
+            state.update(cx, |state, cx| {
+                state.ticker = Some(cx.spawn(async move |this, cx| {
+                    loop {
+                        cx.background_executor().timer(interval).await;
+                        let ticked = this.update(cx, |state, cx| {
+                            state.tick = state.tick.wrapping_add(1);
+                            cx.notify();
+                        });
+                        if ticked.is_err() {
+                            break;
+                        }
+                    }
+                }));
+            });
+        }
+        let (hover, tick) = {
+            let state = state.read(cx);
+            (state.hover, if self.live { state.tick } else { 0 })
+        };
+
+        let theme = cx.theme().clone();
+        let (up, down) = (market_up(&theme), market_down(&theme));
+        let book = if tick == 0 { self.book.clone() } else { self.book.jittered(tick) };
+
+        // Each update flashes about a third of the levels, picked by the same seeded draw.
+        let mut flashed = Vec::new();
+        if tick > 0 {
+            let mut rand = mulberry32(0xf1a5_u32.wrapping_add(tick));
+            for (side, len) in [(BookSide::Bid, book.bids.len()), (BookSide::Ask, book.asks.len())] {
+                for ix in 0..len {
+                    if rand() > 0.62 {
+                        flashed.push((side, ix));
+                    }
+                }
+            }
+        }
+
+        let max_total = book
+            .bids
+            .last()
+            .map_or(1.0, |level| level.total)
+            .max(book.asks.last().map_or(1.0, |level| level.total))
+            .max(1.0);
+        let spread = book.spread();
+        let spread_digits = if book.mid >= 100.0 {
+            2
+        } else if book.mid >= 1.0 {
+            3
+        } else {
+            5
+        };
+
+        let row = |side: BookSide, ix: usize, level: BookLevel| {
+            let color = if side == BookSide::Bid { up } else { down };
+            let depth = (level.total / max_total).max(0.02) as f32;
+            let highlighted = hover.is_some_and(|(s, h)| s == side && ix <= h);
+            let state = state.clone();
+            let id = match side {
+                BookSide::Bid => ElementId::NamedInteger("bid".into(), ix as u64),
+                BookSide::Ask => ElementId::NamedInteger("ask".into(), ix as u64),
+            };
+            div()
+                .id(id)
+                .relative()
+                .flex()
+                .items_center()
+                .h(px(BOOK_ROW))
+                .px(px(8.0))
+                .on_hover(move |hovered, _, cx| {
+                    state.update(cx, |state, cx| {
+                        let next = match (*hovered, state.hover) {
+                            (true, _) => Some((side, ix)),
+                            (false, Some(owner)) if owner == (side, ix) => None,
+                            (false, other) => other,
+                        };
+                        if state.hover != next {
+                            state.hover = next;
+                            cx.notify();
+                        }
+                    });
+                })
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(1.0))
+                        .bottom(px(1.0))
+                        .left(px(4.0))
+                        .right(px(4.0))
+                        .flex()
+                        .justify_end()
+                        .child(
+                            div()
+                                .h_full()
+                                .w(relative(depth))
+                                .rounded(px(3.0))
+                                .bg(color.opacity(if highlighted { 0.28 } else { 0.13 })),
+                        ),
+                )
+                .when(flashed.contains(&(side, ix)), |this| {
+                    this.child(
+                        div().absolute().inset_0().bg(color).with_animation(
+                            ElementId::NamedInteger("flash".into(), u64::from(tick)),
+                            Animation::new(BOOK_FLASH).with_easing(|t| 1.0 - (1.0 - t).powi(2)),
+                            |this, t| this.opacity(0.2 * (1.0 - t)),
+                        ),
+                    )
+                })
+                .child(div().relative().w(relative(0.38)).text_color(color).child(format_money(level.price)))
+                .child(
+                    div()
+                        .relative()
+                        .w(relative(0.31))
+                        .flex()
+                        .justify_end()
+                        .text_color(theme.foreground.opacity(0.8))
+                        .child(compact_size(level.size)),
+                )
+                .child(
+                    div()
+                        .relative()
+                        .w(relative(0.31))
+                        .flex()
+                        .justify_end()
+                        .text_color(theme.muted_foreground)
+                        .child(compact_size(level.total)),
+                )
+        };
+
+        let column = |label: &'static str, share: f32, end: bool| {
+            div().w(relative(share)).flex().when(end, |this| this.justify_end()).child(label)
+        };
+
+        let clear = state.clone();
+        div()
+            .id(self.id)
+            .w_full()
+            .overflow_hidden()
+            .rounded(px(12.0))
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.card)
+            .font_family(MONO)
+            .text_size(px(11.0))
+            .line_height(px(16.0))
+            .on_hover(move |hovered, _, cx| {
+                if !*hovered {
+                    clear.update(cx, |state, cx| {
+                        state.hover = None;
+                        cx.notify();
+                    });
+                }
+            })
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .px(px(10.0))
+                    .py(px(8.0))
+                    .border_b_1()
+                    .border_color(theme.border)
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(6.0))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme.foreground)
+                            .child(self.symbol.clone())
+                            .child(div().text_color(theme.muted_foreground).child("Order book")),
+                    )
+                    .when(self.live, |this| {
+                        this.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(4.0))
+                                .text_size(px(9.0))
+                                .text_color(theme.muted_foreground)
+                                .child(div().size(px(6.0)).rounded_full().bg(up).with_animation(
+                                    "book-live",
+                                    Animation::new(Duration::from_millis(2_200))
+                                        .repeat()
+                                        .with_easing(gpui::pulsating_between(0.0, 1.0)),
+                                    |this, t| this.opacity(t),
+                                ))
+                                .child("LIVE"),
+                        )
+                    }),
+            )
+            .child(
+                div()
+                    .flex()
+                    .px(px(8.0))
+                    .py(px(6.0))
+                    .text_size(px(9.5))
+                    .text_color(theme.muted_foreground)
+                    .child(column("PRICE", 0.38, false))
+                    .child(column("SIZE", 0.31, true))
+                    .child(column("TOTAL", 0.31, true)),
+            )
+            .child(div().flex().flex_col().children(
+                book.asks.iter().enumerate().rev().map(|(ix, level)| row(BookSide::Ask, ix, *level)),
+            ))
+            .child(
+                div()
+                    .my(px(4.0))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .px(px(8.0))
+                    .py(px(6.0))
+                    .border_y_1()
+                    .border_color(theme.border)
+                    .bg(theme.foreground.opacity(if is_dark(&theme) { 0.03 } else { 0.02 }))
+                    .child(div().font_weight(FontWeight::MEDIUM).text_color(theme.foreground).child(format_money(book.mid)))
+                    .child(div().text_size(px(10.0)).text_color(theme.muted_foreground).child(format!(
+                        "spread ${spread:.spread_digits$} · {:.3}%",
+                        spread / book.mid * 100.0
+                    ))),
+            )
+            .child(
+                div()
+                    .pb(px(4.0))
+                    .flex()
+                    .flex_col()
+                    .children(book.bids.iter().enumerate().map(|(ix, level)| row(BookSide::Bid, ix, *level))),
+            )
+    }
+}
+
+/// One day of a portfolio: the account value and the cost basis paid in so far.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PortfolioPoint {
+    /// Days since 1970-01-01.
+    pub day: i64,
+    pub value: f64,
+    pub basis: f64,
+}
+
+/// 420 seeded days of an account ending on Aug 21, 2026, with a deposit every 30 days that
+/// raises the basis by 4.5% of `start`.
+pub fn sample_portfolio(seed: u32, start: f64) -> Vec<PortfolioPoint> {
+    const LEN: i64 = 420;
+    let end = days_from_civil(2026, 8, 21);
+    let mut rand = mulberry32(seed);
+    let (mut value, mut basis) = (start, start);
+    (0..LEN)
+        .map(|i| {
+            if i > 0 && i % 30 == 0 {
+                let deposit = (start * 0.045).round();
+                basis += deposit;
+                value += deposit;
+            }
+            value = (value * (1.0 + (rand() - 0.47) * 0.021)).max(1.0);
+            PortfolioPoint { day: end - (LEN - 1 - i), value: value.round(), basis: basis.round() }
+        })
+        .collect()
+}
+
+/// A range button: its label and how many trailing days it shows (`None` for all).
+#[derive(Clone, Debug, PartialEq)]
+pub struct MarketRange {
+    pub label: SharedString,
+    pub days: Option<usize>,
+}
+
+impl MarketRange {
+    pub fn new(label: impl Into<SharedString>, days: Option<usize>) -> Self {
+        Self { label: label.into(), days }
+    }
+
+    /// 1W, 1M, 3M, 6M, 1Y and ALL.
+    pub fn defaults() -> Vec<Self> {
+        [("1W", Some(7)), ("1M", Some(30)), ("3M", Some(90)), ("6M", Some(180)), ("1Y", Some(365)), ("ALL", None)]
+            .into_iter()
+            .map(|(label, days)| Self::new(label, days))
+            .collect()
+    }
+}
+
+/// Percent below the running peak for each point, so 0 at every new high.
+pub fn drawdowns(points: &[PortfolioPoint]) -> Vec<f64> {
+    let mut peak = f64::NEG_INFINITY;
+    points
+        .iter()
+        .map(|p| {
+            peak = peak.max(p.value);
+            if peak > 0.0 { (p.value - peak) / peak * 100.0 } else { 0.0 }
+        })
+        .collect()
+}
+
+struct PortfolioState {
+    range: SharedString,
+    hover: Option<usize>,
+}
+
+/// Room around the plot: value labels sit on the right, dates below.
+const PF_TOP: f32 = 12.0;
+const PF_RIGHT: f32 = 66.0;
+const PF_BOTTOM: f32 = 22.0;
+const PF_LEFT: f32 = 12.0;
+/// Share of the plot height given to the drawdown strip under the value chart.
+const PF_DRAWDOWN_SHARE: f32 = 0.24;
+const PF_GAP: f32 = 14.0;
+const PF_AXIS_TEXT: f32 = 10.5;
+
+/// Account value against cost basis over time, with a range picker and, optionally, the
+/// drawdown from the running peak shaded in a strip underneath. Hover reads out any day.
+#[derive(IntoElement)]
+pub struct PortfolioChart {
+    id: ElementId,
+    data: Rc<Vec<PortfolioPoint>>,
+    label: SharedString,
+    ranges: Vec<MarketRange>,
+    default_range: SharedString,
+    drawdown: bool,
+    height: Pixels,
+}
+
+impl PortfolioChart {
+    pub fn new(id: impl Into<ElementId>, data: impl Into<Rc<Vec<PortfolioPoint>>>) -> Self {
+        Self {
+            id: id.into(),
+            data: data.into(),
+            label: "Portfolio".into(),
+            ranges: MarketRange::defaults(),
+            default_range: "1Y".into(),
+            drawdown: true,
+            height: px(400.0),
+        }
+    }
+
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = label.into();
+        self
+    }
+
+    pub fn ranges(mut self, ranges: impl IntoIterator<Item = MarketRange>) -> Self {
+        self.ranges = ranges.into_iter().collect();
+        self
+    }
+
+    /// The range selected at first, by label.
+    pub fn default_range(mut self, label: impl Into<SharedString>) -> Self {
+        self.default_range = label.into();
+        self
+    }
+
+    /// Whether to draw the drawdown strip under the value chart.
+    pub fn drawdown(mut self, drawdown: bool) -> Self {
+        self.drawdown = drawdown;
+        self
+    }
+
+    /// The plot's height, axes included.
+    pub fn height(mut self, height: Pixels) -> Self {
+        self.height = height;
+        self
+    }
+}
+
+impl RenderOnce for PortfolioChart {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let default_range = self.default_range.clone();
+        let state = window.use_keyed_state(self.id.clone(), cx, |_, _| PortfolioState { range: default_range, hover: None });
+        let theme = cx.theme().clone();
+        let (up, down) = (market_up(&theme), market_down(&theme));
+
+        let (range_label, hover) = {
+            let state = state.read(cx);
+            (state.range.clone(), state.hover)
+        };
+        let range = self
+            .ranges
+            .iter()
+            .find(|r| r.label == range_label)
+            .or(self.ranges.last())
+            .cloned()
+            .unwrap_or_else(|| MarketRange::new("ALL", None));
+        let view: Rc<Vec<PortfolioPoint>> = match range.days {
+            Some(days) if days < self.data.len() => Rc::new(self.data[self.data.len() - days..].to_vec()),
+            _ => self.data.clone(),
+        };
+        let n = view.len();
+        let hover = hover.filter(|&ix| ix < n);
+        let dd = Rc::new(drawdowns(&view));
+        let max_dd = dd.iter().copied().fold(0.0, f64::min);
+
+        let active_ix = hover.unwrap_or(n.saturating_sub(1));
+        let active = view.get(active_ix).copied();
+        let active_dd = dd.get(active_ix).copied().unwrap_or(0.0);
+        let pnl = active.map_or(0.0, |p| p.value - p.basis);
+        let pnl_pct = active.filter(|p| p.basis != 0.0).map_or(0.0, |p| pnl / p.basis * 100.0);
+        let readout = if pnl >= 0.0 { up } else { down };
+        let direction = match view.last() {
+            Some(last) if last.value < last.basis => down,
+            _ => up,
+        };
+
+        let stat = |label: &'static str, value: SharedString, color: Hsla| {
+            div()
+                .flex()
+                .gap(px(4.0))
+                .text_color(theme.muted_foreground)
+                .child(label)
+                .child(div().text_color(color).child(value))
+        };
+
+        let header = div()
+            .mb(px(12.0))
+            .flex()
+            .flex_wrap()
+            .items_start()
+            .justify_between()
+            .gap_x(px(16.0))
+            .gap_y(px(12.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .text_size(px(12.0))
+                            .line_height(px(16.0))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme.foreground)
+                            .child(self.label.clone()),
+                    )
+                    .child(
+                        div()
+                            .mt(px(4.0))
+                            .flex()
+                            .items_end()
+                            .gap(px(10.0))
+                            .child(
+                                div()
+                                    .text_size(px(26.0))
+                                    .line_height(px(32.0))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(theme.foreground)
+                                    .child(format_money_compact(active.map_or(0.0, |p| p.value))),
+                            )
+                            .child(
+                                div().mb(px(4.0)).text_size(px(12.0)).line_height(px(16.0)).text_color(readout).child(format!(
+                                    "{}{} ({})",
+                                    if pnl >= 0.0 { "+" } else { "\u{2212}" },
+                                    format_money_compact(pnl.abs()),
+                                    format_signed_pct(pnl_pct)
+                                )),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .mt(px(6.0))
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_x(px(12.0))
+                            .text_size(px(10.5))
+                            .line_height(px(14.0))
+                            .child(
+                                div()
+                                    .text_color(theme.muted_foreground)
+                                    .child(active.map_or_else(SharedString::default, |p| date_full(p.day))),
+                            )
+                            .child(stat("Basis", format_money_compact(active.map_or(0.0, |p| p.basis)), theme.foreground))
+                            .child(stat(
+                                "Drawdown",
+                                format!("{active_dd:.2}%").into(),
+                                if active_dd < -0.05 { down } else { theme.foreground },
+                            ))
+                            .child(stat("Max DD", format!("{max_dd:.2}%").into(), theme.foreground)),
+                    ),
+            )
+            .child(range_selector(&self.ranges, &range.label, state.clone(), &theme));
+
+        // The canvas reports where it was laid out, so pointer positions can become days.
+        let bounds = Rc::new(Cell::new(None::<Bounds<Pixels>>));
+        let progress = Rc::new(Cell::new(1.0f32));
+        let show_dd = self.drawdown;
+        let plot = {
+            let (bounds, progress, view, dd, theme) = (bounds.clone(), progress.clone(), view.clone(), dd.clone(), theme.clone());
+            canvas(
+                move |b, _, _| bounds.set(Some(b)),
+                move |b, _, window, cx| {
+                    let style = PortfolioPaint { up: direction, down, show_dd, hover, max_dd, t: progress.get() };
+                    paint_portfolio(window, cx, b, &view, &dd, style, &theme);
+                },
+            )
+            .absolute()
+            .size_full()
+        };
+
+        let pointer = {
+            let (state, bounds) = (state.clone(), bounds.clone());
+            move |position: gpui::Point<Pixels>, cx: &mut App| {
+                let Some(b) = bounds.get() else { return };
+                if n == 0 {
+                    return;
+                }
+                let x = f32::from(position.x - b.origin.x);
+                let plot_w = (f32::from(b.size.width) - PF_RIGHT - PF_LEFT).max(1.0);
+                let step = plot_w / n as f32;
+                let next = Some((((x - PF_LEFT) / step).floor().max(0.0) as usize).min(n - 1));
+                state.update(cx, |state, cx| {
+                    if state.hover != next {
+                        state.hover = next;
+                        cx.notify();
+                    }
+                });
+            }
+        };
+        let clear = state.clone();
+        let intro_key = data_key(view.iter().map(|p| &p.value), (range.label.to_string(), show_dd));
+
+        div()
+            .id(self.id)
+            .w_full()
+            .flex()
+            .flex_col()
+            .font_family(MONO)
+            .child(header)
+            .child(
+                div()
+                    .id("portfolio-plot")
+                    .relative()
+                    .w_full()
+                    .h(self.height)
+                    .on_mouse_move(move |event, _, cx| pointer(event.position, cx))
+                    .on_hover(move |hovered, _, cx| {
+                        if !*hovered {
+                            clear.update(cx, |state, cx| {
+                                state.hover = None;
+                                cx.notify();
+                            });
+                        }
+                    })
+                    .child(div().absolute().size_full().child(plot).with_animation(
+                        ("portfolio-intro", intro_key as usize),
+                        Animation::new(Duration::from_millis(900)).with_easing(|t| cubic_bezier(0.22, 1.0, 0.36, 1.0, t)),
+                        move |this, t| {
+                            progress.set(t);
+                            this
+                        },
+                    )),
+            )
+    }
+}
+
+/// The 1W … ALL pill: the selected range sits on a raised chip.
+fn range_selector(
+    ranges: &[MarketRange],
+    selected: &SharedString,
+    state: Entity<PortfolioState>,
+    theme: &Theme,
+) -> impl IntoElement {
+    let dark = is_dark(theme);
+    div()
+        .flex()
+        .items_center()
+        .p(px(2.0))
+        .rounded_full()
+        .bg(theme.foreground.opacity(if dark { 0.07 } else { 0.045 }))
+        .children(ranges.iter().enumerate().map(|(ix, range)| {
+            let active = &range.label == selected;
+            let (state, label) = (state.clone(), range.label.clone());
+            div()
+                .id(("portfolio-range", ix))
+                .px(px(10.0))
+                .py(px(4.0))
+                .rounded_full()
+                .text_size(px(11.0))
+                .line_height(px(11.0))
+                .cursor_pointer()
+                .when(active, |this| {
+                    this.text_color(theme.foreground)
+                        .bg(if dark { theme.foreground.opacity(0.12) } else { theme.background })
+                        .border_1()
+                        .border_color(theme.foreground.opacity(if dark { 0.1 } else { 0.06 }))
+                        .shadow_sm()
+                })
+                .when(!active, |this| {
+                    this.border_1()
+                        .border_color(gpui::transparent_black())
+                        .text_color(theme.muted_foreground)
+                        .hover(|this| this.text_color(theme.foreground.opacity(0.85)))
+                })
+                .on_click(move |_, _, cx| {
+                    state.update(cx, |state, cx| {
+                        state.range = label.clone();
+                        state.hover = None;
+                        cx.notify();
+                    });
+                })
+                .child(range.label.clone())
+        }))
+}
+
+#[derive(Clone, Copy)]
+struct PortfolioPaint {
+    /// The value line's color: green while above basis at the end of the range, else red.
+    up: Hsla,
+    down: Hsla,
+    show_dd: bool,
+    hover: Option<usize>,
+    max_dd: f64,
+    /// Intro progress, 0 to 1: the value line draws in left to right.
+    t: f32,
+}
+
+fn paint_portfolio(
+    window: &mut Window,
+    cx: &mut App,
+    b: Bounds<Pixels>,
+    view: &[PortfolioPoint],
+    dd: &[f64],
+    style: PortfolioPaint,
+    theme: &Theme,
+) {
+    let n = view.len();
+    if n == 0 {
+        return;
+    }
+    let (ox, oy) = (f32::from(b.origin.x), f32::from(b.origin.y));
+    let (w, h) = (f32::from(b.size.width).max(260.0), f32::from(b.size.height));
+    let (x0, x1) = (ox + PF_LEFT, ox + w - PF_RIGHT);
+    let plot_w = (x1 - x0).max(1.0);
+    let (inner_top, inner_bottom) = (oy + PF_TOP, oy + h - PF_BOTTOM);
+    let dd_h = if style.show_dd { (inner_bottom - inner_top) * PF_DRAWDOWN_SHARE } else { 0.0 };
+    let value_top = inner_top;
+    let value_bottom = inner_bottom - if style.show_dd { dd_h + PF_GAP } else { 0.0 };
+    let dd_top = inner_bottom - dd_h;
+    let step = plot_w / n as f32;
+    let cx_at = |i: usize| x0 + step * (i as f32 + 0.5);
+
+    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+    for p in view {
+        lo = lo.min(p.value.min(p.basis));
+        hi = hi.max(p.value.max(p.basis));
+    }
+    let pad = match (hi - lo) * 0.12 {
+        pad if pad > 0.0 => pad,
+        _ if hi.abs() > 0.0 => hi.abs() * 0.05,
+        _ => 1.0,
+    };
+    let (lo, hi) = (lo - pad, hi + pad);
+    let value_y = |v: f64| value_bottom - ((v - lo) / (hi - lo)) as f32 * (value_bottom - value_top);
+    let max_dd = style.max_dd.abs().max(1.0);
+    let dd_y = |v: f64| dd_top + (v.abs() / max_dd) as f32 * dd_h;
+
+    let muted = theme.muted_foreground;
+    let grid = theme.foreground.opacity(0.12);
+
+    // Gridlines and value labels on the right.
+    for tick in price_ticks(lo, hi, 4) {
+        let y = value_y(tick);
+        if y < value_top - 1.0 || y > value_bottom + 1.0 {
+            continue;
+        }
+        let mut builder = stroke_builder(1.0);
+        dash(&mut builder, &[(x0, y), (x1, y)], 2.0, 4.0);
+        if let Ok(path) = builder.build() {
+            window.paint_path(path, grid);
+        }
+        paint_mono(window, cx, axis_price(tick), x1 + 8.0, y, PF_AXIS_TEXT, muted, FontWeight::NORMAL, false);
+    }
+
+    let value_pts: Vec<(f32, f32)> = view.iter().enumerate().map(|(i, p)| (cx_at(i), value_y(p.value))).collect();
+    let basis_pts: Vec<(f32, f32)> = view.iter().enumerate().map(|(i, p)| (cx_at(i), value_y(p.basis))).collect();
+
+    // The value area fades in while its line draws across.
+    let reveal = Bounds::from_corners(point(px(ox), px(oy)), point(px(x0 + plot_w * style.t), px(oy + h)));
+    let mut area = PathBuilder::fill();
+    area.move_to(point(px(value_pts[0].0), px(value_pts[0].1)));
+    trace(&mut area, &value_pts, Curve::Monotone);
+    area.line_to(point(px(cx_at(n - 1)), px(value_bottom)));
+    area.line_to(point(px(cx_at(0)), px(value_bottom)));
+    area.close();
+    if let Ok(path) = area.build() {
+        let fade = style.t.min(1.0);
+        window.paint_path(
+            path,
+            linear_gradient(180.0, linear_color_stop(style.up.opacity(0.26 * fade), 0.0), linear_color_stop(style.up.opacity(0.0), 1.0)),
+        );
+    }
+
+    let mut basis = stroke_builder(1.4);
+    dash(&mut basis, &basis_pts, 5.0, 4.0);
+    if let Ok(path) = basis.build() {
+        window.paint_path(path, theme.foreground.opacity(0.4));
+    }
+
+    let mut line = stroke_builder(2.0);
+    line.move_to(point(px(value_pts[0].0), px(value_pts[0].1)));
+    trace(&mut line, &value_pts, Curve::Monotone);
+    if let Ok(path) = line.build() {
+        window.with_content_mask(Some(ContentMask { bounds: reveal }), |window| window.paint_path(path, style.up));
+    }
+
+    if style.show_dd {
+        let mut rule = stroke_builder(1.0);
+        rule.move_to(point(px(x0), px(dd_top)));
+        rule.line_to(point(px(x1), px(dd_top)));
+        if let Ok(path) = rule.build() {
+            window.paint_path(path, theme.foreground.opacity(0.18));
+        }
+        let dd_pts: Vec<(f32, f32)> = dd.iter().enumerate().map(|(i, v)| (cx_at(i), dd_y(*v))).collect();
+        let mut fill_path = PathBuilder::fill();
+        fill_path.move_to(point(px(dd_pts[0].0), px(dd_pts[0].1)));
+        trace(&mut fill_path, &dd_pts, Curve::Monotone);
+        fill_path.line_to(point(px(cx_at(n - 1)), px(dd_top)));
+        fill_path.line_to(point(px(cx_at(0)), px(dd_top)));
+        fill_path.close();
+        let fade = style.t.min(1.0);
+        if let Ok(path) = fill_path.build() {
+            window.paint_path(
+                path,
+                linear_gradient(
+                    180.0,
+                    linear_color_stop(style.down.opacity(0.32 * fade), 0.0),
+                    linear_color_stop(style.down.opacity(0.04 * fade), 1.0),
+                ),
+            );
+        }
+        let mut edge = stroke_builder(1.2);
+        edge.move_to(point(px(dd_pts[0].0), px(dd_pts[0].1)));
+        trace(&mut edge, &dd_pts, Curve::Monotone);
+        if let Ok(path) = edge.build() {
+            window.paint_path(path, style.down.opacity(0.75 * fade));
+        }
+        paint_mono(window, cx, "DRAWDOWN".into(), x0 + 2.0, dd_top - 9.0, 9.5, muted.opacity(0.9), FontWeight::SEMIBOLD, false);
+        paint_mono(window, cx, format!("{:.1}%", style.max_dd).into(), x1 + 8.0, dd_top + dd_h, 9.5, muted, FontWeight::NORMAL, false);
+    }
+
+    // Dates along the bottom, about one per 96px, always ending on the last day.
+    let want = ((plot_w / 96.0).floor() as usize).clamp(2, 6);
+    let gap = ((n - 1) / (want - 1)).max(1);
+    let mut ticks: Vec<usize> = (0..n).step_by(gap).collect();
+    if ticks.last() != Some(&(n - 1)) {
+        while ticks.last().is_some_and(|&last| cx_at(n - 1) - cx_at(last) < 62.0) {
+            ticks.pop();
+        }
+        ticks.push(n - 1);
+    }
+    for i in ticks {
+        let x = cx_at(i).clamp(x0 + 14.0, x1 - 14.0);
+        paint_mono(window, cx, date_short(view[i].day), x, inner_bottom + 12.0, PF_AXIS_TEXT, muted, FontWeight::NORMAL, true);
+    }
+
+    if let Some(i) = style.hover {
+        let x = cx_at(i);
+        let mut cross = stroke_builder(1.0);
+        dash(&mut cross, &[(x, value_top), (x, inner_bottom)], 3.0, 3.0);
+        if let Ok(path) = cross.build() {
+            window.paint_path(path, theme.foreground.opacity(0.42));
+        }
+        paint_dot(window, x, value_y(view[i].value), 9.0, theme.card, Some(style.up));
+        paint_dot(window, x, value_y(view[i].basis), 6.0, theme.card, Some(theme.foreground.opacity(0.6)));
+        let pill_x = x.clamp(x0 + 28.0, x1 - 28.0);
+        let pill = Bounds::from_corners(point(px(pill_x - 27.0), px(inner_bottom + 4.0)), point(px(pill_x + 27.0), px(inner_bottom + 20.0)));
+        window.paint_quad(fill(pill, theme.foreground).corner_radii(px(4.0)));
+        paint_mono(window, cx, date_short(view[i].day), pill_x, inner_bottom + 12.0, 10.0, theme.background, FontWeight::SEMIBOLD, true);
     }
 }
 
