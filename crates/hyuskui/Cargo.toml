@@ -1,6 +1,6 @@
 [package]
 name = "hyuskui"
-version = "0.0.3"
+version = "0.0.4"
 edition = "2024"
 description = "Add hyuskui components to a GPUI project: cargo hyuskui add button"
 license = "MIT"

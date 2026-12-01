@@ -6,6 +6,8 @@
 
 Beautifully designed components for [GPUI](https://www.gpui.rs), the GPU-accelerated Rust UI framework behind the Zed editor. Copy them into your app with one command and make them your own, the way [shadcn/ui](https://ui.shadcn.com) does for React.
 
+[![hyuskui components running in GPUI](https://ui.hyuskui.com/opengraph-image.png)](https://ui.hyuskui.com)
+
 This crate is the CLI. It doesn't add a dependency to your app: `cargo hyuskui add button` copies the component's Rust source into your `src/`, where it's yours to read and change.
 
 - **65 components**: from Button and Dialog to Form, Data Table, Sidebar, Calendar and Chart.
@@ -13,7 +15,13 @@ This crate is the CLI. It doesn't add a dependency to your app: `cargo hyuskui a
 - **Icons**: the Lucide set and brand marks in `src/icons.rs`, installed with any component that needs them.
 - **Works offline**: the whole registry is built into the binary.
 
-Browse every component live, plus [blocks](https://ui.hyuskui.com/blocks/featured) and [charts](https://ui.hyuskui.com/charts/area), at **[ui.hyuskui.com](https://ui.hyuskui.com)**.
+Browse every component live at **[ui.hyuskui.com](https://ui.hyuskui.com)**, along with:
+
+- **[AI Elements](https://ui.hyuskui.com/docs/ai-elements)**: 21 patterns for agent apps, such as Chat, Prompt Input, Reasoning, Tool, Plan and Terminal, built from these components.
+- **[Blocks](https://ui.hyuskui.com/blocks/featured)**: whole screens such as dashboards, sidebars and login pages.
+- **[Charts](https://ui.hyuskui.com/charts/area)**: area, bar, line, pie, radar and radial charts drawn natively.
+- **[Create](https://ui.hyuskui.com/create)**: pick a base color, accent, radius and font, then copy the generated `theme.rs`.
+- **[Figma](https://ui.hyuskui.com/docs/figma)**: the theme tokens and components as a Figma design file.
 
 ## Install
 
