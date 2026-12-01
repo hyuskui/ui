@@ -11,6 +11,17 @@ cd "$(dirname "$0")"
 trap 'rm -rf registry' EXIT
 
 if [[ "${1:-}" == "--publish" ]]; then
+  # A crates.io version can't be replaced, so publish only what is committed and already on main.
+  # (--allow-dirty below is for the bundled ./registry, which is gitignored, not for edits.)
+  if [[ -n "$(git status --porcelain --untracked-files=no -- ../..)" ]]; then
+    echo "publish.sh: commit your changes first; a crates.io release must match a commit on main." >&2
+    exit 1
+  fi
+  git fetch --quiet origin main
+  if ! git merge-base --is-ancestor HEAD origin/main; then
+    echo "publish.sh: push this commit to main first, so the published crate matches main." >&2
+    exit 1
+  fi
   cargo publish --allow-dirty
 else
   cargo publish --dry-run --allow-dirty

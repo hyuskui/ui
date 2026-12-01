@@ -4,6 +4,8 @@
 //! runs it as a subcommand and passes `hyuskui` as the first argument.
 
 mod project;
+#[cfg(test)]
+mod readme_tests;
 mod registry;
 
 use std::path::PathBuf;

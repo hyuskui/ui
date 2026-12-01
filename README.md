@@ -1,25 +1,141 @@
 # hyuskui
 
-Copy-and-own components for [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui), the GPU-accelerated Rust UI framework. Pre-release.
+[![crates.io](https://img.shields.io/crates/v/hyuskui.svg)](https://crates.io/crates/hyuskui)
+[![docs](https://img.shields.io/badge/docs-ui.hyuskui.com-black)](https://ui.hyuskui.com/docs)
+[![license](https://img.shields.io/crates/l/hyuskui.svg)](https://github.com/hyuskui/ui/blob/main/LICENSE)
 
-![hero](apps/www/public/opengraph-image.png)
+Beautifully designed components for [GPUI](https://www.gpui.rs), the GPU-accelerated Rust UI framework behind the Zed editor. Copy them into your app with one command and make them your own, the way [shadcn/ui](https://ui.shadcn.com) does for React.
 
-## Use it
+[![hyuskui components running in GPUI](https://ui.hyuskui.com/opengraph-image.png)](https://ui.hyuskui.com)
+
+This crate is the CLI. It doesn't add a dependency to your app: `cargo hyuskui add button` copies the component's Rust source into your `src/`, where it's yours to read and change.
+
+- **66 components**: from Button and Dialog to Form, Onchain, Data Table, Sidebar, Calendar and Chart.
+- **One theme**: every color and radius in a single `src/theme.rs`, with light and dark built in.
+- **Icons**: the Lucide set and brand marks in `src/icons.rs`, installed with any component that needs them.
+- **Works offline**: the whole registry is built into the binary.
+
+Browse every component live at **[ui.hyuskui.com](https://ui.hyuskui.com)**, along with:
+
+- **[AI Elements](https://ui.hyuskui.com/docs/ai-elements)**: 21 patterns for agent apps, such as Chat, Prompt Input, Reasoning, Tool, Plan and Terminal, built from these components.
+- **[Crypto Elements](https://ui.hyuskui.com/docs/crypto-elements)**: 17 patterns for wallets and dApps on EVM, Solana and Bitcoin, such as balances, swaps, gas estimates and transaction status.
+- **[Blocks](https://ui.hyuskui.com/blocks/featured)**: whole screens such as dashboards, sidebars and login pages.
+- **[Charts](https://ui.hyuskui.com/charts/area)**: area, bar, line, pie, radar and radial charts drawn natively.
+- **[Create](https://ui.hyuskui.com/create)**: pick a base color, accent, radius and font, then copy the generated `theme.rs`.
+- **[Figma](https://ui.hyuskui.com/docs/figma)**: the theme tokens and components as a Figma design file.
+
+## Install
 
 ```sh
 cargo install hyuskui
-cargo hyuskui add button card   # copies src/theme.rs and src/ui/*.rs into your GPUI project
-cargo hyuskui list
-cargo hyuskui diff button       # compare your copy with the registry
 ```
 
-## Layout
+It installs `cargo-hyuskui`, so you run it as `cargo hyuskui`.
+
+## Quick start
+
+**1. Add GPUI.** The crates.io release of GPUI lags behind, so hyuskui is tested against a pinned Zed commit:
+
+```toml
+# Cargo.toml
+[dependencies]
+gpui = { git = "https://github.com/zed-industries/zed", rev = "a36d4850f3c087bfef8a3552e2e15d72d97efdf4" }
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "a36d4850f3c087bfef8a3552e2e15d72d97efdf4" }
+```
+
+Zed builds with a specific Rust version; pin the same one:
+
+```toml
+# rust-toolchain.toml
+[toolchain]
+channel = "1.100.0"
+```
+
+**2. Add components.**
+
+```sh
+cargo hyuskui init              # src/theme.rs, src/ui/mod.rs, and `mod theme; mod ui;` in main.rs
+cargo hyuskui add button card   # copies src/ui/button.rs and src/ui/card.rs
+```
+
+**3. Use them.**
+
+```rust
+mod theme;
+mod ui;
+
+use gpui::{div, prelude::*, px, size, App, Bounds, Context, Window, WindowBounds, WindowOptions};
+
+use theme::ActiveTheme;
+use ui::button::Button;
+
+struct Hello;
+
+impl Render for Hello {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(cx.theme().background)
+            .child(Button::new("hello", "Hello, hyuskui").on_click(|_, _, _| println!("clicked")))
+    }
+}
+
+fn main() {
+    gpui_platform::application().run(|cx: &mut App| {
+        theme::init(cx);
+        let bounds = Bounds::centered(None, size(px(480.0), px(320.0)), cx);
+        cx.open_window(
+            WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), ..Default::default() },
+            |_, cx| cx.new(|_| Hello),
+        )
+        .unwrap();
+    });
+}
+```
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `cargo hyuskui init` | Writes `src/theme.rs`, creates `src/ui/mod.rs`, and declares both modules in `main.rs` or `lib.rs`. |
+| `cargo hyuskui add <name...>` | Copies components into `src/ui/` with everything they depend on, and registers them in `mod.rs`. `--all` adds every component; `--overwrite` replaces files you already have. |
+| `cargo hyuskui add icons` | Adds `src/icons.rs` on its own. |
+| `cargo hyuskui list` | Lists every component. |
+| `cargo hyuskui diff <name>` | Shows how your copy differs from the registry, before you overwrite it. |
+
+Run it anywhere inside your project; it finds the nearest `Cargo.toml`. Pass `--path` to point it elsewhere.
+
+## Components
+
+[Accordion](https://ui.hyuskui.com/docs/components/accordion), [Alert](https://ui.hyuskui.com/docs/components/alert), [Alert Dialog](https://ui.hyuskui.com/docs/components/alert-dialog), [Aspect Ratio](https://ui.hyuskui.com/docs/components/aspect-ratio), [Attachment](https://ui.hyuskui.com/docs/components/attachment), [Avatar](https://ui.hyuskui.com/docs/components/avatar), [Badge](https://ui.hyuskui.com/docs/components/badge), [Breadcrumb](https://ui.hyuskui.com/docs/components/breadcrumb), [Bubble](https://ui.hyuskui.com/docs/components/bubble), [Button](https://ui.hyuskui.com/docs/components/button), [Button Group](https://ui.hyuskui.com/docs/components/button-group), [Calendar](https://ui.hyuskui.com/docs/components/calendar), [Card](https://ui.hyuskui.com/docs/components/card), [Carousel](https://ui.hyuskui.com/docs/components/carousel), [Chart](https://ui.hyuskui.com/docs/components/chart), [Checkbox](https://ui.hyuskui.com/docs/components/checkbox), [Code Block](https://ui.hyuskui.com/docs/components/code-block), [Collapsible](https://ui.hyuskui.com/docs/components/collapsible), [Combobox](https://ui.hyuskui.com/docs/components/combobox), [Command](https://ui.hyuskui.com/docs/components/command), [Context Menu](https://ui.hyuskui.com/docs/components/context-menu), [Data Table](https://ui.hyuskui.com/docs/components/data-table), [Date Picker](https://ui.hyuskui.com/docs/components/date-picker), [Dialog](https://ui.hyuskui.com/docs/components/dialog), [Drawer](https://ui.hyuskui.com/docs/components/drawer), [Dropdown Menu](https://ui.hyuskui.com/docs/components/dropdown-menu), [Empty](https://ui.hyuskui.com/docs/components/empty), [Field](https://ui.hyuskui.com/docs/components/field), [Form](https://ui.hyuskui.com/docs/components/form), [Hover Card](https://ui.hyuskui.com/docs/components/hover-card), [Input](https://ui.hyuskui.com/docs/components/input), [Input Group](https://ui.hyuskui.com/docs/components/input-group), [Input OTP](https://ui.hyuskui.com/docs/components/input-otp), [Item](https://ui.hyuskui.com/docs/components/item), [Kbd](https://ui.hyuskui.com/docs/components/kbd), [Label](https://ui.hyuskui.com/docs/components/label), [Marker](https://ui.hyuskui.com/docs/components/marker), [Menubar](https://ui.hyuskui.com/docs/components/menubar), [Message](https://ui.hyuskui.com/docs/components/message), [Message Scroller](https://ui.hyuskui.com/docs/components/message-scroller), [Navigation Menu](https://ui.hyuskui.com/docs/components/navigation-menu), [Onchain](https://ui.hyuskui.com/docs/components/onchain), [Pagination](https://ui.hyuskui.com/docs/components/pagination), [Popover](https://ui.hyuskui.com/docs/components/popover), [Progress](https://ui.hyuskui.com/docs/components/progress), [Questionnaire](https://ui.hyuskui.com/docs/components/questionnaire), [Radio Group](https://ui.hyuskui.com/docs/components/radio-group), [Resizable](https://ui.hyuskui.com/docs/components/resizable), [Scroll Area](https://ui.hyuskui.com/docs/components/scroll-area), [Select](https://ui.hyuskui.com/docs/components/select), [Separator](https://ui.hyuskui.com/docs/components/separator), [Sheet](https://ui.hyuskui.com/docs/components/sheet), [Sidebar](https://ui.hyuskui.com/docs/components/sidebar), [Skeleton](https://ui.hyuskui.com/docs/components/skeleton), [Slider](https://ui.hyuskui.com/docs/components/slider), [Spinner](https://ui.hyuskui.com/docs/components/spinner), [Switch](https://ui.hyuskui.com/docs/components/switch), [Table](https://ui.hyuskui.com/docs/components/table), [Tabs](https://ui.hyuskui.com/docs/components/tabs), [Textarea](https://ui.hyuskui.com/docs/components/textarea), [Toast](https://ui.hyuskui.com/docs/components/toast), [Toggle](https://ui.hyuskui.com/docs/components/toggle), [Toggle Group](https://ui.hyuskui.com/docs/components/toggle-group), [Tooltip](https://ui.hyuskui.com/docs/components/tooltip), [Trace](https://ui.hyuskui.com/docs/components/trace), [Typography](https://ui.hyuskui.com/docs/components/typography).
+
+## Platforms
+
+GPUI runs on macOS (Metal), Linux (Vulkan, X11 or Wayland), Windows, and the web through WebAssembly; every preview on [ui.hyuskui.com](https://ui.hyuskui.com) is the real component running in your browser.
+
+## Links
+
+- [Documentation](https://ui.hyuskui.com/docs)
+- [Installation](https://ui.hyuskui.com/docs/installation)
+- [CLI](https://ui.hyuskui.com/docs/cli)
+- [Theming](https://ui.hyuskui.com/docs/theming)
+- [Icons](https://ui.hyuskui.com/docs/icons)
+- [Source](https://github.com/hyuskui/ui)
+
+## Contributing
+
+This README is also the crate's page on crates.io (`readme = "../../README.md"`), so keep links absolute. `cargo test` in `crates/hyuskui` fails if the component count or list here falls behind `registry/`.
+
+### Repository layout
 
 - `registry/`: component sources (`ui/*.rs`, `theme.rs`), usage examples, and `registry.json`
 - `crates/hyuskui`: the `cargo hyuskui` CLI (crate `hyuskui`, binary `cargo-hyuskui`). It bundles `registry/` at build time.
 - `apps/www`: the documentation site (Next.js). `scripts/build-registry.mjs` turns the registry into the site's data and `public/r/*.json`
 
-## Develop the site
+### Develop the site
 
 ```sh
 cd apps/www
@@ -27,11 +143,11 @@ pnpm install
 pnpm dev
 ```
 
-## Releases and deploys
+### Releases and deploys
 
-- **CI** (`.github/workflows/ci.yml`) runs on every pull request. It checks the CLI (fmt, clippy, tests, a crates.io dry run), compiles every component and example through the WebAssembly previews, and lints, typechecks and builds the site.
-- **Releases** (`release.yml`) work like shadcn/ui's changesets flow, using [release-plz](https://release-plz.dev). Every push to `main` opens or updates a release PR with the next version and changelog. Merging that PR publishes `hyuskui` to crates.io with trusted publishing and tags a GitHub release.
-- **Deploys** (`deploy.yml`) build the GPUI previews, then deploy ui.hyuskui.com to Vercel: `main` goes to production, and each pull request gets a preview URL.
+- **CI** ([`ci.yml`](https://github.com/hyuskui/ui/blob/main/.github/workflows/ci.yml)) runs on every pull request. It checks the CLI (fmt, clippy, tests, a crates.io dry run), compiles every component and example through the WebAssembly previews, and lints, typechecks and builds the site.
+- **Releases** ([`release.yml`](https://github.com/hyuskui/ui/blob/main/.github/workflows/release.yml)) work like shadcn/ui's changesets flow, using [release-plz](https://release-plz.dev). Every push to `main` opens or updates a release PR with the next version and changelog. Merging that PR publishes `hyuskui` to crates.io with trusted publishing and tags a GitHub release.
+- **Deploys** ([`deploy.yml`](https://github.com/hyuskui/ui/blob/main/.github/workflows/deploy.yml)) build the GPUI previews, then deploy ui.hyuskui.com to Vercel: `main` goes to production, and each pull request gets a preview URL.
 
 ## License
 

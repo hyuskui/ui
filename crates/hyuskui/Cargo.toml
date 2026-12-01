@@ -6,13 +6,13 @@ description = "Add hyuskui components to a GPUI project: cargo hyuskui add butto
 license = "MIT"
 repository = "https://github.com/hyuskui/ui"
 build = "build.rs"
-readme = "README.md"
+readme = "../../README.md"
 homepage = "https://ui.hyuskui.com"
 documentation = "https://ui.hyuskui.com/docs/cli"
 keywords = ["gpui", "ui", "components", "cli", "zed"]
 categories = ["command-line-utilities", "gui", "development-tools"]
 # ./registry is a copy made by bundle-registry.sh; it's gitignored, so it has to be listed here.
-include = ["src/**", "build.rs", "registry/**", "README.md", "LICENSE"]
+include = ["src/**", "build.rs", "registry/**", "LICENSE"]
 
 # Named cargo-hyuskui so cargo runs it as `cargo hyuskui`.
 [[bin]]
