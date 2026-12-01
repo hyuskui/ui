@@ -1,256 +1,191 @@
 //! File Tree
 //!
-//! The files an agent changed, as a folder tree. Each file carries its line counts and whether it
-//! was modified, added or deleted; folders fold, and clicking a file selects it.
-//! @height 480
+//! A project's files as a folder tree. Folders fold open and closed, and clicking a file
+//! selects it.
+//! @height 324
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::f32::consts::FRAC_PI_2;
+use std::time::Duration;
 
-use gpui::{ClickEvent, Context, FontWeight, Hsla, Transformation, Window, div, prelude::*, px, radians, rgb};
+use gpui::{
+    div, prelude::*, px, radians, Animation, AnimationExt, AnyElement, App, Context, ElementId,
+    Transformation, Window,
+};
 
-use crate::icons::{CHEVRON_RIGHT, FILE_CODE, FOLDER, FOLDER_OPEN, icon};
+use crate::icons::{icon, CHEVRON_RIGHT, FILE, FOLDER};
 use crate::theme::ActiveTheme;
-use crate::ui::badge::{Badge, BadgeVariant};
 
-const MONO: &str = "Geist Mono";
-const INDENT: f32 = 16.0;
+/// Tailwind's `transition-transform`: 150ms on cubic-bezier(0.4, 0, 0.2, 1).
+const TURN: Duration = Duration::from_millis(150);
 
-#[derive(Clone, Copy, PartialEq)]
-enum Change {
-    Modified,
-    Added,
-    Deleted,
+enum Node {
+    File { name: &'static str, path: &'static str },
+    Folder { name: &'static str, path: &'static str, children: &'static [Node] },
 }
 
-enum Kind {
-    Folder,
-    File { change: Change, added: u32, removed: u32 },
-}
-
-/// One row of the tree, listed depth-first so a folder's contents follow it.
-struct Node {
-    path: &'static str,
-    depth: usize,
-    kind: Kind,
-}
-
-const fn folder(path: &'static str, depth: usize) -> Node {
-    Node {
-        path,
-        depth,
-        kind: Kind::Folder,
-    }
-}
-
-const fn file(path: &'static str, depth: usize, change: Change, added: u32, removed: u32) -> Node {
-    Node {
-        path,
-        depth,
-        kind: Kind::File { change, added, removed },
-    }
-}
-
-const TREE: [Node; 12] = [
-    folder("src", 0),
-    folder("src/auth", 1),
-    file("src/auth/middleware.rs", 2, Change::Added, 56, 0),
-    file("src/auth/session.rs", 2, Change::Modified, 24, 8),
-    folder("src/routes", 1),
-    file("src/routes/legacy.rs", 2, Change::Deleted, 0, 41),
-    file("src/routes/projects.rs", 2, Change::Modified, 12, 3),
-    file("src/lib.rs", 1, Change::Modified, 2, 1),
-    folder("tests", 0),
-    file("tests/auth.rs", 1, Change::Added, 88, 0),
-    file("Cargo.toml", 0, Change::Modified, 1, 0),
-    file("README.md", 0, Change::Modified, 4, 0),
+const FILES: &[Node] = &[
+    Node::Folder {
+        name: "app",
+        path: "app",
+        children: &[
+            Node::File { name: "layout.tsx", path: "app/layout.tsx" },
+            Node::File { name: "page.tsx", path: "app/page.tsx" },
+        ],
+    },
+    Node::Folder {
+        name: "components",
+        path: "components",
+        children: &[
+            Node::Folder {
+                name: "ui",
+                path: "components/ui",
+                children: &[Node::File { name: "button.tsx", path: "components/ui/button.tsx" }],
+            },
+            Node::File { name: "login-form.tsx", path: "components/login-form.tsx" },
+        ],
+    },
 ];
 
-fn name(path: &str) -> &str {
-    path.rsplit('/').next().unwrap_or(path)
+pub struct FileTreePattern {
+    /// Every folder starts open.
+    closed: HashSet<&'static str>,
+    selected: &'static str,
+    /// How often each folder was toggled. A chevron turns only after a toggle, and the count
+    /// keys its animation so every toggle starts a fresh one.
+    toggles: HashMap<&'static str, usize>,
 }
 
-/// Selected until the reader picks another file.
-const FIRST_SELECTED: &str = "src/auth/session.rs";
-
-/// A changed-files tree with foldable folders and a selected file.
-#[derive(Default)]
-pub struct FileTreePattern {
-    closed: HashSet<&'static str>,
-    selected: Option<&'static str>,
+impl Default for FileTreePattern {
+    fn default() -> Self {
+        Self {
+            closed: HashSet::new(),
+            selected: "components/ui/button.tsx",
+            toggles: HashMap::new(),
+        }
+    }
 }
 
 impl Render for FileTreePattern {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        // The theme has no success or warning colors, so pick ones that read on its background.
-        let light = theme.background.l > 0.5;
-        let green: Hsla = if light { rgb(0x16a34a) } else { rgb(0x4ade80) }.into();
-        let amber: Hsla = if light { rgb(0xd97706) } else { rgb(0xfbbf24) }.into();
-        let red = theme.destructive;
-        let muted = theme.muted_foreground;
+        // shadcn's preview shrinks with the tree and keeps its top edge, while this frame is
+        // fixed and centers its content, so the open tree's height stays reserved.
+        div()
+            .w(px(320.0))
+            .min_h(px(244.0))
+            .flex()
+            .flex_col()
+            .py_6()
+            .children(FILES.iter().map(|node| self.node(node, cx)))
+    }
+}
 
-        let (mut files, mut total_added, mut total_removed) = (0, 0, 0);
-        for node in &TREE {
-            if let Kind::File { added, removed, .. } = node.kind {
-                files += 1;
-                total_added += added;
-                total_removed += removed;
-            }
-        }
-
-        let selected_path = self.selected.unwrap_or(FIRST_SELECTED);
-        let mut rows = Vec::new();
-        // Depth of the closed folder whose contents are being skipped.
-        let mut hidden_below: Option<usize> = None;
-        for (ix, node) in TREE.iter().enumerate() {
-            if let Some(depth) = hidden_below {
-                if node.depth > depth {
-                    continue;
-                }
-                hidden_below = None;
-            }
-            let path = node.path;
-            let row = div()
-                .id(("node", ix))
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .h(px(28.0))
-                .pl(px(8.0 + INDENT * node.depth as f32))
-                .pr_2()
-                .rounded_md()
-                .cursor_pointer()
-                .text_sm()
-                .hover(|style| style.bg(theme.accent));
-
-            let row = match node.kind {
-                Kind::Folder => {
-                    let open = !self.closed.contains(path);
-                    if !open {
-                        hidden_below = Some(node.depth);
-                    }
-                    row.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+impl FileTreePattern {
+    fn node(&self, node: &'static Node, cx: &mut Context<Self>) -> AnyElement {
+        match node {
+            Node::Folder { name, path, children } => {
+                let path = *path;
+                let open = !self.closed.contains(path);
+                let toggles = self.toggles.get(path).copied().unwrap_or(0);
+                let angle = |open: bool| if open { FRAC_PI_2 } else { 0.0 };
+                let chevron = icon(CHEVRON_RIGHT).text_color(cx.theme().foreground);
+                let chevron = if toggles == 0 {
+                    chevron.with_transformation(Transformation::rotate(radians(angle(open)))).into_any_element()
+                } else {
+                    let (from, to) = (angle(!open), angle(open));
+                    chevron
+                        .with_animation(
+                            ElementId::Name(format!("{path}-turn-{toggles}").into()),
+                            Animation::new(TURN).with_easing(cubic_bezier(0.4, 0.0, 0.2, 1.0)),
+                            move |this, t| {
+                                this.with_transformation(Transformation::rotate(radians(from + (to - from) * t)))
+                            },
+                        )
+                        .into_any_element()
+                };
+                let trigger = row(ElementId::Name(path.into()), false, cx)
+                    .on_click(cx.listener(move |this, _, _, cx| {
                         if !this.closed.remove(path) {
                             this.closed.insert(path);
                         }
+                        *this.toggles.entry(path).or_default() += 1;
                         cx.notify();
                     }))
-                    .child(icon(CHEVRON_RIGHT).size(px(14.0)).text_color(muted).when(open, |this| {
-                        this.with_transformation(Transformation::rotate(radians(FRAC_PI_2)))
-                    }))
-                    .child(icon(if open { FOLDER_OPEN } else { FOLDER }).text_color(muted))
-                    .child(div().text_color(theme.foreground).child(name(path)))
-                }
-                Kind::File { change, added, removed } => {
-                    let selected = selected_path == path;
-                    let (letter, color) = match change {
-                        Change::Modified => ("M", amber),
-                        Change::Added => ("A", green),
-                        Change::Deleted => ("D", red),
-                    };
-                    row.when(selected, |this| this.bg(theme.accent))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            this.selected = Some(path);
-                            cx.notify();
-                        }))
-                        // Keeps file icons in line with the folder icons beside the chevrons.
-                        .child(div().flex_none().w(px(14.0)))
-                        .child(icon(FILE_CODE).text_color(if selected { theme.foreground } else { muted }))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_color(if change == Change::Deleted {
-                                    muted
-                                } else {
-                                    theme.foreground
-                                })
-                                .when(change == Change::Deleted, |this| this.line_through())
-                                .when(selected, |this| this.font_weight(FontWeight::MEDIUM))
-                                .child(name(path)),
-                        )
-                        .child(div().flex_1())
-                        .child(
-                            div()
-                                .flex()
-                                .gap_1p5()
-                                .font_family(MONO)
-                                .text_xs()
-                                .when(added > 0, |this| {
-                                    this.child(div().text_color(green).child(format!("+{added}")))
-                                })
-                                .when(removed > 0, |this| {
-                                    this.child(div().text_color(red).child(format!("-{removed}")))
-                                }),
-                        )
-                        .child(
-                            div()
-                                .w(px(14.0))
-                                .flex()
-                                .justify_end()
-                                .font_family(MONO)
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(color)
-                                .child(letter),
-                        )
-                }
-            };
-            rows.push(row);
-        }
-
-        let header = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .px_3()
-            .h(px(44.0))
-            .border_b_1()
-            .border_color(theme.border)
-            .child(
-                div()
-                    .text_sm()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(theme.foreground)
-                    .child("Changes"),
-            )
-            .child(Badge::new(files.to_string()).variant(BadgeVariant::Secondary))
-            .child(div().flex_1())
-            .child(
+                    .child(chevron)
+                    .child(icon(FOLDER).text_color(cx.theme().foreground))
+                    .child(*name);
+                // The panel shows and hides at once; only the chevron animates.
                 div()
                     .flex()
-                    .gap_1p5()
-                    .font_family(MONO)
-                    .text_xs()
-                    .child(div().text_color(green).child(format!("+{total_added}")))
-                    .child(div().text_color(red).child(format!("-{total_removed}"))),
-            );
+                    .flex_col()
+                    .child(trigger)
+                    .when(open, |this| {
+                        this.child(
+                            div()
+                                .ml_4()
+                                .flex()
+                                .flex_col()
+                                .children(children.iter().map(|child| self.node(child, cx))),
+                        )
+                    })
+                    .into_any_element()
+            }
+            Node::File { name, path } => {
+                let path = *path;
+                let selected = self.selected == path;
+                let theme = cx.theme();
+                let color = if selected { theme.accent_foreground } else { theme.foreground };
+                row(ElementId::Name(path.into()), selected, cx)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.selected = path;
+                        cx.notify();
+                    }))
+                    .child(icon(FILE).text_color(color))
+                    .child(*name)
+                    .into_any_element()
+            }
+        }
+    }
+}
 
-        let footer = div()
-            .flex()
-            .items_center()
-            .px_3()
-            .h(px(36.0))
-            .border_t_1()
-            .border_color(theme.border)
-            .font_family(MONO)
-            .text_xs()
-            .text_color(muted)
-            .child(selected_path);
+/// shadcn's ghost button at size sm, stretched and left-aligned: a 28px pill with 16px icons
+/// 4px apart.
+fn row(id: ElementId, selected: bool, cx: &App) -> gpui::Stateful<gpui::Div> {
+    let theme = cx.theme();
+    // shadcn's ghost hover: muted, at half strength in dark mode.
+    let hover = if theme.background.l > 0.5 { theme.muted } else { theme.muted.opacity(0.5) };
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_1()
+        .w_full()
+        .h(px(28.0))
+        // 12px of padding inside the button's transparent 1px border.
+        .px(px(13.0))
+        .rounded_full()
+        .text_sm()
+        .line_height(px(20.0))
+        .text_color(if selected { theme.accent_foreground } else { theme.foreground })
+        .cursor_pointer()
+        .when(selected, |this| this.bg(theme.accent))
+        .hover(move |this| this.bg(hover))
+}
 
-        div()
-            .w(px(420.0))
-            .h(px(440.0))
-            .flex()
-            .flex_col()
-            .rounded_lg()
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.card)
-            .overflow_hidden()
-            .child(header)
-            .child(div().flex_1().flex().flex_col().p_1p5().children(rows))
-            .child(footer)
+/// A CSS `cubic-bezier()` timing function, solved for x with Newton's method.
+fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32) -> impl Fn(f32) -> f32 {
+    move |t| {
+        let at = |a: f32, b: f32, s: f32| 3.0 * a * s * (1.0 - s).powi(2) + 3.0 * b * s * s * (1.0 - s) + s.powi(3);
+        let slope = |a: f32, b: f32, s: f32| 3.0 * a * (1.0 - s).powi(2) + 6.0 * (b - a) * s * (1.0 - s) + 3.0 * (1.0 - b) * s * s;
+        let mut s = t.clamp(0.0, 1.0);
+        for _ in 0..8 {
+            let dx = slope(x1, x2, s);
+            if dx.abs() < 1e-6 {
+                break;
+            }
+            s = (s - (at(x1, x2, s) - t) / dx).clamp(0.0, 1.0);
+        }
+        at(y1, y2, s)
     }
 }

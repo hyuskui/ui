@@ -175,7 +175,7 @@ impl RenderOnce for Bubble {
                     .border_1()
                     .border_color(border)
                     .px_3()
-                    .py_2()
+                    .py(px(10.0))
             })
             .when(ghost && clickable, |this| this.rounded(radius))
             .when_some(self.on_click, |this, handler| {

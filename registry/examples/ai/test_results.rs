@@ -1,373 +1,307 @@
 //! Test Results
 //!
-//! A test run as the agent sees it: pass, fail and skip counts over a segmented bar, suites that
-//! fold away once they pass, and the failing assertion opened with what was expected and received.
-//! @height 480
+//! A test run the agent started, grouped by file. A failing run opens down to the failed test
+//! and its error; passing files stay folded.
+//! @height 543
 
-use std::f32::consts::FRAC_PI_2;
+use std::collections::HashMap;
 use std::time::Duration;
 
-use gpui::{
-    AnyElement, Context, FontWeight, Hsla, Task, Transformation, Window, div, prelude::*, px, radians, relative, rgb,
-};
+use gpui::{div, prelude::*, px, AnyElement, App, Context, FontWeight, SharedString, Task, Window};
 
-use crate::icons::{CHEVRON_RIGHT, CIRCLE_CHECK, CIRCLE_MINUS, CIRCLE_X, icon};
+use crate::icons::{CHECK, CIRCLE_DASHED, FILE_CODE, FLASK_CONICAL, X};
 use crate::theme::ActiveTheme;
-use crate::ui::badge::Badge;
-use crate::ui::collapsible::Collapsible;
-use crate::ui::scroll_area::ScrollArea;
-use crate::ui::spinner::{Spinner, SpinnerSize};
+use crate::ui::bubble::{Bubble, BubbleAlign, BubbleVariant};
+use crate::ui::message::{Message, MessageAlign};
+use crate::ui::trace::{Trace, TraceCollapsible, TraceLine, TraceStatus};
 
 const MONO: &str = "Geist Mono";
-/// How often a test finishes, and how long the finished run stays up.
-const TICK: Duration = Duration::from_millis(260);
-const HOLD: Duration = Duration::from_millis(4000);
+
+/// The mock transport's pace: one word every 20ms. The run takes as long as the script sleeps
+/// between the tool's input and its output.
+const CHUNK: Duration = Duration::from_millis(20);
+const TESTS_RUN: Duration = Duration::from_millis(1500);
+
+const QUESTION: &str = "Run the checkout tests.";
+const ANSWER: &str = "One test failed. The payment client does not retry a declined card, so the second charge attempt never happens.";
+const COMMAND: &str = "pnpm test checkout";
 
 #[derive(Clone, Copy, PartialEq)]
-enum Outcome {
-    Pass,
-    Fail,
-    Skip,
+enum Status {
+    Passed,
+    Failed,
+    Skipped,
 }
 
 struct Test {
     name: &'static str,
-    ms: u32,
-    outcome: Outcome,
+    status: Status,
+    error: &'static str,
 }
 
-struct Suite {
-    file: &'static str,
-    tests: &'static [Test],
+const fn passed(name: &'static str) -> Test {
+    Test { name, status: Status::Passed, error: "" }
 }
 
-const fn test(name: &'static str, ms: u32, outcome: Outcome) -> Test {
-    Test { name, ms, outcome }
-}
-
-const SUITES: [Suite; 3] = [
-    Suite {
-        file: "auth/session.test.ts",
-        tests: &[
-            test("creates a session on login", 18, Outcome::Pass),
-            test("rejects an expired token", 9, Outcome::Pass),
-            test("refreshes a session near expiry", 22, Outcome::Pass),
-            test("clears the cookie on logout", 6, Outcome::Pass),
+const SUITES: [(&str, &[Test]); 2] = [
+    ("cart.test.ts", &[passed("adds an item"), passed("removes an item"), passed("applies a discount code")]),
+    (
+        "payment.test.ts",
+        &[
+            passed("charges the saved card"),
+            Test {
+                name: "retries a declined card",
+                status: Status::Failed,
+                error: "Expected 2 charge attempts, received 1\n\n  at Object.<anonymous> (src/payment.test.ts:58:22)",
+            },
         ],
-    },
-    Suite {
-        file: "api/projects.test.ts",
-        tests: &[
-            test("lists the user's projects", 41, Outcome::Pass),
-            test("creates a project", 37, Outcome::Pass),
-            test("returns 404 for a missing project", 12, Outcome::Fail),
-            test("rejects a duplicate name", 15, Outcome::Pass),
-            test("paginates with a cursor", 28, Outcome::Pass),
-        ],
-    },
-    Suite {
-        file: "utils/format.test.ts",
-        tests: &[
-            test("formats relative dates", 3, Outcome::Pass),
-            test("pluralizes counts", 2, Outcome::Pass),
-            test("formats currency in the user's locale", 0, Outcome::Skip),
-        ],
-    },
+    ),
 ];
 
-/// Where a test is in the run.
-#[derive(Clone, Copy, PartialEq)]
-enum State {
-    Pending,
-    Running,
-    Finished(Outcome),
+/// shadcn's `formatCounts`: "5 tests, 1 failed", leaving out zero counts.
+fn counts<'a>(tests: impl Iterator<Item = &'a Test>) -> (usize, String) {
+    let (mut total, mut failed, mut skipped) = (0, 0, 0);
+    for test in tests {
+        total += 1;
+        failed += (test.status == Status::Failed) as usize;
+        skipped += (test.status == Status::Skipped) as usize;
+    }
+    let mut label = format!("{total} tests");
+    if failed > 0 {
+        label += &format!(", {failed} failed");
+    }
+    if skipped > 0 {
+        label += &format!(", {skipped} skipped");
+    }
+    (failed, label)
 }
 
-fn total() -> usize {
-    SUITES.iter().map(|suite| suite.tests.len()).sum()
-}
-
-/// A run of three suites with one failure, ticking in test by test, then starting over.
-#[derive(Default)]
 pub struct TestResultsPattern {
-    /// How many tests have finished, in order across the suites.
-    finished: usize,
-    /// The reader's choice per suite; `None` follows the run.
-    open: [Option<bool>; 3],
-    ticker: Option<Task<()>>,
+    replied: bool,
+    /// Whether the run has reported back.
+    ran: bool,
+    words: usize,
+    busy: bool,
+    /// Rows the reader opened or closed; the rest open when they hold a failure.
+    open: HashMap<SharedString, bool>,
+    stream: Option<Task<()>>,
+}
+
+impl Default for TestResultsPattern {
+    /// Starts on the finished transcript.
+    fn default() -> Self {
+        Self {
+            replied: true,
+            ran: true,
+            words: ANSWER.split_inclusive(' ').count(),
+            busy: false,
+            open: HashMap::new(),
+            stream: None,
+        }
+    }
+}
+
+impl TestResultsPattern {
+    fn replay(&mut self, cx: &mut Context<Self>) {
+        *self = Self { ran: false, words: 0, busy: true, ..Self::default() };
+        self.stream = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(TESTS_RUN).await;
+            if this.update(cx, |this, cx| {
+                this.ran = true;
+                cx.notify();
+            })
+            .is_err()
+            {
+                return;
+            }
+            for _ in 0..ANSWER.split_inclusive(' ').count() {
+                cx.background_executor().timer(CHUNK).await;
+                if this.update(cx, |this, cx| {
+                    this.words += 1;
+                    cx.notify();
+                })
+                .is_err()
+                {
+                    return;
+                }
+            }
+            let _ = this.update(cx, |this, cx| {
+                this.busy = false;
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    /// A row that opens by default when it holds a failure, like shadcn's `defaultOpen`.
+    fn collapsible(&self, id: SharedString, failed: bool, line: TraceLine, cx: &mut Context<Self>) -> TraceCollapsible {
+        let open = self.open.get(&id).copied().unwrap_or(failed);
+        let key = id.clone();
+        TraceCollapsible::new(id, open, line).on_open_change(cx.listener(move |this, open: &bool, _, cx| {
+            this.open.insert(key.clone(), *open);
+            cx.notify();
+        }))
+    }
+
+    fn results(&self, cx: &mut Context<Self>) -> AnyElement {
+        if !self.ran {
+            return TraceLine::new("run", format!("Running {COMMAND}"))
+                .icon(FLASK_CONICAL)
+                .status(TraceStatus::Running)
+                .into_any_element();
+        }
+        let status = |failed: usize| if failed > 0 { TraceStatus::Error } else { TraceStatus::Done };
+        let (failed, label) = counts(SUITES.iter().flat_map(|(_, tests)| tests.iter()));
+
+        let suites: Vec<AnyElement> = SUITES
+            .iter()
+            .map(|(name, tests)| {
+                let (failed, label) = counts(tests.iter());
+                let rows: Vec<AnyElement> = tests.iter().map(|test| self.test_row(name, test, cx)).collect();
+                self.collapsible(
+                    format!("suite-{name}").into(),
+                    failed > 0,
+                    TraceLine::new(SharedString::from(format!("suite-title-{name}")), format!("{name}, {label}"))
+                        .icon(FILE_CODE)
+                        .status(status(failed)),
+                    cx,
+                )
+                .child(nested(Trace::new().children(rows)))
+                .into_any_element()
+            })
+            .collect();
+
+        self.collapsible(
+            "run".into(),
+            failed > 0,
+            TraceLine::new("run-title", format!("Ran {label}")).icon(FLASK_CONICAL).status(status(failed)),
+            cx,
+        )
+        .child(nested(Trace::new().children(suites)))
+        .into_any_element()
+    }
+
+    fn test_row(&self, suite: &str, test: &Test, cx: &mut Context<Self>) -> AnyElement {
+        let id = SharedString::from(format!("{suite}/{}", test.name));
+        match test.status {
+            Status::Failed => {
+                let theme = cx.theme();
+                // shadcn's small code block: a muted panel with 12px mono text that wraps.
+                let error = div()
+                    .max_h(px(256.0))
+                    .overflow_hidden()
+                    .p_3()
+                    .rounded(px(14.0))
+                    .bg(theme.muted)
+                    .font_family(MONO)
+                    .text_xs()
+                    .line_height(px(19.5))
+                    .text_color(theme.foreground)
+                    .children(test.error.lines().map(wrapping_line));
+                self.collapsible(
+                    id.clone(),
+                    true,
+                    TraceLine::new(SharedString::from(format!("{id}-title")), test.name).icon(X).status(TraceStatus::Error),
+                    cx,
+                )
+                .child(error)
+                .into_any_element()
+            }
+            Status::Skipped => TraceLine::new(id, format!("Skipped {}", test.name)).icon(CIRCLE_DASHED).into_any_element(),
+            Status::Passed => TraceLine::new(id, test.name).icon(CHECK).into_any_element(),
+        }
+    }
 }
 
 impl Render for TestResultsPattern {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.ticker.is_none() {
-            self.ticker = Some(cx.spawn(async move |this, cx| {
-                loop {
-                    cx.background_executor().timer(TICK).await;
-                    let Ok(done) = this.update(cx, |this, cx| {
-                        this.finished += 1;
-                        cx.notify();
-                        this.finished == total()
-                    }) else {
-                        break;
-                    };
-                    if done {
-                        cx.background_executor().timer(HOLD).await;
-                        let restarted = this.update(cx, |this, cx| {
-                            this.finished = 0;
-                            this.open = [None; 3];
-                            cx.notify();
-                        });
-                        if restarted.is_err() {
-                            break;
-                        }
-                    }
-                }
-            }));
-        }
-
+        let answer: String = ANSWER.split_inclusive(' ').take(self.words).collect();
+        let results = self.replied.then(|| self.results(cx));
         let theme = cx.theme();
-        // The theme has no success color, so pick a green that reads on its background.
-        let green: Hsla = if theme.background.l > 0.5 {
-            rgb(0x16a34a)
-        } else {
-            rgb(0x4ade80)
-        }
-        .into();
-        let red = theme.destructive;
-        let muted = theme.muted_foreground;
-
-        let state_of = |index: usize, outcome: Outcome| {
-            if index < self.finished {
-                State::Finished(outcome)
-            } else if index == self.finished {
-                State::Running
-            } else {
-                State::Pending
-            }
-        };
-        let status_icon = |state: State| -> AnyElement {
-            match state {
-                State::Finished(Outcome::Pass) => {
-                    icon(CIRCLE_CHECK).size(px(14.0)).text_color(green).into_any_element()
-                }
-                State::Finished(Outcome::Fail) => icon(CIRCLE_X).size(px(14.0)).text_color(red).into_any_element(),
-                State::Finished(Outcome::Skip) => {
-                    icon(CIRCLE_MINUS).size(px(14.0)).text_color(muted).into_any_element()
-                }
-                State::Running => Spinner::new().size(SpinnerSize::Sm).color(muted).into_any_element(),
-                State::Pending => div()
-                    .flex_none()
-                    .size(px(12.0))
-                    .mx(px(1.0))
-                    .rounded_full()
-                    .border_1()
-                    .border_color(muted.opacity(0.4))
-                    .into_any_element(),
-            }
-        };
-
-        // Counts and time so far.
-        let (mut passed, mut failed, mut skipped, mut ms) = (0, 0, 0, 0);
-        for test in SUITES.iter().flat_map(|suite| suite.tests).take(self.finished) {
-            ms += test.ms;
-            match test.outcome {
-                Outcome::Pass => passed += 1,
-                Outcome::Fail => failed += 1,
-                Outcome::Skip => skipped += 1,
-            }
-        }
-        let total = total();
-        let running = self.finished < total;
-        let share = |count: usize| relative(count as f32 / total as f32);
-
-        let badge = |label: String, color: Hsla| Badge::new(label).bg(color.opacity(0.12)).text_color(color);
-        let summary = div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .p_3()
-            .border_b_1()
-            .border_color(theme.border)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1p5()
-                    .child(badge(format!("{passed} passed"), green))
-                    .child(badge(format!("{failed} failed"), red))
-                    .child(badge(format!("{skipped} skipped"), muted))
-                    .child(div().flex_1())
-                    .when(running, |this| {
-                        this.child(
-                            div()
-                                .text_xs()
-                                .text_color(muted)
-                                .child(format!("{} / {total}", self.finished)),
-                        )
-                    })
-                    .child(
-                        div()
-                            .w(px(48.0))
-                            .flex()
-                            .justify_end()
-                            .font_family(MONO)
-                            .text_xs()
-                            .text_color(theme.foreground)
-                            .child(format!("{ms}ms")),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .w_full()
-                    .h(px(6.0))
-                    .rounded_full()
-                    .overflow_hidden()
-                    .bg(theme.muted)
-                    .child(div().h_full().w(share(passed)).bg(green))
-                    .child(div().h_full().w(share(failed)).bg(red))
-                    .child(div().h_full().w(share(skipped)).bg(muted.opacity(0.5))),
-            );
-
-        let diff = || {
-            div()
-                .flex()
-                .flex_col()
-                .gap_0p5()
-                .ml(px(30.0))
-                .mr_2()
-                .my_1()
-                .p_2()
-                .rounded_md()
-                .border_1()
-                .border_color(red.opacity(0.3))
-                .bg(red.opacity(0.05))
-                .font_family(MONO)
-                .text_xs()
-                .child(div().text_color(theme.foreground).child("expect(res.status).toBe(404)"))
-                .child(div().mt_1().text_color(green).child("- Expected  404"))
-                .child(div().text_color(red).child("+ Received  500"))
-                .child(div().mt_1().text_color(muted).child("at api/projects.test.ts:48:31"))
-        };
-
-        let mut start = 0;
-        let suites = SUITES.iter().enumerate().map(|(ix, suite)| {
-            let first = start;
-            start += suite.tests.len();
-            let states: Vec<State> = suite
-                .tests
-                .iter()
-                .enumerate()
-                .map(|(i, test)| state_of(first + i, test.outcome))
-                .collect();
-            let done = states.iter().filter(|s| matches!(s, State::Finished(_))).count();
-            let has_failure = states.contains(&State::Finished(Outcome::Fail));
-            let suite_state = if states.contains(&State::Running) {
-                State::Running
-            } else if done == states.len() {
-                State::Finished(if has_failure { Outcome::Fail } else { Outcome::Pass })
-            } else {
-                State::Pending
-            };
-            // Follow the run: open while it runs, and stay open on a failure.
-            let open = self.open[ix].unwrap_or(suite_state == State::Running || has_failure);
-
-            let row = div()
-                .id(("suite", ix))
-                .flex()
-                .items_center()
-                .gap_2()
-                .h(px(32.0))
-                .px_2()
-                .rounded_md()
-                .hover(|style| style.bg(theme.accent))
-                .child(icon(CHEVRON_RIGHT).size(px(14.0)).text_color(muted).when(open, |this| {
-                    this.with_transformation(Transformation::rotate(radians(FRAC_PI_2)))
-                }))
-                .child(status_icon(suite_state))
-                .child(
-                    div()
-                        .font_family(MONO)
-                        .text_xs()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme.foreground)
-                        .when(suite_state == State::Pending, |this| this.text_color(muted))
-                        .child(suite.file),
-                )
-                .child(div().flex_1())
-                .child(
-                    div()
-                        .font_family(MONO)
-                        .text_xs()
-                        .text_color(muted)
-                        .child(format!("{done}/{}", suite.tests.len())),
-                );
-
-            let tests = suite.tests.iter().zip(states).enumerate().map(|(i, (test, state))| {
-                let timing = match state {
-                    State::Finished(Outcome::Skip) => "skipped".to_string(),
-                    State::Finished(_) => format!("{}ms", test.ms),
-                    _ => String::new(),
-                };
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .id(("test", first + i))
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .h(px(26.0))
-                            .pl(px(30.0))
-                            .pr_2()
-                            .rounded_md()
-                            .hover(|style| style.bg(theme.accent))
-                            .child(status_icon(state))
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_xs()
-                                    .text_color(match state {
-                                        State::Finished(Outcome::Fail) => red,
-                                        State::Finished(Outcome::Pass) | State::Running => theme.foreground,
-                                        _ => muted,
-                                    })
-                                    .child(test.name),
-                            )
-                            .child(div().flex_1())
-                            .child(div().font_family(MONO).text_xs().text_color(muted).child(timing)),
-                    )
-                    .when(state == State::Finished(Outcome::Fail), |this| this.child(diff()))
-            });
-
-            Collapsible::new(("suite-panel", ix), open)
-                .trigger(row)
-                .content(div().flex().flex_col().pb_1().children(tests))
-                .on_open_change(cx.listener(move |this, open: &bool, _, cx| {
-                    this.open[ix] = Some(*open);
-                    cx.notify();
-                }))
-        });
-        let suites: Vec<_> = suites.collect();
 
         div()
-            .w(px(520.0))
-            .h(px(440.0))
+            .w(px(384.0))
+            // shadcn's preview grows with the transcript and keeps its top edge, while this
+            // frame is fixed and centers its content. Reserving the finished height keeps the
+            // transcript anchored at the top as it streams.
+            .min_h(px(462.8))
             .flex()
             .flex_col()
-            .rounded_lg()
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.card)
-            .overflow_hidden()
-            .child(summary)
+            .gap_4()
+            .py_6()
+            .text_sm()
+            .text_color(theme.foreground)
             .child(
-                ScrollArea::new("suites")
-                    .flex_1()
-                    .min_h_0()
-                    .child(div().flex().flex_col().p_1p5().children(suites)),
+                Message::new()
+                    .align(MessageAlign::End)
+                    .child(Bubble::new("question").align(BubbleAlign::End).variant(BubbleVariant::Muted).child(QUESTION)),
             )
+            .when_some(results, |this, results| {
+                this.child(
+                    Message::new().child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_4()
+                            .w_full()
+                            .line_height(px(20.0))
+                            .child(Trace::new().child(results))
+                            .when(!answer.is_empty(), |this| this.child(answer)),
+                    ),
+                )
+            })
+            .when(!self.busy, |this| {
+                this.child(div().mt_auto().flex().child(replay_button(cx.listener(|this, _, _, cx| this.replay(cx)), cx)))
+            })
     }
+}
+
+/// shadcn's outline button at size sm: a 28px pill.
+fn replay_button(
+    on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    let theme = cx.theme();
+    // Muted on hover in light mode; dark mode only lifts the transparent fill a little.
+    let hover = if theme.background.l > 0.5 { theme.muted } else { theme.foreground.opacity(0.045) };
+    div()
+        .id("replay")
+        .flex()
+        .items_center()
+        .h(px(28.0))
+        .px(px(12.0))
+        .rounded_full()
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.background)
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(theme.foreground)
+        .cursor_pointer()
+        .hover(move |this| this.bg(hover))
+        .on_click(on_click)
+        .child("Replay")
+        .into_any_element()
+}
+
+/// Trace rows are 20px tall. A collapsible's panel sets a taller line height for prose, so a
+/// trace nested in one sets 20px again.
+fn nested(trace: Trace) -> gpui::Div {
+    div().w_full().line_height(px(20.0)).child(trace)
+}
+
+/// The width of one Geist Mono cell at 12px.
+const CELL: f32 = 7.2;
+
+/// A line of the error that wraps between words, like the browser's `pre-wrap`. GPUI would
+/// also break after a slash. Leading indentation stays on the first row only.
+fn wrapping_line(line: &str) -> gpui::Div {
+    let indent = line.len() - line.trim_start().len();
+    div()
+        .flex()
+        .flex_wrap()
+        .gap_x(px(CELL))
+        .min_h(px(19.5))
+        // The gap after the spacer is the indent's last cell.
+        .when(indent > 0, |this| this.child(div().w(px(CELL * (indent - 1) as f32))))
+        .children(line.split_whitespace().map(|word| div().flex_none().child(word.to_string())))
 }

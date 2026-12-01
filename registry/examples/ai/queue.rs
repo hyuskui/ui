@@ -1,208 +1,215 @@
 //! Queue
 //!
-//! A to-do list the agent works through, split into what is left and what is done. Click a circle
-//! to finish an item yourself, or hover one and press X to drop it.
-//! @height 400
+//! Displays the agent's todo list, split into what is left and what is done.
+//! @height 373
 
 use std::time::Duration;
 
 use gpui::{div, prelude::*, px, Context, FontWeight, Task, Window};
 
-use crate::icons::{icon, CHECK, CIRCLE_CHECK, X};
+use crate::icons::{CIRCLE, CIRCLE_CHECK, CIRCLE_DOT, LIST_CHECKS, LIST_TODO};
 use crate::theme::ActiveTheme;
-use crate::ui::badge::{Badge, BadgeVariant};
-use crate::ui::button::{Button, ButtonSize, ButtonVariant};
+use crate::ui::bubble::{Bubble, BubbleAlign, BubbleVariant};
+use crate::ui::message::{Message, MessageAlign};
+use crate::ui::trace::{Trace, TraceCollapsible, TraceLine, TraceStatus};
 
-/// How often the agent finishes an item, and how long the empty queue stays up before it refills.
-const STEP: Duration = Duration::from_millis(1800);
-const HOLD: Duration = Duration::from_millis(4000);
-/// Hover group shared by a row and its remove button.
-const ROW: &str = "queue-row";
+/// The mock transport's pace: each word of the reply waits one chunk.
+const CHUNK: Duration = Duration::from_millis(20);
+/// The agent rewrites its todo list once per item, 1400ms apart.
+const STEP: Duration = Duration::from_millis(1400);
 
-const ITEMS: [&str; 6] = [
-    "Read the existing settings page",
-    "Add a notifications section",
-    "Wire the email toggle to the API",
-    "Show a toast when settings save",
-    "Write tests for the new section",
-    "Update the changelog",
+const QUESTION: &str = "Add dark mode to the settings page.";
+const ANSWER: &str = "Dark mode is in. The toggle is under Settings, Appearance.";
+
+const TODOS: [&str; 4] = [
+    "Add a dark variant to the theme tokens",
+    "Read the theme from a cookie",
+    "Add a toggle to the settings page",
+    "Check contrast on the charts",
 ];
 
-/// A queue the agent drains one item at a time; when it runs dry it refills.
-#[derive(Default)]
+/// Splits like the mock transport, `/\S+\s*/g`: each chunk keeps its trailing space.
+fn chunks(text: &str) -> impl Iterator<Item = &str> {
+    text.split_inclusive(' ')
+}
+
 pub struct QueuePattern {
-    /// Indexes into `ITEMS`, so each row keeps its element id as it moves between sections.
-    remaining: Vec<usize>,
-    done: Vec<usize>,
-    ticker: Option<Task<()>>,
+    /// `None` until the assistant's first todo list arrives; then the index of the item in
+    /// progress (`TODOS.len()` once everything is done).
+    current: Option<usize>,
+    /// Words of the closing text shown so far.
+    words: usize,
+    stream: Option<Task<()>>,
+    /// Each group opens again whenever it reappears, like `defaultOpen` on a fresh mount.
+    todo_open: bool,
+    done_open: bool,
+}
+
+impl Default for QueuePattern {
+    /// Starts on the finished transcript.
+    fn default() -> Self {
+        Self {
+            current: Some(TODOS.len()),
+            words: chunks(ANSWER).count(),
+            stream: None,
+            todo_open: true,
+            done_open: true,
+        }
+    }
 }
 
 impl QueuePattern {
-    fn refill(&mut self) {
-        self.remaining = (0..ITEMS.len()).collect();
-        self.done.clear();
+    /// Moves to the todo list where item `current` is in progress.
+    fn advance(&mut self, current: usize) {
+        let had_todo = self.current.is_some_and(|ix| ix < TODOS.len());
+        let had_done = self.current.is_some_and(|ix| ix > 0);
+        if current < TODOS.len() && !had_todo {
+            self.todo_open = true;
+        }
+        if current > 0 && !had_done {
+            self.done_open = true;
+        }
+        self.current = Some(current);
     }
 
-    fn complete(&mut self, item: usize) {
-        self.remaining.retain(|&ix| ix != item);
-        self.done.push(item);
+    fn replay(&mut self, cx: &mut Context<Self>) {
+        self.current = None;
+        self.words = 0;
+        self.stream = Some(cx.spawn(async move |this, cx| {
+            for current in 0..=TODOS.len() {
+                if current > 0 {
+                    cx.background_executor().timer(STEP).await;
+                }
+                let updated = this.update(cx, |this, cx| {
+                    this.advance(current);
+                    cx.notify();
+                });
+                if updated.is_err() {
+                    return;
+                }
+            }
+            for _ in chunks(ANSWER) {
+                cx.background_executor().timer(CHUNK).await;
+                let shown = this.update(cx, |this, cx| {
+                    this.words += 1;
+                    cx.notify();
+                });
+                if shown.is_err() {
+                    return;
+                }
+            }
+            this.update(cx, |this, cx| {
+                this.stream = None;
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
     }
 }
 
 impl Render for QueuePattern {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.ticker.is_none() {
-            self.refill();
-            self.ticker = Some(cx.spawn(async move |this, cx| loop {
-                cx.background_executor().timer(STEP).await;
-                let left = this.update(cx, |this, cx| {
-                    if let Some(&next) = this.remaining.first() {
-                        this.complete(next);
-                        cx.notify();
-                    }
-                    this.remaining.len()
-                });
-                match left {
-                    Err(_) => break,
-                    Ok(0) => {
-                        cx.background_executor().timer(HOLD).await;
-                        if this.update(cx, |this, cx| { this.refill(); cx.notify(); }).is_err() {
-                            break;
-                        }
-                    }
-                    Ok(_) => {}
-                }
-            }));
-        }
-
         let theme = cx.theme();
-        let (muted_fg, fg, border, row_hover) =
-            (theme.muted_foreground, theme.foreground, theme.border, theme.accent.opacity(0.5));
+        let (fg, muted, border, bg) = (theme.foreground, theme.muted, theme.border, theme.background);
+        let streaming = self.stream.is_some();
 
-        let heading = |label: &'static str, count: usize| {
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .px_2()
-                .text_xs()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(muted_fg)
-                .child(label)
-                .child(Badge::new(count.to_string()).variant(BadgeVariant::Secondary))
+        let todo_line = move |ix: usize, current: usize| {
+            let (data, status) = if ix < current {
+                (CIRCLE_CHECK, TraceStatus::Done)
+            } else if ix == current {
+                (CIRCLE_DOT, if streaming { TraceStatus::Running } else { TraceStatus::Done })
+            } else {
+                (CIRCLE, TraceStatus::Done)
+            };
+            TraceLine::new(("todo", ix), TODOS[ix]).icon(data).status(status)
         };
 
-        let remaining = self.remaining.iter().map(|&item| {
-            let circle = div()
-                .id(("complete", item))
-                .flex_none()
-                .size(px(16.0))
-                .rounded_full()
-                .border_1()
-                .border_color(border)
-                .cursor_pointer()
-                .hover(move |style| style.border_color(fg))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.complete(item);
-                    cx.notify();
-                }));
-            let remove = Button::new(("remove", item), "")
-                .variant(ButtonVariant::Ghost)
-                .size(ButtonSize::Xs)
-                .icon_only()
-                .leading(icon(X).size(px(14.0)).text_color(muted_fg))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.remaining.retain(|&ix| ix != item);
-                    cx.notify();
-                }));
-            div()
-                .id(("remaining", item))
-                .group(ROW)
-                .flex()
-                .items_center()
-                .gap_3()
-                .h(px(32.0))
-                .px_2()
-                .rounded_md()
-                .hover(move |style| style.bg(row_hover))
-                .child(circle)
-                .child(div().flex_1().min_w_0().truncate().text_color(fg).child(ITEMS[item]))
-                // Hidden until the row is hovered, so the list reads as text first.
-                .child(div().opacity(0.0).group_hover(ROW, |style| style.opacity(1.0)).child(remove))
+        let queue = self.current.map(|current| {
+            let pending: Vec<usize> = (current.min(TODOS.len())..TODOS.len()).collect();
+            let completed: Vec<usize> = (0..current.min(TODOS.len())).collect();
+            Trace::new()
+                .when(!pending.is_empty(), |this| {
+                    let title = format!("{} to do", pending.len());
+                    this.child(
+                        TraceCollapsible::new("pending", self.todo_open, TraceLine::new("pending-line", title).icon(LIST_TODO))
+                            .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                                this.todo_open = *open;
+                                cx.notify();
+                            }))
+                            // The open panel sets a 1.625 line height for prose; todo lines keep the 20px one.
+                            .child(div().line_height(px(20.0)).child(Trace::new().children(pending.iter().map(|&ix| todo_line(ix, current))))),
+                    )
+                })
+                .when(!completed.is_empty(), |this| {
+                    let title = format!("{} completed", completed.len());
+                    this.child(
+                        TraceCollapsible::new("completed", self.done_open, TraceLine::new("completed-line", title).icon(LIST_CHECKS))
+                            .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                                this.done_open = *open;
+                                cx.notify();
+                            }))
+                            .child(div().line_height(px(20.0)).child(Trace::new().children(completed.iter().map(|&ix| todo_line(ix, current))))),
+                    )
+                })
         });
+        let text: String = chunks(ANSWER).take(self.words).collect();
 
-        let done = self.done.iter().map(|&item| {
-            div()
-                .id(("done", item))
-                .flex()
-                .items_center()
-                .gap_3()
-                .h(px(32.0))
-                .px_2()
-                .child(icon(CIRCLE_CHECK).text_color(muted_fg))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_color(muted_fg)
-                        .line_through()
-                        .child(ITEMS[item]),
-                )
-        });
-
-        let empty = |text: &'static str| {
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .h(px(32.0))
-                .px_2()
-                .text_color(muted_fg)
-                .child(icon(CHECK).size(px(14.0)).text_color(muted_fg))
-                .child(text)
-        };
-
-        div().w(px(440.0)).h(px(360.0)).child(
-            div()
-                .size_full()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .p_2()
-                .rounded_lg()
-                .border_1()
-                .border_color(border)
-                .bg(theme.card)
-                .text_sm()
-                .child(div().pt_1().child(heading("Remaining", self.remaining.len())))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .children(remaining)
-                        .when(self.remaining.is_empty(), |this| this.child(empty("All caught up"))),
-                )
-                .child(div().h(px(1.0)).mx_2().bg(border))
-                .child(heading("Done", self.done.len()))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .pb_1()
-                        .children(done)
-                        .when(self.done.is_empty(), |this| {
-                            this.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .h(px(32.0))
-                                    .px_2()
-                                    .text_color(muted_fg)
-                                    .child("Nothing yet"),
-                            )
-                        }),
+        div()
+            .w(px(384.0))
+            .min_h(px(288.0))
+            .flex()
+            .flex_col()
+            .gap_4()
+            .py_6()
+            .text_sm()
+            // shadcn's text-sm: 14px on a 20px line.
+            .line_height(px(20.0))
+            .child(
+                Message::new().align(MessageAlign::End).child(
+                    Bubble::new("question")
+                        .align(BubbleAlign::End)
+                        .variant(BubbleVariant::Muted)
+                        .child(QUESTION),
                 ),
-        )
+            )
+            .when_some(queue, |this, queue| {
+                this.child(
+                    Message::new().child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_4()
+                            .w_full()
+                            .child(queue)
+                            .when(!text.is_empty(), |this| this.child(div().w_full().text_color(fg).child(text))),
+                    ),
+                )
+            })
+            .when(!streaming, |this| {
+                this.child(
+                    div().mt_auto().flex().child(
+                        // shadcn's outline button at size sm: 28px tall, a pill at its 18px radius.
+                        div()
+                            .id("replay")
+                            .h(px(28.0))
+                            .flex()
+                            .items_center()
+                            .px_3()
+                            .rounded_full()
+                            .border_1()
+                            .border_color(border)
+                            .bg(bg)
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(fg)
+                            .cursor_pointer()
+                            .hover(move |style| style.bg(muted))
+                            .active(|style| style.top(px(1.0)))
+                            .on_click(cx.listener(|this, _, _, cx| this.replay(cx)))
+                            .child("Replay"),
+                    ),
+                )
+            })
     }
 }

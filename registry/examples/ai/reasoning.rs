@@ -1,98 +1,163 @@
 //! Reasoning
 //!
-//! The agent's thinking as it streams in. The trigger shimmers while the model thinks, then
-//! collapses to how long it took; click it to read the thoughts again.
-//! @height 280
+//! Displays a model's reasoning. The row streams the thinking open while the model thinks, then
+//! folds it away behind how long it took.
+//! @height 440
 
 use std::time::Duration;
 
-use gpui::{div, prelude::*, px, Context, Task, Window};
+use gpui::{div, prelude::*, px, relative, Context, Task, Window};
 
-use crate::icons::SPARKLES;
 use crate::theme::ActiveTheme;
+use crate::ui::bubble::{Bubble, BubbleAlign, BubbleVariant};
+use crate::ui::button::{Button, ButtonSize, ButtonVariant};
+use crate::ui::message::{Message, MessageAlign};
 use crate::ui::trace::{Trace, TraceCollapsible, TraceLine, TraceStatus};
 
-/// One streamed word, the beat before the block collapses, and how long the summary stays up.
-const WORD: Duration = Duration::from_millis(55);
-const SETTLE: Duration = Duration::from_millis(700);
-const HOLD: Duration = Duration::from_millis(4000);
+/// The mock transport's pace: reasoning streams a word every 40ms, the answer a word every 20ms,
+/// with a 400ms pause between them.
+const REASONING_CHUNK: Duration = Duration::from_millis(40);
+const CHUNK: Duration = Duration::from_millis(20);
+const PAUSE: Duration = Duration::from_millis(400);
 
-const THOUGHT: &str = "The user wants the sidebar to remember whether it was collapsed. \
-    The state lives in the view today, so it resets on every reload. Persisting it to local \
-    storage is the smallest change: read it once when the view is built, write it in the \
-    toggle handler. I should debounce the write so dragging the resize handle doesn't hit \
-    storage on every frame, and fall back to expanded when nothing is saved yet.";
+const QUESTION: &str = "Why is the checkout deploy so slow?";
+const REASONING: &str = "The deploy log has three phases. Install takes 38s and next build takes 52s, both normal for this repo.\n\nImage optimization takes 3m 50s. It reruns on every deploy because its cache key includes the commit hash, so the cache never hits.";
+const ANSWER: &str = "Image optimization is the bottleneck. Key its cache on the lockfile and the image directory instead of the commit hash, and the deploy should take under two minutes.";
 
-/// A thought that streams in, collapses to its duration, and starts over.
-#[derive(Default)]
+/// Splits text the way the mock transport does: each word with the whitespace after it.
+fn words(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        while i < bytes.len() && !bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        out.push(&text[start..i]);
+        start = i;
+    }
+    out
+}
+
 pub struct ReasoningPattern {
-    /// How many words of `THOUGHT` have arrived.
-    words: usize,
-    done: bool,
-    /// The reader's choice; `None` follows the stream: open while thinking, closed after.
+    /// Words of the reasoning and of the answer shown so far.
+    reasoning_words: usize,
+    answer_words: usize,
+    thinking: bool,
+    /// The reader's choice. `None` follows the stream: open while thinking, closed after.
     open: Option<bool>,
-    ticker: Option<Task<()>>,
+    busy: bool,
+    stream: Option<Task<()>>,
+}
+
+impl Default for ReasoningPattern {
+    /// Starts on the finished transcript with the reasoning open, as shadcn's `defaultOpen` does
+    /// when the page loads; a replayed row closes once the thinking ends.
+    fn default() -> Self {
+        Self {
+            reasoning_words: words(REASONING).len(),
+            answer_words: words(ANSWER).len(),
+            thinking: false,
+            open: Some(true),
+            busy: false,
+            stream: None,
+        }
+    }
+}
+
+impl ReasoningPattern {
+    fn replay(&mut self, cx: &mut Context<Self>) {
+        self.reasoning_words = 0;
+        self.answer_words = 0;
+        self.thinking = true;
+        self.open = None;
+        self.busy = true;
+        self.stream = Some(cx.spawn(async move |this, cx| {
+            for _ in 0..words(REASONING).len() {
+                cx.background_executor().timer(REASONING_CHUNK).await;
+                if this.update(cx, |this, cx| { this.reasoning_words += 1; cx.notify(); }).is_err() {
+                    return;
+                }
+            }
+            let _ = this.update(cx, |this, cx| { this.thinking = false; cx.notify(); });
+            cx.background_executor().timer(PAUSE).await;
+            for _ in 0..words(ANSWER).len() {
+                cx.background_executor().timer(CHUNK).await;
+                if this.update(cx, |this, cx| { this.answer_words += 1; cx.notify(); }).is_err() {
+                    return;
+                }
+            }
+            let _ = this.update(cx, |this, cx| { this.busy = false; cx.notify(); });
+        }));
+        cx.notify();
+    }
 }
 
 impl Render for ReasoningPattern {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.ticker.is_none() {
-            self.ticker = Some(cx.spawn(async move |this, cx| {
-                let total = THOUGHT.split_whitespace().count();
-                'run: loop {
-                    for words in 1..=total {
-                        cx.background_executor().timer(WORD).await;
-                        if this.update(cx, |this, cx| { this.words = words; cx.notify(); }).is_err() {
-                            break 'run;
-                        }
-                    }
-                    cx.background_executor().timer(SETTLE).await;
-                    if this.update(cx, |this, cx| { this.done = true; cx.notify(); }).is_err() {
-                        break;
-                    }
-                    cx.background_executor().timer(HOLD).await;
-                    let reset = this.update(cx, |this, cx| {
-                        *this = Self { ticker: this.ticker.take(), ..Self::default() };
-                        cx.notify();
-                    });
-                    if reset.is_err() {
-                        break;
-                    }
-                }
-            }));
-        }
+        let fg = cx.theme().foreground;
+        let reasoning: String = words(REASONING)[..self.reasoning_words].concat();
+        let answer: String = words(ANSWER)[..self.answer_words].concat();
 
-        let theme = cx.theme();
-        // Measured from the stream itself, so the summary matches what the reader just watched.
-        let seconds = (WORD * THOUGHT.split_whitespace().count() as u32).as_secs_f32().round();
-        let line = if self.done {
-            TraceLine::new("reasoning", format!("Thought for {seconds}s")).icon(SPARKLES)
+        let line = if self.thinking {
+            TraceLine::new("reasoning", "Thinking").status(TraceStatus::Running)
         } else {
-            TraceLine::new("reasoning", "Thinking…")
-                .icon(SPARKLES)
-                .status(TraceStatus::Running)
+            TraceLine::new("reasoning", "Thought for 5s")
         };
-        let open = self.open.unwrap_or(!self.done);
-        let text = THOUGHT
-            .split_whitespace()
-            .take(self.words)
-            .collect::<Vec<_>>()
-            .join(" ");
+        // Until the first word arrives there is nothing to open, so the row has no chevron.
+        let row = if reasoning.is_empty() {
+            line.into_any_element()
+        } else {
+            TraceCollapsible::new("row", self.open.unwrap_or(self.thinking), line)
+                .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                    this.open = Some(*open);
+                    cx.notify();
+                }))
+                // `whitespace-pre-wrap`: each line of the reasoning is its own block, a blank line
+                // keeps its height, and a trailing newline adds no line, as in CSS.
+                .children(reasoning.lines().map(|line| div().min_h(px(22.75)).child(line.to_string())))
+                .into_any_element()
+        };
 
-        div().w(px(480.0)).h(px(240.0)).child(
-            Trace::new().child(
-                TraceCollapsible::new("thought", open, line)
-                    .on_open_change(cx.listener(|this, open: &bool, _, cx| {
-                        this.open = Some(*open);
-                        cx.notify();
-                    }))
-                    .child(
-                        div()
-                            .min_h(px(22.0))
-                            .text_color(theme.muted_foreground)
-                            .child(text),
+        div()
+            .w(px(384.0))
+            .min_h(px(288.0))
+            .flex()
+            .flex_col()
+            .gap_4()
+            .py_6()
+            .text_sm()
+            .child(
+                Message::new()
+                    .align(MessageAlign::End)
+                    .child(Bubble::new("question").align(BubbleAlign::End).variant(BubbleVariant::Muted).child(QUESTION)),
+            )
+            .child(
+                Message::new().child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_4()
+                        .w_full()
+                        .child(Trace::new().child(row))
+                        .when(!answer.is_empty(), |this| {
+                            this.child(div().line_height(relative(1.4286)).text_color(fg).child(answer))
+                        }),
+                ),
+            )
+            .when(!self.busy, |this| {
+                this.child(
+                    div().mt_auto().flex().child(
+                        Button::new("replay", "Replay")
+                            .variant(ButtonVariant::Outline)
+                            .size(ButtonSize::Sm)
+                            .on_click(cx.listener(|this, _, _, cx| this.replay(cx))),
                     ),
-            ),
-        )
+                )
+            })
     }
 }

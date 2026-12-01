@@ -1,256 +1,199 @@
 //! Subagent
 //!
-//! A subagent's run folded into one card: its name and task, a live status, the tool calls it
-//! makes as they happen, and the summary it hands back to the main agent.
-//! @height 450
+//! Displays the work of a subagent the agent hands a task to. The subagent's commands stream in
+//! under it, followed by the report it sends back.
+//! @height 480
 
-use std::f32::consts::FRAC_PI_2;
 use std::time::Duration;
 
-use gpui::{
-    Animation, AnimationExt, Context, FontWeight, Hsla, Task, Transformation, Window, div, prelude::*,
-    pulsating_between, px, radians, relative, rgb,
-};
+use gpui::{div, prelude::*, px, relative, Context, Task, Window};
 
-use crate::icons::{BOT, CHEVRON_RIGHT, CIRCLE_CHECK, FILE_TEXT, FOLDER, SEARCH, icon};
+use crate::icons::{CIRCLE_CHECK, LOADER_CIRCLE};
 use crate::theme::ActiveTheme;
-use crate::ui::collapsible::Collapsible;
-use crate::ui::spinner::{Spinner, SpinnerSize};
-use crate::ui::trace::{Trace, TraceLine, TraceStatus};
+use crate::ui::bubble::{Bubble, BubbleAlign, BubbleVariant};
+use crate::ui::button::{Button, ButtonSize, ButtonVariant};
+use crate::ui::message::{Message, MessageAlign};
+use crate::ui::trace::{Trace, TraceCollapsible, TraceLine, TraceStatus};
 
-/// The run advances in ticks: each tool call takes `CALL_TICKS`, then the result streams in at
-/// `RESULT_CHARS` per tick. The finished card stays up for `HOLD_TICKS`.
-const TICK: Duration = Duration::from_millis(100);
-const CALL_TICKS: usize = 7;
-const RESULT_CHARS: usize = 14;
-const HOLD_TICKS: usize = 45;
-/// Simulated seconds per tick, so the duration reads like a real run.
-const SECONDS_PER_TICK: f32 = 0.3;
+const MONO: &str = "Geist Mono";
 
-/// (icon, while running, once done, detail)
-const CALLS: [(&[u8], &str, &str, &str); 6] = [
+/// The subagent starts after 600ms and runs a command every second; its report lands 400ms
+/// before the answer, which streams a word every 20ms.
+const START: Duration = Duration::from_millis(600);
+const STEP: Duration = Duration::from_millis(1000);
+const REPORT: Duration = Duration::from_millis(400);
+const CHUNK: Duration = Duration::from_millis(20);
+
+const QUESTION: &str = "Why does image optimization rerun on every deploy?";
+const SUMMARY: &str = "The cache is keyed on the commit SHA, so every deploy misses it and optimizes all 1,240 images again.";
+const ANSWER: &str = "Image optimization reruns because its cache is keyed on the commit SHA, which changes on every deploy. Key the cache on a hash of public/images instead, and unchanged images will be skipped.";
+
+const STEPS: [(&str, &str); 3] = [
+    ("grep -rn cacheKey scripts", "scripts/optimize-images.ts:14:  const cacheKey = process.env.COMMIT_SHA"),
     (
-        SEARCH,
-        "Searching for fn .*auth",
-        "Searched for fn .*auth",
-        "14 matches",
+        "sed -n 13,15p scripts/optimize-images.ts",
+        "const cacheDir = \".next/cache/images\"\nconst cacheKey = process.env.COMMIT_SHA\nconst cached = await restoreCache(cacheDir, cacheKey)",
     ),
-    (
-        FILE_TEXT,
-        "Reading src/auth/mod.rs",
-        "Read src/auth/mod.rs",
-        "120 lines",
-    ),
-    (
-        FILE_TEXT,
-        "Reading src/auth/middleware.rs",
-        "Read src/auth/middleware.rs",
-        "64 lines",
-    ),
-    (
-        SEARCH,
-        "Searching for require_user",
-        "Searched for require_user",
-        "6 matches",
-    ),
-    (FOLDER, "Listing src/routes", "Listed src/routes", "9 files"),
-    (
-        FILE_TEXT,
-        "Reading src/routes/auth.rs",
-        "Read src/routes/auth.rs",
-        "88 lines",
-    ),
+    ("ls public/images | wc -l", "1240"),
 ];
 
-const RESULT: &str = "Auth lives in three places. The require_user middleware in src/auth/middleware.rs \
-guards every /api route; Session::from_cookie in src/auth/session.rs validates the cookie; and the \
-login, logout and refresh handlers are in src/routes/auth.rs.";
-
-const RESULT_AT: usize = CALLS.len() * CALL_TICKS;
-const DONE_AT: usize = RESULT_AT + RESULT.len().div_ceil(RESULT_CHARS);
-
-/// An Explore subagent that searches, reads and reports, then runs again.
-#[derive(Default)]
 pub struct SubagentPattern {
-    ticks: usize,
-    /// The reader's choice; `None` keeps the card open.
-    open: Option<bool>,
-    ticker: Option<Task<()>>,
+    /// `None` until the subagent reports progress; then how many commands have finished. The
+    /// next one is running.
+    done: Option<usize>,
+    /// Whether the subagent has sent its report, which finishes it.
+    reported: bool,
+    /// The subagent row opens when its first progress arrives; each command row starts closed.
+    open: bool,
+    step_open: [bool; 3],
+    /// Words of the answer shown so far.
+    words: usize,
+    busy: bool,
+    stream: Option<Task<()>>,
+}
+
+impl Default for SubagentPattern {
+    /// Starts on the finished transcript with the subagent open.
+    fn default() -> Self {
+        Self {
+            done: Some(STEPS.len()),
+            reported: true,
+            open: true,
+            step_open: [false; 3],
+            words: ANSWER.split_inclusive(' ').count(),
+            busy: false,
+            stream: None,
+        }
+    }
+}
+
+impl SubagentPattern {
+    fn replay(&mut self, cx: &mut Context<Self>) {
+        *self = Self { done: None, reported: false, words: 0, busy: true, ..Self::default() };
+        self.stream = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(START).await;
+            for done in 0..STEPS.len() {
+                if this.update(cx, |this, cx| { this.done = Some(done); cx.notify(); }).is_err() {
+                    return;
+                }
+                cx.background_executor().timer(STEP).await;
+            }
+            let _ = this.update(cx, |this, cx| {
+                this.done = Some(STEPS.len());
+                this.reported = true;
+                cx.notify();
+            });
+            cx.background_executor().timer(REPORT).await;
+            for _ in 0..ANSWER.split_inclusive(' ').count() {
+                cx.background_executor().timer(CHUNK).await;
+                if this.update(cx, |this, cx| { this.words += 1; cx.notify(); }).is_err() {
+                    return;
+                }
+            }
+            let _ = this.update(cx, |this, cx| { this.busy = false; cx.notify(); });
+        }));
+        cx.notify();
+    }
 }
 
 impl Render for SubagentPattern {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.ticker.is_none() {
-            self.ticker = Some(cx.spawn(async move |this, cx| {
-                loop {
-                    cx.background_executor().timer(TICK).await;
-                    let advanced = this.update(cx, |this, cx| {
-                        this.ticks += 1;
-                        if this.ticks > DONE_AT + HOLD_TICKS {
-                            this.ticks = 0;
-                            this.open = None;
-                        }
-                        // Nothing on screen changes during the hold, so it skips the renders.
-                        if this.ticks <= DONE_AT {
-                            cx.notify();
-                        }
-                    });
-                    if advanced.is_err() {
-                        break;
-                    }
-                }
-            }));
-        }
-
         let theme = cx.theme();
-        // The theme has no success color, so pick a green that reads on its background.
-        let green: Hsla = if theme.background.l > 0.5 {
-            rgb(0x16a34a)
-        } else {
-            rgb(0x4ade80)
-        }
-        .into();
-        let muted = theme.muted_foreground;
-        let ticks = self.ticks.min(DONE_AT);
-        let done = ticks == DONE_AT;
-        let open = self.open.unwrap_or(true);
-        let calls_made = ticks.div_ceil(CALL_TICKS).min(CALLS.len());
-        let seconds = ticks as f32 * SECONDS_PER_TICK;
+        let (muted, fg) = (theme.muted, theme.foreground);
+        let answer: String = ANSWER.split_inclusive(' ').take(self.words).collect();
 
-        let status = if done {
-            div()
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .child(icon(CIRCLE_CHECK).size(px(14.0)).text_color(green))
-                .child(format!("{seconds:.1}s · {} tool calls", CALLS.len()))
-                .into_any_element()
+        let line = if self.reported {
+            TraceLine::new("agent", "Ran the research subagent").icon(CIRCLE_CHECK)
         } else {
-            div()
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .child(Spinner::new().size(SpinnerSize::Sm).color(muted))
-                .child(
-                    div().child(format!("Running · {seconds:.1}s")).with_animation(
-                        "shimmer",
-                        Animation::new(Duration::from_millis(1500))
-                            .repeat()
-                            .with_easing(pulsating_between(0.4, 1.0)),
-                        |this, opacity| this.opacity(opacity),
-                    ),
-                )
-                .into_any_element()
+            TraceLine::new("agent", "Running the research subagent")
+                .icon(LOADER_CIRCLE).spin(true)
+                .status(TraceStatus::Running)
         };
-
-        let header = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .h(px(48.0))
-            .px_3()
-            .hover(|style| style.bg(theme.accent.opacity(0.5)))
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .size(px(28.0))
-                    .rounded_md()
-                    .bg(theme.muted)
-                    .child(icon(BOT).text_color(theme.foreground)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_baseline()
-                    .gap_1p5()
-                    .min_w_0()
-                    .text_sm()
+        // Until the subagent reports progress there is nothing to open, so the row has no chevron.
+        let row = match self.done {
+            None => line.into_any_element(),
+            Some(done) => {
+                let steps = STEPS.iter().take((done + 1).min(STEPS.len())).enumerate().map(|(ix, (command, stdout))| {
+                    if ix == done {
+                        return TraceLine::new(("step", ix), format!("Running {command}"))
+                            .icon(LOADER_CIRCLE).spin(true)
+                            .status(TraceStatus::Running)
+                            .into_any_element();
+                    }
+                    let line = TraceLine::new(("step", ix), format!("Ran {command}")).icon(CIRCLE_CHECK);
+                    TraceCollapsible::new(("run", ix), self.step_open[ix], line)
+                        .on_open_change(cx.listener(move |this, open: &bool, _, cx| {
+                            this.step_open[ix] = *open;
+                            cx.notify();
+                        }))
+                        .child(
+                            // shadcn's small code block: a muted panel with 12px mono text.
+                            div()
+                                .max_h(px(256.0))
+                                .overflow_hidden()
+                                .p_3()
+                                .rounded(px(14.0))
+                                .bg(muted)
+                                .font_family(MONO)
+                                .text_xs()
+                                .line_height(px(19.5))
+                                .text_color(fg)
+                                .children(stdout.lines().map(|line| div().child(line))),
+                        )
+                        .into_any_element()
+                });
+                TraceCollapsible::new("row", self.open, line)
+                    .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                        this.open = *open;
+                        cx.notify();
+                    }))
                     .child(
                         div()
-                            .flex_none()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme.foreground)
-                            .child("Explore"),
+                            .flex()
+                            .flex_col()
+                            .gap_3()
+                            .child(Trace::new().children(steps))
+                            .when(self.reported, |this| this.child(SUMMARY)),
                     )
-                    .child(div().min_w_0().truncate().text_color(muted).child("find auth handlers")),
-            )
-            .child(div().flex_1())
-            .child(div().flex_none().text_xs().text_color(muted).child(status))
-            .child(icon(CHEVRON_RIGHT).size(px(14.0)).text_color(muted).when(open, |this| {
-                this.with_transformation(Transformation::rotate(radians(FRAC_PI_2)))
-            }));
+                    .into_any_element()
+            }
+        };
 
-        let lines = CALLS[..calls_made]
-            .iter()
-            .enumerate()
-            .map(|(ix, (svg, running, finished, detail))| {
-                let running_now = ticks < (ix + 1) * CALL_TICKS;
-                if running_now {
-                    TraceLine::new(("call", ix), *running)
-                        .icon(*svg)
-                        .status(TraceStatus::Running)
-                } else {
-                    TraceLine::new(("call", ix), *finished).icon(*svg).description(*detail)
-                }
-            });
-
-        let streamed = ticks.saturating_sub(RESULT_AT) * RESULT_CHARS;
-        let result = (ticks > RESULT_AT).then(|| {
-            div()
-                .flex()
-                .flex_col()
-                .gap_1p5()
-                .pt_3()
-                .border_t_1()
-                .border_color(theme.border)
-                .child(
-                    div()
-                        .text_xs()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(muted)
-                        .child("Result"),
-                )
-                .child(
-                    div()
-                        .text_sm()
-                        .line_height(relative(1.6))
-                        .text_color(theme.foreground)
-                        // Cut on a char boundary, so non-ASCII text can stream too.
-                        .child(match RESULT.char_indices().nth(streamed) {
-                            Some((end, _)) => &RESULT[..end],
-                            None => RESULT,
-                        }),
-                )
-        });
-
-        let body = div()
+        div()
+            .w(px(384.0))
+            .min_h(px(288.0))
             .flex()
             .flex_col()
-            .gap_3()
-            .p_3()
-            .pt_2()
-            .child(Trace::new().children(lines))
-            .children(result);
-
-        div().w(px(520.0)).h(px(400.0)).child(
-            div()
-                .rounded_lg()
-                .border_1()
-                .border_color(theme.border)
-                .bg(theme.card)
-                .overflow_hidden()
-                .child(
-                    Collapsible::new("subagent", open)
-                        .trigger(header)
-                        .content(body)
-                        .on_open_change(cx.listener(|this, open: &bool, _, cx| {
-                            this.open = Some(*open);
-                            cx.notify();
-                        })),
+            .gap_4()
+            .py_6()
+            .text_sm()
+            .child(
+                Message::new()
+                    .align(MessageAlign::End)
+                    .child(Bubble::new("question").align(BubbleAlign::End).variant(BubbleVariant::Muted).child(QUESTION)),
+            )
+            .child(
+                Message::new().child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_4()
+                        .w_full()
+                        .child(Trace::new().child(row))
+                        .when(!answer.is_empty(), |this| {
+                            this.child(div().line_height(relative(1.4286)).text_color(fg).child(answer))
+                        }),
                 ),
-        )
+            )
+            .when(!self.busy, |this| {
+                this.child(
+                    div().mt_auto().flex().child(
+                        Button::new("replay", "Replay")
+                            .variant(ButtonVariant::Outline)
+                            .size(ButtonSize::Sm)
+                            .on_click(cx.listener(|this, _, _, cx| this.replay(cx))),
+                    ),
+                )
+            })
     }
 }

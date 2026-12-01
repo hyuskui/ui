@@ -1,209 +1,361 @@
 //! Message
 //!
-//! One turn of a conversation: the reader's message, then the agent's reply with actions to copy
-//! it, rate it or ask again. Copy turns into a check for a moment; retry streams a new answer.
-//! @height 340
+//! One turn. The person's message, and the agent's reply with its actions.
+//! @height 462
 
 use std::time::Duration;
 
-use gpui::{div, prelude::*, px, ClipboardItem, Context, Hsla, Task, Window};
+use gpui::{div, prelude::*, px, AnyElement, App, ClipboardItem, Context, FontWeight, Hsla, Task, Window};
 
-use crate::icons::{icon, CHECK, COPY, REFRESH_CCW, THUMBS_DOWN, THUMBS_UP};
-use crate::theme::ActiveTheme;
-use crate::ui::avatar::{Avatar, AvatarSize};
+use crate::icons::{icon, CHECK, COPY, PENCIL, REFRESH_CCW, THUMBS_DOWN, THUMBS_DOWN_FILLED, THUMBS_UP, THUMBS_UP_FILLED};
+use crate::theme::{ActiveTheme, Theme};
 use crate::ui::bubble::{Bubble, BubbleAlign, BubbleVariant};
-use crate::ui::button::{Button, ButtonSize, ButtonVariant};
-use crate::ui::marker::Marker;
 use crate::ui::message::{Message, MessageAlign};
-use crate::ui::spinner::Spinner;
 use crate::ui::tooltip::Tooltip;
 
-/// Stand-ins for a model: a pause to think, then one word per tick.
-const THINKING: Duration = Duration::from_millis(700);
-const WORD: Duration = Duration::from_millis(45);
-/// How long the check stays after copying.
-const COPIED: Duration = Duration::from_millis(1600);
-/// How long a finished answer stays before the next one streams in.
-const HOLD: Duration = Duration::from_millis(6000);
+const MONO: &str = "Geist Mono";
+/// How long Copy shows its check, like the demo's 2000ms timeout.
+const COPIED: Duration = Duration::from_millis(2000);
 
-const QUESTION: &str = "Why does my list re-render every time I type in the search box?";
+const QUESTION: &str = "How do I add a settings dialog? It should open from the gear icon in the header.";
 
-/// Retry cycles through these, as a model would phrase the answer differently each time.
-const REPLIES: [&str; 2] = [
-    "The filter runs inside render, so every keystroke builds a new list and every row sees \
-     new props. Memoize the filtered items on the query, and give each row a stable key so \
-     unchanged rows are skipped.",
-    "Each keystroke updates state in the parent, and the list is a child of that parent, so it \
-     renders again. Move the query into its own component or derive the visible rows once per \
-     query change, and the list only updates when its rows do.",
+/// The reply's markdown source, for the clipboard.
+const REPLY: &str = "Install Dialog, then open it from the gear button in `site-header.tsx`.\n\n\
+```bash\nnpx shadcn@latest add dialog\n```\n\n\
+Wrap the button in a `DialogTrigger` and put the settings form in `DialogContent`. Focus moves \
+into the dialog when it opens, and **Esc** closes it.";
+
+const INSTALL: &str = "Install Dialog, then open it from the gear button in `site-header.tsx`.";
+const WRAP: &str = "Wrap the button in a `DialogTrigger` and put the settings form in `DialogContent`. Focus moves into the dialog when it opens, and **Esc** closes it.";
+
+/// shiki's github themes, which the docs' code blocks use.
+#[derive(Clone, Copy)]
+enum Token {
+    Plain,
+    Function,
+    String,
+}
+
+const COMMAND: [(&str, Token); 7] = [
+    ("npx", Token::Function),
+    (" ", Token::Plain),
+    ("shadcn@latest", Token::String),
+    (" ", Token::Plain),
+    ("add", Token::String),
+    (" ", Token::Plain),
+    ("dialog", Token::String),
 ];
+
+fn token_color(token: Token, theme: &Theme) -> Hsla {
+    let dark = theme.background.l < 0.5;
+    let hex = match (token, dark) {
+        (Token::Plain, false) => 0x24292e,
+        (Token::Function, false) => 0x6f42c1,
+        (Token::String, false) => 0x032f62,
+        (Token::Plain, true) => 0xe1e4e8,
+        (Token::Function, true) => 0xb392f0,
+        (Token::String, true) => 0x9ecbff,
+    };
+    gpui::rgb(hex).into()
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Feedback {
+    Like,
+    Dislike,
+}
 
 #[derive(Default)]
 pub struct MessagePattern {
-    attempt: usize,
-    /// Words of the reply shown so far.
-    shown: usize,
-    stream: Option<Task<()>>,
-    started: bool,
     copied: bool,
-    /// Replacing it restarts the countdown, so quick double copies keep the check up.
+    code_copied: bool,
+    feedback: Option<Feedback>,
+    /// Replacing a countdown restarts it, so a second copy keeps the check up.
     copy_reset: Option<Task<()>>,
-    /// `Some(true)` for thumbs up, `Some(false)` for thumbs down.
-    rating: Option<bool>,
-    /// Counts down to the next answer; any action on the reply restarts it.
-    idle: Option<Task<()>>,
+    code_reset: Option<Task<()>>,
 }
 
 impl MessagePattern {
-    fn reply(&self) -> &'static str {
-        REPLIES[self.attempt % REPLIES.len()]
-    }
-
-    fn stream_reply(&mut self, cx: &mut Context<Self>) {
-        let words = self.reply().split(' ').count();
-        self.shown = 0;
-        self.rating = None;
-        self.idle = None;
-        self.stream = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(THINKING).await;
-            for _ in 0..words {
-                let shown = this.update(cx, |this, cx| {
-                    this.shown += 1;
-                    cx.notify();
-                });
-                if shown.is_err() {
-                    return;
-                }
-                cx.background_executor().timer(WORD).await;
-            }
-            this.update(cx, |this, cx| {
-                this.stream = None;
-                this.hold(cx);
-                cx.notify();
-            })
-            .ok();
-        }));
-        cx.notify();
-    }
-
-    fn retry(&mut self, cx: &mut Context<Self>) {
-        self.attempt += 1;
-        self.stream_reply(cx);
-    }
-
-    /// Streams the other answer after a pause, so the preview never sits still.
-    fn hold(&mut self, cx: &mut Context<Self>) {
-        self.idle = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(HOLD).await;
-            this.update(cx, |this, cx| this.retry(cx)).ok();
-        }));
-    }
-
-    fn copy(&mut self, cx: &mut Context<Self>) {
-        cx.write_to_clipboard(ClipboardItem::new_string(self.reply().to_string()));
-        self.copied = true;
-        self.hold(cx);
-        self.copy_reset = Some(cx.spawn(async move |this, cx| {
+    fn copy(&mut self, code: bool, cx: &mut Context<Self>) {
+        let text = if code { "npx shadcn@latest add dialog" } else { REPLY };
+        cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
+        let reset = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(COPIED).await;
             this.update(cx, |this, cx| {
-                this.copied = false;
+                if code {
+                    this.code_copied = false;
+                } else {
+                    this.copied = false;
+                }
                 cx.notify();
             })
             .ok();
-        }));
+        });
+        if code {
+            self.code_copied = true;
+            self.code_reset = Some(reset);
+        } else {
+            self.copied = true;
+            self.copy_reset = Some(reset);
+        }
         cx.notify();
+    }
+}
+
+/// One wrappable unit of a paragraph: words glued together with no space between them, such
+/// as an inline code span and the comma after it.
+#[derive(Clone, Copy, PartialEq)]
+enum Style {
+    Plain,
+    Bold,
+    Code,
+}
+
+/// Lays out one line of markdown (`code` and **bold** only) like a browser paragraph: words
+/// wrap as units, and inline code is a padded chip that doesn't grow the line.
+fn paragraph(source: &str, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let (fg, muted) = (theme.foreground, theme.muted);
+
+    // Split into styled runs, then into words that keep their trailing space.
+    let mut atoms: Vec<(Style, String)> = Vec::new();
+    let mut style = Style::Plain;
+    let mut rest = source;
+    while !rest.is_empty() {
+        let next = [rest.find('`'), rest.find("**")].into_iter().flatten().min();
+        let end = next.unwrap_or(rest.len());
+        let run = &rest[..end];
+        if style == Style::Code {
+            if !run.is_empty() {
+                atoms.push((Style::Code, run.to_string()));
+            }
+        } else {
+            atoms.extend(run.split_inclusive(' ').map(|word| (style, word.to_string())));
+        }
+        rest = &rest[end..];
+        if let Some(stripped) = rest.strip_prefix('`') {
+            style = if style == Style::Code { Style::Plain } else { Style::Code };
+            rest = stripped;
+        } else if let Some(stripped) = rest.strip_prefix("**") {
+            if style != Style::Code {
+                style = if style == Style::Bold { Style::Plain } else { Style::Bold };
+            }
+            rest = stripped;
+        }
     }
 
-    fn rate(&mut self, up: bool, cx: &mut Context<Self>) {
-        self.rating = if self.rating == Some(up) { None } else { Some(up) };
-        self.hold(cx);
-        cx.notify();
+    // A word only starts a new unit after whitespace.
+    let mut units: Vec<Vec<(Style, String)>> = Vec::new();
+    for atom in atoms {
+        let after_space = units
+            .last()
+            .and_then(|unit| unit.last())
+            .is_none_or(|(_, text)| text.ends_with(' '));
+        if atom.1.trim().is_empty() {
+            match units.last_mut() {
+                Some(unit) => unit.push(atom),
+                None => units.push(vec![atom]),
+            }
+        } else if after_space {
+            units.push(vec![atom]);
+        } else if let Some(unit) = units.last_mut() {
+            unit.push(atom);
+        }
     }
+
+    div()
+        .flex()
+        .flex_wrap()
+        .w_full()
+        .line_height(px(20.0))
+        .text_color(fg)
+        .children(units.into_iter().map(|unit| {
+            div().flex().flex_none().children(unit.into_iter().map(|(style, text)| match style {
+                // shadcn's inline code: 12.6px mono, 2px/4px padding, 6px corners. Its 21px box
+                // hangs below the 20px line rather than growing it.
+                Style::Code => div()
+                    .relative()
+                    .h(px(20.0))
+                    .px(px(4.0))
+                    .flex()
+                    .items_center()
+                    .font_family(MONO)
+                    .text_size(px(12.6))
+                    .child(div().absolute().top_0().left_0().right_0().h(px(21.0)).rounded(px(6.0)).bg(muted))
+                    .child(div().relative().whitespace_nowrap().child(text))
+                    .into_any_element(),
+                Style::Bold => div()
+                    .whitespace_nowrap()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(text)
+                    .into_any_element(),
+                Style::Plain => div().whitespace_nowrap().child(text).into_any_element(),
+            }))
+        }))
+        .into_any_element()
 }
 
 impl Render for MessagePattern {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !self.started {
-            self.started = true;
-            self.stream_reply(cx);
-        }
-
         let theme = cx.theme();
-        let (fg, muted_fg, accent) = (theme.foreground, theme.muted_foreground, theme.accent);
-        let streaming = self.stream.is_some();
-        let text = self.reply().split(' ').take(self.shown).collect::<Vec<_>>().join(" ");
+        let (fg, muted_fg, muted) = (theme.foreground, theme.muted_foreground, theme.muted);
 
-        // A pressed action keeps the accent fill, the way a toggle reads as on.
-        let action = |id: &'static str, data: &'static [u8], pressed: bool| {
-            let color: Hsla = if pressed { fg } else { muted_fg };
-            Button::new(id, "")
-                .variant(ButtonVariant::Ghost)
-                .size(ButtonSize::Xs)
-                .icon_only()
-                .leading(icon(data).size(px(14.0)).text_color(color))
-        };
-        let pressed = |up: bool| self.rating == Some(up);
-        let wrap =
-            move |pressed: bool, button: Button| div().rounded_md().when(pressed, |this| this.bg(accent)).child(button);
-
-        let actions =
+        // shadcn's ghost button at size icon-sm. Each one has a tooltip naming it.
+        let action = |id: &'static str, data: &'static [u8]| {
             div()
+                .id(id)
                 .flex()
+                .flex_none()
                 .items_center()
-                .gap_1()
-                .child(
-                    Tooltip::new("copy-tip", if self.copied { "Copied" } else { "Copy" }).trigger(
-                        action("copy", if self.copied { CHECK } else { COPY }, self.copied)
-                            .on_click(cx.listener(|this, _, _, cx| this.copy(cx))),
-                    ),
-                )
-                .child(Tooltip::new("up-tip", "Good response").trigger(wrap(
-                    pressed(true),
-                    action("up", THUMBS_UP, pressed(true)).on_click(cx.listener(|this, _, _, cx| this.rate(true, cx))),
-                )))
-                .child(
-                    Tooltip::new("down-tip", "Bad response").trigger(wrap(
-                        pressed(false),
-                        action("down", THUMBS_DOWN, pressed(false))
-                            .on_click(cx.listener(|this, _, _, cx| this.rate(false, cx))),
-                    )),
-                )
-                .child(Tooltip::new("retry-tip", "Regenerate").trigger(
-                    action("retry", REFRESH_CCW, false).on_click(cx.listener(|this, _, _, cx| this.retry(cx))),
-                ))
-                .when(self.rating.is_some(), |this| {
-                    this.child(div().ml_1().child("Thanks for the feedback"))
-                });
+                .justify_center()
+                .size(px(28.0))
+                .rounded_full()
+                .cursor_pointer()
+                .hover(move |style| style.bg(muted))
+                .active(|style| style.top(px(1.0)))
+                .child(icon(data).size(px(16.0)).text_color(muted_fg))
+        };
+        let tip = |id: &'static str, label: &'static str, trigger: gpui::Stateful<gpui::Div>| {
+            Tooltip::new((id, 1usize), label).trigger(trigger)
+        };
 
-        let reply = Message::new()
-            .avatar(Avatar::new("AI").size(AvatarSize::Sm))
-            .header("Assistant")
-            .map(|this| {
-                if text.is_empty() {
-                    this.child(
-                        Marker::new("thinking")
-                            .icon(Spinner::new().color(muted_fg))
-                            .shimmer(true)
-                            .child("Thinking..."),
-                    )
-                } else {
-                    this.child(Bubble::new("reply").variant(BubbleVariant::Muted).child(text))
-                }
-            })
-            // The actions only make sense on a finished answer.
-            .when(!streaming, |this| this.footer(actions));
-
-        div()
-            .w(px(520.0))
-            .h(px(300.0))
+        let code_block = div()
+            .w_full()
             .flex()
             .flex_col()
-            .gap_4()
+            .rounded(px(18.0))
+            .bg(muted)
+            // shadcn draws a 1px ring of foreground at 5%.
+            .border_1()
+            .border_color(fg.opacity(0.05))
             .child(
-                Message::new()
-                    .align(MessageAlign::End)
-                    .child(Bubble::new("question").align(BubbleAlign::End).child(QUESTION)),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .pt(px(15.0))
+                    .px(px(15.0))
+                    .child(div().flex_1().text_sm().font_weight(FontWeight::MEDIUM).text_color(fg).child("bash"))
+                    .child(
+                        Tooltip::new("code-copy-tip", if self.code_copied { "Copied" } else { "Copy" }).trigger(
+                            div()
+                                .id("code-copy")
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .size(px(24.0))
+                                .mr(px(-6.0))
+                                .rounded_full()
+                                .cursor_pointer()
+                                .hover(move |style| style.bg(fg.opacity(0.05)))
+                                .on_click(cx.listener(|this, _, _, cx| this.copy(true, cx)))
+                                .child(
+                                    icon(if self.code_copied { CHECK } else { COPY })
+                                        .size(px(12.0))
+                                        .text_color(muted_fg),
+                                ),
+                        ),
+                    ),
             )
-            .child(reply)
+            .child(
+                div()
+                    .flex()
+                    .gap_3()
+                    .pt_2()
+                    .pb(px(15.0))
+                    .px(px(15.0))
+                    .font_family(MONO)
+                    .text_sm()
+                    .line_height(px(22.75))
+                    .child(div().w(px(24.0)).flex().justify_end().text_color(muted_fg).child("1"))
+                    .child(div().flex().children(COMMAND.map(|(text, token)| {
+                        div().whitespace_nowrap().text_color(token_color(token, theme)).child(text)
+                    }))),
+            );
+
+        let liked = self.feedback == Some(Feedback::Like);
+        let disliked = self.feedback == Some(Feedback::Dislike);
+        let reply_actions = div()
+            .flex()
+            .items_center()
+            .child(tip(
+                "copy",
+                if self.copied { "Copied" } else { "Copy" },
+                action("copy", if self.copied { CHECK } else { COPY })
+                    .on_click(cx.listener(|this, _, _, cx| this.copy(false, cx))),
+            ))
+            .child(tip(
+                "like",
+                "Good response",
+                action("like", if liked { THUMBS_UP_FILLED } else { THUMBS_UP }).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.feedback = (this.feedback != Some(Feedback::Like)).then_some(Feedback::Like);
+                        cx.notify();
+                    },
+                )),
+            ))
+            .child(tip(
+                "dislike",
+                "Bad response",
+                action("dislike", if disliked { THUMBS_DOWN_FILLED } else { THUMBS_DOWN }).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.feedback = (this.feedback != Some(Feedback::Dislike)).then_some(Feedback::Dislike);
+                        cx.notify();
+                    },
+                )),
+            ))
+            .child(tip("retry", "Retry", action("retry", REFRESH_CCW)));
+
+        div()
+            .w(px(448.0))
+            .flex()
+            .flex_col()
+            .gap_8()
+            .py_6()
+            .text_sm()
+            // shadcn's text-sm: 14px on a 20px line.
+            .line_height(px(20.0))
+            .child(
+                Message::new().align(MessageAlign::End).child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_end()
+                        .gap_2()
+                        .w_full()
+                        .child(
+                            Bubble::new("question")
+                                .align(BubbleAlign::End)
+                                .variant(BubbleVariant::Muted)
+                                .child(QUESTION),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .px_3()
+                                .child(tip("ask-copy", "Copy", action("ask-copy", COPY)))
+                                .child(tip("edit", "Edit", action("edit", PENCIL))),
+                        ),
+                ),
+            )
+            .child(
+                Message::new().child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .w_full()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_4()
+                                .child(paragraph(INSTALL, cx))
+                                .child(code_block)
+                                .child(paragraph(WRAP, cx)),
+                        )
+                        .child(reply_actions),
+                ),
+            )
     }
 }

@@ -1,266 +1,321 @@
 //! Stack Trace
 //!
-//! A failed tool call and where it broke. Your code's frames come first at full contrast; the
-//! library frames below them are dimmed and folded away until asked for.
-//! @height 470
+//! A failed command and where it broke. The error opens on its message and your code's frames;
+//! the framework's frames fold away under one row.
+//! @height 465
 
 use std::time::Duration;
 
-use gpui::{
-    ClickEvent, ClipboardItem, Context, FontWeight, Task, Transformation, Window, div, prelude::*, px, radians,
-};
+use gpui::{div, prelude::*, px, AnyElement, App, Context, FontWeight, Task, Window};
 
-use crate::icons::{CHECK, CHEVRON_RIGHT, COPY, FILE_CODE, OCTAGON_X, TERMINAL, icon};
+use crate::icons::{FILE_CODE, LAYERS, TERMINAL};
 use crate::theme::ActiveTheme;
-use crate::ui::button::{Button, ButtonSize, ButtonVariant};
-use crate::ui::collapsible::Collapsible;
-use crate::ui::tooltip::Tooltip;
-use crate::ui::trace::{Trace, TraceLine, TraceStatus};
+use crate::ui::bubble::{Bubble, BubbleAlign, BubbleVariant};
+use crate::ui::message::{Message, MessageAlign};
+use crate::ui::trace::{Trace, TraceCollapsible, TraceLine, TraceStatus};
 
 const MONO: &str = "Geist Mono";
-/// How long the command runs before it fails, and how long the trace stays up.
-const RUN: Duration = Duration::from_millis(1600);
-const HOLD: Duration = Duration::from_millis(7000);
-const COPIED_FOR: Duration = Duration::from_secs(2);
 
-const ERROR_TYPE: &str = "TypeError";
-const MESSAGE: &str = "Cannot read properties of undefined (reading 'id')";
+/// The mock transport's pace: one word every 20ms. The commands take as long as the script
+/// sleeps between their input and their result.
+const CHUNK: Duration = Duration::from_millis(20);
+const RESET_RUNS: Duration = Duration::from_millis(900);
+const SEED_RUNS: Duration = Duration::from_millis(1200);
 
-/// (function, location). The first frame is where it threw.
-const APP_FRAMES: [(&str, &str); 3] = [
-    ("getSession", "src/auth/session.ts:42:18"),
-    ("requireUser", "src/auth/middleware.ts:17:24"),
-    ("listProjects", "src/routes/api/projects.ts:9:3"),
-];
-const LIBRARY_FRAMES: [(&str, &str); 6] = [
-    ("Layer.handle", "express/lib/router/layer.js:95:5"),
-    ("next", "express/lib/router/route.js:149:13"),
-    ("Route.dispatch", "express/lib/router/route.js:119:3"),
-    ("Layer.handle", "express/lib/router/layer.js:95:5"),
-    ("router.process_params", "express/lib/router/index.js:346:12"),
-    ("processTicksAndRejections", "node:internal/process/task_queues:95:5"),
-];
+const QUESTION: &str = "Reset the database and seed it.";
+const ANSWER: &str = "The migrations ran, but the seed failed in seedUsers. One fixture has no profile, so profile.email is undefined.";
 
-/// A seed script that throws, shown with its stack, then run again.
-#[derive(Default)]
+const RESET: &str = "pnpm prisma migrate reset --skip-seed";
+const RESET_OUTPUT: &str = "Database reset successful
+
+The following migrations have been applied:
+
+migrations/
+  └─ 20260912_init/
+  └─ 20260920_add_profiles/";
+const SEED: &str = "pnpm prisma db seed";
+const STACK: &str = "TypeError: Cannot read properties of undefined (reading 'email')
+    at seedUsers (prisma/seed.ts:27:34)
+    at main (prisma/seed.ts:51:9)
+    at Module._compile (node:internal/modules/cjs/loader:1554:14)
+    at Object.transformer (node_modules/tsx/dist/register.cjs:3:1104)
+    at Module.load (node:internal/modules/cjs/loader:1289:32)
+    at process.processTicksAndRejections (node:internal/process/task_queues:105:5)";
+
+#[derive(Clone, Copy, PartialEq)]
+enum Run {
+    Running,
+    Done,
+    Failed,
+}
+
 pub struct StackTracePattern {
-    failed: bool,
-    show_library: bool,
-    copied: bool,
-    ticker: Option<Task<()>>,
-    copy_reset: Option<Task<()>>,
+    replied: bool,
+    reset: Option<Run>,
+    seed: Option<Run>,
+    words: usize,
+    busy: bool,
+    /// Each row's open state, as its `defaultOpen` sets it when it mounts.
+    reset_open: bool,
+    error_open: bool,
+    frames_open: bool,
+    stream: Option<Task<()>>,
+}
+
+impl Default for StackTracePattern {
+    /// Starts on the finished transcript.
+    fn default() -> Self {
+        Self {
+            replied: true,
+            reset: Some(Run::Done),
+            seed: Some(Run::Failed),
+            words: ANSWER.split_inclusive(' ').count(),
+            busy: false,
+            reset_open: false,
+            error_open: true,
+            frames_open: false,
+            stream: None,
+        }
+    }
 }
 
 impl StackTracePattern {
-    fn copy(&mut self, cx: &mut Context<Self>) {
-        let frames = APP_FRAMES
-            .iter()
-            .chain(LIBRARY_FRAMES.iter())
-            .map(|(function, location)| format!("    at {function} ({location})"))
-            .collect::<Vec<_>>()
-            .join("\n");
-        cx.write_to_clipboard(ClipboardItem::new_string(format!("{ERROR_TYPE}: {MESSAGE}\n{frames}")));
-        self.copied = true;
-        cx.notify();
-        self.copy_reset = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(COPIED_FOR).await;
-            this.update(cx, |this, cx| {
-                this.copied = false;
-                cx.notify();
-            })
-            .ok();
+    fn replay(&mut self, cx: &mut Context<Self>) {
+        *self = Self { replied: true, reset: Some(Run::Running), seed: None, words: 0, busy: true, ..Self::default() };
+        self.stream = Some(cx.spawn(async move |this, cx| {
+            let step = |cx: &mut gpui::AsyncApp, f: fn(&mut Self)| {
+                this.update(cx, |this, cx| {
+                    f(this);
+                    cx.notify();
+                })
+                .is_ok()
+            };
+            cx.background_executor().timer(RESET_RUNS).await;
+            if !step(cx, |this| {
+                this.reset = Some(Run::Done);
+                this.seed = Some(Run::Running);
+            }) {
+                return;
+            }
+            cx.background_executor().timer(SEED_RUNS).await;
+            if !step(cx, |this| this.seed = Some(Run::Failed)) {
+                return;
+            }
+            for _ in 0..ANSWER.split_inclusive(' ').count() {
+                cx.background_executor().timer(CHUNK).await;
+                if !step(cx, |this| this.words += 1) {
+                    return;
+                }
+            }
+            step(cx, |this| this.busy = false);
         }));
+        cx.notify();
+    }
+
+    fn command(&self, id: &'static str, command: &str, run: Run, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        match run {
+            Run::Running => TraceLine::new(id, format!("Running {command}"))
+                .icon(TERMINAL)
+                .status(TraceStatus::Running)
+                .into_any_element(),
+            Run::Done => TraceCollapsible::new(
+                id,
+                self.reset_open,
+                TraceLine::new((id, 1usize), format!("Ran {command}")).icon(TERMINAL),
+            )
+            .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                this.reset_open = *open;
+                cx.notify();
+            }))
+            .child(
+                // shadcn's small code block: a muted panel with 12px mono text that wraps.
+                div()
+                    .max_h(px(256.0))
+                    .overflow_hidden()
+                    .p_3()
+                    .rounded(px(14.0))
+                    .bg(theme.muted)
+                    .font_family(MONO)
+                    .text_xs()
+                    .line_height(px(19.5))
+                    .text_color(theme.foreground)
+                    .children(RESET_OUTPUT.lines().map(|line| div().min_h(px(19.5)).child(line.to_string()))),
+            )
+            .into_any_element(),
+            Run::Failed => self.stack_trace(cx),
+        }
+    }
+
+    fn stack_trace(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        let mut lines = STACK.lines().map(str::trim);
+        let error = lines.next().unwrap_or_default();
+        let frames: Vec<Frame> = lines.map(Frame::parse).collect();
+        let app_frames = frames.iter().filter(|frame| !frame.internal).enumerate().map(|(ix, frame)| {
+            TraceLine::new(("frame", ix), format!("{} in {}:{}", frame.name, frame.file, frame.line_number))
+                .icon(FILE_CODE)
+                // Each frame links to its line; there is no file to open here.
+                .on_click(|_, _, _| {})
+        });
+        let internal: Vec<&Frame> = frames.iter().filter(|frame| frame.internal).collect();
+
+        let framework = TraceCollapsible::new(
+            "framework",
+            self.frames_open,
+            TraceLine::new("framework-title", format!("{} framework frames", internal.len())).icon(LAYERS),
+        )
+        .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+            this.frames_open = *open;
+            cx.notify();
+        }))
+        .child(
+            div()
+                .id("framework-frames")
+                .flex()
+                .flex_col()
+                .gap_1()
+                .overflow_x_scroll()
+                .p_3()
+                .rounded(px(8.0))
+                .bg(theme.muted)
+                .font_family(MONO)
+                .text_xs()
+                .line_height(px(16.0))
+                .children(internal.iter().map(|frame| div().flex_none().whitespace_nowrap().child(frame.text))),
+        );
+
+        TraceCollapsible::new(
+            "seed",
+            self.error_open,
+            TraceLine::new("seed-title", format!("Failed: {error}")).icon(TERMINAL).status(TraceStatus::Error),
+        )
+        .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+            this.error_open = *open;
+            cx.notify();
+        }))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(
+                    div()
+                        .font_family(MONO)
+                        .text_xs()
+                        .line_height(px(16.0))
+                        .text_color(theme.destructive)
+                        .child(error),
+                )
+                .child(nested(Trace::new().children(app_frames).child(framework))),
+        )
+        .into_any_element()
+    }
+}
+
+/// One `at name (file:line:column)` line of the stack.
+struct Frame {
+    text: &'static str,
+    name: &'static str,
+    file: &'static str,
+    line_number: &'static str,
+    /// Node's and the dependencies' frames, as opposed to the app's.
+    internal: bool,
+}
+
+impl Frame {
+    fn parse(text: &'static str) -> Self {
+        let call = text.strip_prefix("at ").unwrap_or(text);
+        let (name, location) = call.split_once(" (").unwrap_or((call, ""));
+        let mut parts = location.trim_end_matches(')').rsplitn(3, ':');
+        let _column = parts.next();
+        let line_number = parts.next().unwrap_or_default();
+        let file = parts.next().unwrap_or_default();
+        Self {
+            text,
+            name,
+            file,
+            line_number,
+            internal: text.contains("node_modules") || text.contains("node:"),
+        }
     }
 }
 
 impl Render for StackTracePattern {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.ticker.is_none() {
-            self.ticker = Some(cx.spawn(async move |this, cx| {
-                loop {
-                    cx.background_executor().timer(RUN).await;
-                    if this
-                        .update(cx, |this, cx| {
-                            this.failed = true;
-                            cx.notify();
-                        })
-                        .is_err()
-                    {
-                        break;
-                    }
-                    cx.background_executor().timer(HOLD).await;
-                    let restarted = this.update(cx, |this, cx| {
-                        this.failed = false;
-                        this.show_library = false;
-                        cx.notify();
-                    });
-                    if restarted.is_err() {
-                        break;
-                    }
-                }
-            }));
-        }
-
+        let answer: String = ANSWER.split_inclusive(' ').take(self.words).collect();
+        let tools: Vec<AnyElement> = [("reset", RESET, self.reset), ("seed", SEED, self.seed)]
+            .into_iter()
+            .filter_map(|(id, command, run)| run.map(|run| self.command(id, command, run, cx)))
+            .collect();
         let theme = cx.theme();
-        let call = if self.failed {
-            TraceLine::new("call", "Command failed with exit code 1")
-                .icon(TERMINAL)
-                .status(TraceStatus::Error)
-        } else {
-            TraceLine::new("call", "Running pnpm seed")
-                .icon(TERMINAL)
-                .status(TraceStatus::Running)
-        };
-
-        let frame = |id: &'static str, ix: usize, (function, location): (&str, &str), app: bool| {
-            let function = function.to_string();
-            let location = location.to_string();
-            div()
-                .id((id, ix))
-                .flex()
-                .items_center()
-                .gap_2()
-                .h(px(28.0))
-                .px_2()
-                .rounded_md()
-                .hover(|style| style.bg(theme.accent))
-                .when(!app, |this| this.opacity(0.55))
-                .child(icon(FILE_CODE).size(px(14.0)).text_color(if app {
-                    theme.foreground
-                } else {
-                    theme.muted_foreground
-                }))
-                .child(
-                    div()
-                        .flex_none()
-                        .font_family(MONO)
-                        .text_xs()
-                        .text_color(theme.foreground)
-                        .when(app, |this| this.font_weight(FontWeight::MEDIUM))
-                        .child(function),
-                )
-                .child(div().flex_1())
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .font_family(MONO)
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(location),
-                )
-        };
-
-        let header = div()
-            .flex()
-            .items_start()
-            .gap_3()
-            .p_3()
-            .border_b_1()
-            .border_color(theme.border)
-            .bg(theme.destructive.opacity(0.06))
-            .child(icon(OCTAGON_X).mt(px(2.0)).text_color(theme.destructive))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.destructive)
-                            .child(ERROR_TYPE),
-                    )
-                    .child(
-                        div()
-                            .font_family(MONO)
-                            .text_xs()
-                            .text_color(theme.foreground)
-                            .child(MESSAGE),
-                    ),
-            )
-            .child(
-                Tooltip::new("copy-tip", if self.copied { "Copied" } else { "Copy stack trace" }).trigger(
-                    Button::new("copy", "")
-                        .variant(ButtonVariant::Ghost)
-                        .size(ButtonSize::Xs)
-                        .icon_only()
-                        .leading(
-                            icon(if self.copied { CHECK } else { COPY })
-                                .size(px(14.0))
-                                .text_color(theme.muted_foreground),
-                        )
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy(cx))),
-                ),
-            );
-
-        let toggle = div()
-            .id("toggle")
-            .flex()
-            .items_center()
-            .gap_2()
-            .h(px(28.0))
-            .px_2()
-            .rounded_md()
-            .text_xs()
-            .text_color(theme.muted_foreground)
-            .hover(|style| style.bg(theme.accent).text_color(theme.foreground))
-            .child(
-                icon(CHEVRON_RIGHT)
-                    .size(px(14.0))
-                    .text_color(theme.muted_foreground)
-                    .when(self.show_library, |this| {
-                        this.with_transformation(Transformation::rotate(radians(std::f32::consts::FRAC_PI_2)))
-                    }),
-            )
-            .child(if self.show_library {
-                format!("Hide {} library frames", LIBRARY_FRAMES.len())
-            } else {
-                format!("Show {} more frames", LIBRARY_FRAMES.len())
-            });
-
-        let frames = div()
-            .flex()
-            .flex_col()
-            .p_1p5()
-            .children(APP_FRAMES.iter().enumerate().map(|(ix, f)| frame("app", ix, *f, true)))
-            .child(
-                Collapsible::new("library", self.show_library)
-                    .trigger(toggle)
-                    .content(
-                        div().flex().flex_col().children(
-                            LIBRARY_FRAMES
-                                .iter()
-                                .enumerate()
-                                .map(|(ix, f)| frame("lib", ix, *f, false)),
-                        ),
-                    )
-                    .on_open_change(cx.listener(|this, open: &bool, _, cx| {
-                        this.show_library = *open;
-                        cx.notify();
-                    })),
-            );
-
-        let card = div()
-            .w_full()
-            .rounded_lg()
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.card)
-            .overflow_hidden()
-            .child(header)
-            .child(frames);
 
         div()
-            .w(px(520.0))
-            .h(px(420.0))
+            .w(px(384.0))
+            // shadcn's preview grows with the transcript and keeps its top edge, while this
+            // frame is fixed and centers its content. Reserving the finished height keeps the
+            // transcript anchored at the top as it streams.
+            .min_h(px(384.8))
             .flex()
             .flex_col()
-            .gap_3()
-            .child(Trace::new().child(call))
-            .when(self.failed, |this| this.child(card))
+            .gap_4()
+            .py_6()
+            .text_sm()
+            .text_color(theme.foreground)
+            .child(
+                Message::new()
+                    .align(MessageAlign::End)
+                    .child(Bubble::new("question").align(BubbleAlign::End).variant(BubbleVariant::Muted).child(QUESTION)),
+            )
+            .when(self.replied, |this| {
+                this.child(
+                    Message::new().child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_4()
+                            .w_full()
+                            .line_height(px(20.0))
+                            .when(!tools.is_empty(), |this| this.child(Trace::new().children(tools)))
+                            .when(!answer.is_empty(), |this| this.child(answer)),
+                    ),
+                )
+            })
+            .when(!self.busy, |this| {
+                this.child(div().mt_auto().flex().child(replay_button(cx.listener(|this, _, _, cx| this.replay(cx)), cx)))
+            })
     }
+}
+
+/// shadcn's outline button at size sm: a 28px pill.
+fn replay_button(
+    on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    let theme = cx.theme();
+    // Muted on hover in light mode; dark mode only lifts the transparent fill a little.
+    let hover = if theme.background.l > 0.5 { theme.muted } else { theme.foreground.opacity(0.045) };
+    div()
+        .id("replay")
+        .flex()
+        .items_center()
+        .h(px(28.0))
+        .px(px(12.0))
+        .rounded_full()
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.background)
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(theme.foreground)
+        .cursor_pointer()
+        .hover(move |this| this.bg(hover))
+        .on_click(on_click)
+        .child("Replay")
+        .into_any_element()
+}
+
+/// Trace rows are 20px tall. A collapsible's panel sets a taller line height for prose, so a
+/// trace nested in one sets 20px again.
+fn nested(trace: Trace) -> gpui::Div {
+    div().w_full().line_height(px(20.0)).child(trace)
 }
