@@ -2,6 +2,7 @@
 //!
 //! `popup(true)` shows the value on a button and puts the search field at the top of the list.
 //! @order 9
+//! @height 288
 
 use gpui::{prelude::*, Context, SharedString, Window};
 

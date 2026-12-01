@@ -3,6 +3,7 @@
 //! `checked` turns an item into a checkbox, marked on the left. `inset` lines plain items up
 //! with them.
 //! @order 1
+//! @height 288
 
 use gpui::{div, prelude::*, px, ClickEvent, Context, Window};
 
@@ -41,7 +42,7 @@ impl Render for MenubarCheckbox {
                 },
             )));
         }
-        div().h(px(180.0)).w(px(320.0)).child(
+        div().child(
             Menubar::new("menubar-checkbox", self.open)
             .width(px(288.0))
             .on_open_change(cx.listener(|this, open: &Option<usize>, _, cx| {

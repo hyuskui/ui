@@ -2,6 +2,7 @@
 //!
 //! `multiple(values)` shows each chosen value as a chip; picking an option adds or removes it.
 //! @order 2
+//! @height 288
 
 use gpui::{prelude::*, Context, SharedString, Window};
 

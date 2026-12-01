@@ -3,6 +3,7 @@
 //! A drawer can open another from its footer. Each parent stays mounted behind the one in front
 //! and ignores close requests until it is gone.
 //! @order 3
+//! @height 288
 
 use gpui::{div, prelude::*, AnyElement, Context, Window};
 

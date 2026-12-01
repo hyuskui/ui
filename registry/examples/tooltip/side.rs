@@ -2,6 +2,7 @@
 //!
 //! `side` places the tooltip to the left, top (the default), bottom or right of the trigger.
 //! @order 1
+//! @height 288
 
 use gpui::{div, prelude::*};
 

@@ -2,6 +2,7 @@
 //!
 //! A title, a description, and Cancel and Continue buttons. Only those buttons or Escape close it.
 //! @order 1
+//! @height 224
 
 use gpui::{prelude::*, Context, Window};
 

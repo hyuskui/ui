@@ -8,11 +8,11 @@ use std::{
 use gpui::{
     anchored, canvas, deferred, div, point, prelude::*, px, relative, svg, Animation,
     AnimationExt, AnyElement, App, BoxShadow, Bounds, ClickEvent, ElementId, FocusHandle,
-    FontWeight, Hsla, KeyDownEvent, Keystroke, Pixels, Point, SharedString, Window,
+    FontWeight, Hsla, KeyDownEvent, Keystroke, Pixels, Point, SharedString, Size, Window,
 };
 
 use crate::icons::{ARROW_BIG_UP, CHECK, CHEVRON_RIGHT, CHEVRON_UP, COMMAND, CORNER_DOWN_LEFT, DELETE, OPTION};
-use crate::theme::{focus_visible, ActiveTheme, FocusRing, Theme};
+use crate::theme::{focus_visible, mark_overlay, ActiveTheme, FocusRing, OverlayHost, Theme};
 use crate::ui::popover::{
     animate_overlay, animation_clock, ease, focus_when_mounted, placement, Align, Presence, Side,
     Transition, SLIDE_IN,
@@ -940,6 +940,50 @@ pub(crate) fn panel_keys(
     }
 }
 
+/// How long an opening menu waits for a host to grow the frame before showing anyway.
+const HOST_WAIT: Duration = Duration::from_millis(150);
+
+/// As with the popover and hover card: a host that shows the view in a smaller frame, like the
+/// docs previews, grows the frame to the page while an overlay is up. Placed before that, a menu
+/// would flip away from the small frame's edge and then jump back, so an opening menu waits,
+/// unplaced, until the window has grown (or briefly, in case it never does). Without a host
+/// (a native app) it never waits.
+#[derive(Default)]
+pub(crate) struct HostWait {
+    /// Whether the menu was mounted last frame.
+    visible: bool,
+    /// The window size and time when the menu last opened, while it waits.
+    opened: Option<(Size<Pixels>, Duration)>,
+}
+
+impl HostWait {
+    /// Whether the menu should stay unplaced this frame.
+    pub(crate) fn waiting(&mut self, open: bool, window: &mut Window, cx: &App) -> bool {
+        let hosted = cx.has_global::<OverlayHost>();
+        let now = animation_clock(cx);
+        let viewport = window.viewport_size();
+        if !open {
+            self.opened = None;
+        } else if self.opened.is_none() && !self.visible {
+            self.opened = Some((viewport, now));
+        }
+        let waiting = open
+            && hosted
+            && self.opened.is_some_and(|(size, at)| size == viewport && now.saturating_sub(at) < HOST_WAIT);
+        if waiting {
+            window.request_animation_frame();
+        } else {
+            self.opened = None;
+        }
+        waiting
+    }
+
+    /// Records whether the menu is mounted, after its presence updates.
+    pub(crate) fn set_visible(&mut self, visible: bool) {
+        self.visible = visible;
+    }
+}
+
 /// Kept across frames: GPUI only knows where the trigger is after layout, so its bounds from
 /// the last frame place the menu, and the focus handle has to outlive a frame for Escape.
 struct DropdownState {
@@ -950,6 +994,7 @@ struct DropdownState {
     was_open: bool,
     presence: Presence,
     submenus: Rc<SubmenuTracker>,
+    host: HostWait,
 }
 
 /// A menu that opens from a trigger. The parent view owns `open`.
@@ -1102,11 +1147,16 @@ impl RenderOnce for DropdownMenu {
             was_open: false,
             presence: Presence::default(),
             submenus: Rc::default(),
+            host: HostWait::default(),
         });
-        let (trigger_bounds, focus, own_trigger_focus, just_opened, frame, submenus) = state.update(cx, |state, cx| {
+        let (trigger_bounds, focus, own_trigger_focus, just_opened, frame, submenus, marked) = state.update(cx, |state, cx| {
             let just_opened = open && !state.was_open;
             state.was_open = open;
-            let frame = state.presence.update(open, MENU_TRANSITION, window, cx);
+            let waiting = state.host.waiting(open, window, cx);
+            let frame = state.presence.update(open && !waiting, MENU_TRANSITION, window, cx);
+            state.host.set_visible(frame.visible());
+            // Counts as an overlay while waiting too, since that is what grows the frame.
+            let marked = state.trigger_bounds.is_some() && (frame.visible() || waiting);
             (
                 state.trigger_bounds,
                 state.focus.clone(),
@@ -1114,8 +1164,12 @@ impl RenderOnce for DropdownMenu {
                 just_opened,
                 frame,
                 state.submenus.clone(),
+                marked,
             )
         });
+        if marked {
+            mark_overlay(cx);
+        }
         let trigger_focus = self.trigger_focus.unwrap_or(own_trigger_focus);
         submenus.track_menu_open(open);
         if just_opened {

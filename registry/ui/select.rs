@@ -112,7 +112,14 @@ struct SelectState {
     keyboard: bool,
     /// Set on opening: scroll the list so the row lined up on the trigger shows there.
     align_scroll: bool,
+    /// While a host (the docs previews) grows its frame for the list: the window size and time
+    /// at opening. The list waits, unplaced, until the window changes or `HOST_WAIT` passes.
+    opened: Option<(gpui::Size<Pixels>, Duration)>,
+    visible: bool,
 }
+
+/// How long an opening list waits for a host to grow the frame, as Popover does.
+const HOST_WAIT: Duration = Duration::from_millis(150);
 
 impl Select {
     pub fn new(id: impl Into<ElementId>, value: Option<SharedString>, open: bool) -> Self {
@@ -251,6 +258,8 @@ impl RenderOnce for Select {
             presence: Presence::default(),
             keyboard: false,
             align_scroll: false,
+            opened: None,
+            visible: false,
         });
         let align_item = self.align_item;
         let (
@@ -289,7 +298,30 @@ impl RenderOnce for Select {
             } else {
                 TRANSITION
             };
-            let frame = state.presence.update(open, transition, window, cx);
+            // Like Popover: in a host that grows its frame while an overlay is up, the list
+            // waits for the frame to grow before placing itself, so it doesn't jump.
+            let hosted = cx.has_global::<crate::theme::OverlayHost>();
+            let now = crate::ui::popover::animation_clock(cx);
+            let viewport = window.viewport_size();
+            if !open {
+                state.opened = None;
+            } else if state.opened.is_none() && !state.visible {
+                state.opened = Some((viewport, now));
+            }
+            let waiting = open
+                && hosted
+                && state.opened.is_some_and(|(size, at)| size == viewport && now.saturating_sub(at) < HOST_WAIT);
+            if waiting {
+                window.request_animation_frame();
+            } else {
+                state.opened = None;
+            }
+            let frame = state.presence.update(open && !waiting, transition, window, cx);
+            state.visible = frame.visible();
+            // Counts as an overlay while waiting too, since that is what grows the frame.
+            if state.trigger_bounds.is_some() && (frame.visible() || waiting) {
+                crate::theme::mark_overlay(cx);
+            }
             (
                 state.trigger_focus.clone(),
                 state.list_focus.clone(),

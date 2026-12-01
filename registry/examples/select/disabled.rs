@@ -2,6 +2,7 @@
 //!
 //! `disabled(true)` dims the trigger and keeps the list closed; an option can be disabled too.
 //! @order 4
+//! @height 288
 
 use gpui::{prelude::*, px, Context, SharedString, Window};
 

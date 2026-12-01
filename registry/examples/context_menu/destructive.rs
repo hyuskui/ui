@@ -2,6 +2,7 @@
 //!
 //! `destructive(true)` colors an irreversible action red, apart from the safe ones above it.
 //! @order 8
+//! @height 288
 
 use gpui::{div, prelude::*, px, App, Context, Window};
 

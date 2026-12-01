@@ -2,6 +2,7 @@
 //!
 //! A right-click area with a few actions. Selecting one runs its `on_select` and closes the menu.
 //! @order 1
+//! @height 288
 
 use gpui::{div, prelude::*, px, App, Context, Window};
 

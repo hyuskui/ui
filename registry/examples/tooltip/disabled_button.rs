@@ -3,6 +3,7 @@
 //! The tooltip tracks hover on its own wrapper, so a disabled trigger still shows it. On the web
 //! you'd wrap the button in a `span`; here no wrapper is needed.
 //! @order 3
+//! @height 288
 
 use gpui::prelude::*;
 

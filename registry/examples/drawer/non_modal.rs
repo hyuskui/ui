@@ -3,6 +3,7 @@
 //! `modal(false)` drops the backdrop so the page stays usable while the drawer is open, and
 //! `close_on_outside_click(false)` keeps it open while you click around.
 //! @order 4
+//! @height 288
 
 use gpui::{div, prelude::*, Context, Window};
 

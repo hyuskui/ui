@@ -2,6 +2,7 @@
 //!
 //! With `AlertDialogSize::Sm` the media tile sits centered above the title.
 //! @order 4
+//! @height 224
 
 use gpui::{prelude::*, px, Context, Window};
 

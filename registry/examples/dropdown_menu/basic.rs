@@ -2,8 +2,9 @@
 //!
 //! A button that opens a menu of labelled groups split by separators.
 //! @order 1
+//! @height 288
 
-use gpui::{div, prelude::*, px, Context, Window};
+use gpui::{div, prelude::*, Context, Window};
 
 use crate::ui::button::{Button, ButtonVariant};
 use crate::ui::dropdown_menu::{DropdownMenu, MenuItem};
@@ -15,7 +16,7 @@ pub struct DropdownMenuBasic {
 
 impl Render for DropdownMenuBasic {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().h(px(260.0)).w(px(224.0)).child(
+        div().child(
             DropdownMenu::new("dropdown-menu-basic", self.open)
                 .trigger(Button::new("dropdown-menu-basic-trigger", "Open").variant(ButtonVariant::Outline).expanded(self.open))
                 .on_open_change(cx.listener(|this, open: &bool, _, cx| {

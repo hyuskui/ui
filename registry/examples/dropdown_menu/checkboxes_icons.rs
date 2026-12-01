@@ -2,6 +2,7 @@
 //!
 //! Checkbox items take an `icon` too, so each notification channel shows what it is.
 //! @order 6
+//! @height 288
 
 use gpui::{div, prelude::*, px, ClickEvent, Context, Window};
 
@@ -54,6 +55,6 @@ impl Render for DropdownMenuCheckboxesIcons {
                     })),
             );
         }
-        div().h(px(170.0)).w(px(224.0)).child(menu)
+        div().child(menu)
     }
 }

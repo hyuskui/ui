@@ -2,6 +2,7 @@
 //!
 //! In an invalid `Field`, `invalid(true)` draws the destructive border and ring.
 //! @order 5
+//! @height 288
 
 use gpui::{prelude::*, px, Context, SharedString, Window};
 

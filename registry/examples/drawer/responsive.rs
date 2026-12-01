@@ -3,6 +3,7 @@
 //! Show a `Dialog` in wide windows and a `Drawer` in narrow ones by checking the viewport width
 //! when rendering. Resize the window to switch between them.
 //! @order 6
+//! @height 288
 
 use gpui::{div, prelude::*, px, Context, Focusable, Window};
 

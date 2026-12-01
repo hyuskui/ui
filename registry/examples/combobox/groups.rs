@@ -2,6 +2,7 @@
 //!
 //! `label` starts a group and `separator` ends one.
 //! @order 4
+//! @height 288
 
 use gpui::{prelude::*, Context, SharedString, Window};
 

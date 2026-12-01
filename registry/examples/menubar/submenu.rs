@@ -2,6 +2,7 @@
 //!
 //! `submenu` adds a row that opens a nested `Submenu` to its right when hovered.
 //! @order 3
+//! @height 288
 
 use gpui::{div, prelude::*, px, Context, Window};
 
@@ -16,7 +17,7 @@ pub struct MenubarSubmenu {
 impl Render for MenubarSubmenu {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Wide enough for a submenu to open beside its menu inside the preview.
-        div().h(px(260.0)).w(px(360.0)).child(
+        div().child(
             Menubar::new("menubar-submenu", self.open)
             .width(px(288.0))
             .on_open_change(cx.listener(|this, open: &Option<usize>, _, cx| {

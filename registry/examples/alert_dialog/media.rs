@@ -2,6 +2,7 @@
 //!
 //! `media` puts an icon or image in a muted tile beside the title.
 //! @order 3
+//! @height 224
 
 use gpui::{prelude::*, px, Context, Window};
 

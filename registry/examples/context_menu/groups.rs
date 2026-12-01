@@ -2,6 +2,7 @@
 //!
 //! `label` and `separator` split related actions into titled groups.
 //! @order 4
+//! @height 288
 
 use gpui::{div, prelude::*, px, App, Context, Window};
 

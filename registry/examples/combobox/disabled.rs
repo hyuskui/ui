@@ -2,6 +2,7 @@
 //!
 //! `disabled(true)` dims the field and ignores input.
 //! @order 7
+//! @height 288
 
 use gpui::{prelude::*, Context, SharedString, Window};
 

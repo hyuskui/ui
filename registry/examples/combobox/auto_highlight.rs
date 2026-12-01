@@ -2,6 +2,7 @@
 //!
 //! `auto_highlight(true)` highlights the first match as you type, so Enter picks it.
 //! @order 8
+//! @height 288
 
 use gpui::{prelude::*, Context, SharedString, Window};
 

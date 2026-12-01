@@ -3,6 +3,7 @@
 //! A popover with a title and a description. Click the trigger again, click outside or press
 //! Escape to close it.
 //! @order 1
+//! @height 288
 
 use gpui::{prelude::*, Context, Window};
 

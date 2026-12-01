@@ -2,6 +2,7 @@
 //!
 //! `icon` puts an icon before an item's label.
 //! @order 5
+//! @height 288
 
 use gpui::{div, prelude::*, px, App, Context, Window};
 

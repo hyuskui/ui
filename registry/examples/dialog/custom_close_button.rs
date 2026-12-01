@@ -2,6 +2,7 @@
 //!
 //! Replace the default close control with your own button in the `footer`.
 //! @order 1
+//! @height 288
 
 use gpui::{prelude::*, px, Context, Focusable, Window};
 

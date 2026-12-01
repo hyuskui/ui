@@ -2,6 +2,7 @@
 //!
 //! Any element can be the trigger. Here an avatar opens the signed-in user's account menu.
 //! @order 10
+//! @height 288
 
 use gpui::{div, prelude::*, px, Context, Window};
 
@@ -21,7 +22,7 @@ pub struct DropdownMenuAvatar {
 impl Render for DropdownMenuAvatar {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The menu lines up with the trigger's right edge, so the trigger sits on the right.
-        div().h(px(190.0)).w(px(224.0)).flex().justify_end().child(
+        div().child(
             DropdownMenu::new("dropdown-menu-avatar", self.open)
                 .trigger(
                     Button::new("dropdown-menu-avatar-trigger", "")

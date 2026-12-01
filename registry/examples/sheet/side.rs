@@ -3,6 +3,7 @@
 //! Use `side` to set the edge the sheet slides in from: `Top`, `Right` (the default), `Bottom`
 //! or `Left`.
 //! @order 1
+//! @height 288
 
 use gpui::{div, prelude::*, px, Context, Window};
 

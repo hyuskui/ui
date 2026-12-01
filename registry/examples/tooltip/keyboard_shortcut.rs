@@ -2,6 +2,7 @@
 //!
 //! `shortcut` adds a key cap after the text, so the tooltip also teaches the shortcut.
 //! @order 2
+//! @height 288
 
 use gpui::{prelude::*, App, Window};
 

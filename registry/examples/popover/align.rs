@@ -2,6 +2,7 @@
 //!
 //! `align` lines the content up with the trigger's start, center (the default) or end.
 //! @order 2
+//! @height 288
 
 use gpui::{div, prelude::*, px, Context, Window};
 

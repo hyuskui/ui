@@ -2,8 +2,9 @@
 //!
 //! `icon` puts an icon before an item's label.
 //! @order 4
+//! @height 288
 
-use gpui::{div, prelude::*, px, Context, Window};
+use gpui::{div, prelude::*, Context, Window};
 
 use crate::icons::{CREDIT_CARD, LOG_OUT, SETTINGS, USER};
 use crate::ui::button::{Button, ButtonVariant};
@@ -16,7 +17,7 @@ pub struct DropdownMenuIcons {
 
 impl Render for DropdownMenuIcons {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().h(px(190.0)).w(px(224.0)).child(
+        div().child(
             DropdownMenu::new("dropdown-menu-icons", self.open)
                 .trigger(Button::new("dropdown-menu-icons-trigger", "Open").variant(ButtonVariant::Outline).expanded(self.open))
                 .on_open_change(cx.listener(|this, open: &bool, _, cx| {

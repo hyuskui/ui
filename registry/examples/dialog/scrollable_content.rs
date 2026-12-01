@@ -2,6 +2,7 @@
 //!
 //! Long content can scroll while the header stays in view.
 //! @order 4
+//! @height 288
 
 use gpui::{div, prelude::*, px, Context, Window};
 

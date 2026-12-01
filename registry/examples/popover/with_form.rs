@@ -3,6 +3,7 @@
 //! A popover with form fields inside. Each `TextInput` is an entity, kept across frames with
 //! `use_keyed_state`, so its text survives the popover closing.
 //! @order 3
+//! @height 288
 
 use gpui::{div, prelude::*, px, Context, Focusable, Window};
 

@@ -83,8 +83,15 @@ struct ComboboxState {
     was_open: bool,
     anchor: Option<Bounds<Pixels>>,
     presence: Presence,
+    /// While a host (the docs previews) grows its frame for the list: the window size and time
+    /// at opening. The list waits, unplaced, until the window changes or `HOST_WAIT` passes.
+    opened: Option<(gpui::Size<Pixels>, Duration)>,
+    visible: bool,
     _changes: Subscription,
 }
+
+/// How long an opening list waits for a host to grow the frame, as Popover does.
+const HOST_WAIT: Duration = Duration::from_millis(150);
 
 impl Combobox {
     pub fn new(id: impl Into<ElementId>, value: Option<SharedString>, open: bool) -> Self {
@@ -305,6 +312,8 @@ impl RenderOnce for Combobox {
                 was_open: false,
                 anchor: None,
                 presence: Presence::default(),
+                opened: None,
+                visible: false,
                 _changes: changes,
             }
         });
@@ -434,7 +443,29 @@ impl RenderOnce for Combobox {
             if state.highlighted.is_some_and(|ix| ix >= options.len()) {
                 state.highlighted = None;
             }
-            let frame = state.presence.update(open, TRANSITION, window, cx);
+            // Like Popover: in a host that grows its frame while an overlay is up, the list
+            // waits for the frame to grow before placing itself, so it doesn't jump.
+            let hosted = cx.has_global::<crate::theme::OverlayHost>();
+            let now = crate::ui::popover::animation_clock(cx);
+            let viewport = window.viewport_size();
+            if !open {
+                state.opened = None;
+            } else if state.opened.is_none() && !state.visible {
+                state.opened = Some((viewport, now));
+            }
+            let waiting = open
+                && hosted
+                && state.opened.is_some_and(|(size, at)| size == viewport && now.saturating_sub(at) < HOST_WAIT);
+            if waiting {
+                window.request_animation_frame();
+            } else {
+                state.opened = None;
+            }
+            let frame = state.presence.update(open && !waiting, TRANSITION, window, cx);
+            state.visible = frame.visible();
+            if state.anchor.is_some() && (frame.visible() || waiting) {
+                crate::theme::mark_overlay(cx);
+            }
             (
                 state.highlighted,
                 state.keyboard,

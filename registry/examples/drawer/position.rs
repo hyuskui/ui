@@ -2,6 +2,7 @@
 //!
 //! Use `side` to set the edge the drawer slides in from: `Top`, `Bottom` (the default), `Left` or `Right`.
 //! @order 1
+//! @height 288
 
 use gpui::{div, prelude::*, Context, Window};
 

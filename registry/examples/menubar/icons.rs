@@ -2,6 +2,7 @@
 //!
 //! `icon` puts an icon before an item's label.
 //! @order 4
+//! @height 288
 
 use gpui::{div, prelude::*, px, Context, Window};
 
@@ -16,7 +17,7 @@ pub struct MenubarIcons {
 
 impl Render for MenubarIcons {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().h(px(180.0)).w(px(320.0)).child(
+        div().child(
             Menubar::new("menubar-icons", self.open)
             .width(px(288.0))
             .on_open_change(cx.listener(|this, open: &Option<usize>, _, cx| {

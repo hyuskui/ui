@@ -42,7 +42,7 @@ impl Render for AppMenubar {
             .item(MenuItem::new("Add Profile...").inset(true));
 
         // Top-aligned so the menus have room to open downward in the preview.
-        div().h(px(280.0)).w(px(420.0)).child(
+        div().child(
             Menubar::new("app-menubar", self.open)
             .width(px(288.0))
             .on_open_change(cx.listener(|this, open: &Option<usize>, _, cx| {

@@ -2,6 +2,7 @@
 //!
 //! `invalid(true)` draws the destructive border and ring.
 //! @order 6
+//! @height 288
 
 use gpui::{prelude::*, Context, SharedString, Window};
 

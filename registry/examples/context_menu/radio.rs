@@ -2,6 +2,7 @@
 //!
 //! `radio` marks the chosen option of each group with a check. The view keeps which one it is.
 //! @order 7
+//! @height 288
 
 use gpui::{div, prelude::*, px, App, ClickEvent, Context, Window};
 

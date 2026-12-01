@@ -11,7 +11,7 @@ pub struct AccountMenuView {
 impl Render for AccountMenuView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Top-aligned with room below for the menu and beside it for the submenu.
-        div().h(px(380.0)).w(px(280.0)).child(
+        div().child(
             DropdownMenu::new("account-menu", self.open)
                 .trigger(Button::new("account-trigger", "Open").variant(ButtonVariant::Outline).expanded(self.open))
                 .width(px(160.0))

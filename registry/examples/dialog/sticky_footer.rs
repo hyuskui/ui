@@ -2,6 +2,7 @@
 //!
 //! Keep actions visible while the content scrolls: the `footer` sits outside the scroll container.
 //! @order 3
+//! @height 288
 
 use gpui::{div, prelude::*, px, Context, Window};
 

@@ -2,6 +2,7 @@
 //!
 //! `submenu` adds a row that opens a nested `Submenu` to its right when hovered.
 //! @order 2
+//! @height 288
 
 use gpui::{div, prelude::*, px, App, Context, Window};
 

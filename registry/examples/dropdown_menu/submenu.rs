@@ -2,8 +2,9 @@
 //!
 //! `submenu` adds a row that opens a nested `Submenu` to its right when hovered. Submenus nest.
 //! @order 2
+//! @height 288
 
-use gpui::{div, prelude::*, px, Context, Window};
+use gpui::{div, prelude::*, Context, Window};
 
 use crate::ui::button::{Button, ButtonVariant};
 use crate::ui::dropdown_menu::{DropdownMenu, MenuItem, Submenu};
@@ -16,7 +17,7 @@ pub struct DropdownMenuSubmenu {
 impl Render for DropdownMenuSubmenu {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Wide enough for both submenus to open beside the menu inside the preview.
-        div().h(px(220.0)).w(px(400.0)).child(
+        div().child(
             DropdownMenu::new("dropdown-menu-submenu", self.open)
                 .trigger(Button::new("dropdown-menu-submenu-trigger", "Open").variant(ButtonVariant::Outline).expanded(self.open))
                 .on_open_change(cx.listener(|this, open: &bool, _, cx| {

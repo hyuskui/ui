@@ -2,6 +2,7 @@
 //!
 //! `checked` turns an item into a checkbox. The menu stays open so several can be toggled.
 //! @order 6
+//! @height 288
 
 use gpui::{div, prelude::*, px, App, ClickEvent, Context, Window};
 

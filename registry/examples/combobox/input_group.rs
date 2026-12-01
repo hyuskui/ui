@@ -2,6 +2,7 @@
 //!
 //! `leading` adds an addon before the text, like an `InputGroupAddon`.
 //! @order 10
+//! @height 288
 
 use gpui::{prelude::*, px, Context, SharedString, Window};
 

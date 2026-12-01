@@ -2,6 +2,7 @@
 //!
 //! `option_with_description` draws a title over a line of muted text.
 //! @order 5
+//! @height 288
 
 use gpui::{prelude::*, Context, SharedString, Window};
 

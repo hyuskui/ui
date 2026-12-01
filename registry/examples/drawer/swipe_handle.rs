@@ -2,6 +2,7 @@
 //!
 //! Use `show_swipe_handle(true)` to show a grab bar on the drawer's inner edge.
 //! @order 2
+//! @height 288
 
 use gpui::{div, prelude::*, Context, Window};
 

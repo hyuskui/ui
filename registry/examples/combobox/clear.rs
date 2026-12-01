@@ -2,6 +2,7 @@
 //!
 //! `show_clear(true)` puts an x in place of the chevron while there is a value.
 //! @order 3
+//! @height 288
 
 use gpui::{prelude::*, Context, SharedString, Window};
 

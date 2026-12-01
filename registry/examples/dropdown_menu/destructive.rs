@@ -2,8 +2,9 @@
 //!
 //! `destructive(true)` colors an irreversible action red, apart from the safe ones above it.
 //! @order 9
+//! @height 288
 
-use gpui::{div, prelude::*, px, Context, Window};
+use gpui::{div, prelude::*, Context, Window};
 
 use crate::icons::{PENCIL, SHARE_BOX, TRASH};
 use crate::ui::button::{Button, ButtonVariant};
@@ -16,7 +17,7 @@ pub struct DropdownMenuDestructive {
 
 impl Render for DropdownMenuDestructive {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().h(px(150.0)).w(px(224.0)).child(
+        div().child(
             DropdownMenu::new("dropdown-menu-destructive", self.open)
                 .trigger(Button::new("dropdown-menu-destructive-trigger", "Actions").variant(ButtonVariant::Outline).expanded(self.open))
                 .on_open_change(cx.listener(|this, open: &bool, _, cx| {

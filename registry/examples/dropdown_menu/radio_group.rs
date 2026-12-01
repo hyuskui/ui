@@ -2,6 +2,7 @@
 //!
 //! `radio` marks the chosen option of a group with a check. The view keeps which one it is.
 //! @order 7
+//! @height 288
 
 use gpui::{div, prelude::*, px, ClickEvent, Context, Window};
 
@@ -43,6 +44,6 @@ impl Render for DropdownMenuRadioGroup {
                 },
             )));
         }
-        div().h(px(170.0)).w(px(224.0)).child(menu)
+        div().child(menu)
     }
 }

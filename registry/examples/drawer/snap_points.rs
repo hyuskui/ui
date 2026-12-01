@@ -3,6 +3,7 @@
 //! `snap_points` gives a bottom drawer resting heights. It opens at the first; drag it to snap
 //! between them, or down past the last to dismiss it.
 //! @order 5
+//! @height 288
 
 use gpui::{div, prelude::*, Context, Window};
 

@@ -8,6 +8,7 @@ use gpui::{
 
 use crate::icons::CHEVRON_DOWN;
 use crate::theme::ActiveTheme;
+use crate::ui::dropdown_menu::HostWait;
 use crate::ui::popover::{
     animation_clock, box_shadow, cubic_bezier, fade_shadow, focus_when_mounted, Presence, Transition,
 };
@@ -146,6 +147,10 @@ struct NavigationMenuState {
     bridge_hovered: bool,
     /// The panel fading and zooming in and out as a whole.
     panel: Presence,
+    /// Lets a docs host grow the frame before the panel is placed, as the menus do.
+    host: HostWait,
+    /// Whether the panel counts as an overlay this frame.
+    marked: bool,
     /// One per item, so the content being left fades out while the next fades in.
     contents: Vec<Presence>,
     /// One per item, for the chevron's turn.
@@ -289,6 +294,8 @@ impl RenderOnce for NavigationMenu {
             panel_hovered: false,
             bridge_hovered: false,
             panel: Presence::default(),
+            host: HostWait::default(),
+            marked: false,
             contents: Vec::new(),
             chevrons: Vec::new(),
             heights: Vec::new(),
@@ -317,7 +324,11 @@ impl RenderOnce for NavigationMenu {
                 state.chevrons.resize(item_count, Presence::default());
                 state.heights.resize(item_count, None);
 
-                let panel = state.panel.update(open.is_some(), PANEL_TRANSITION, window, cx);
+                let waiting = state.host.waiting(open.is_some(), window, cx);
+                let panel = state.panel.update(open.is_some() && !waiting, PANEL_TRANSITION, window, cx);
+                state.host.set_visible(panel.visible());
+                // Counts as an overlay while waiting too, since that is what grows the frame.
+                state.marked = !state.trigger_bounds.is_empty() && (panel.visible() || waiting);
                 let contents: Vec<_> = state
                     .contents
                     .iter_mut()
@@ -375,6 +386,9 @@ impl RenderOnce for NavigationMenu {
                     measured,
                 )
             });
+        if state.read(cx).marked {
+            crate::theme::mark_overlay(cx);
+        }
         if just_opened {
             focus_when_mounted(focus.clone(), window);
         }

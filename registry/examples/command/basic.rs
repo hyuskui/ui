@@ -2,6 +2,7 @@
 //!
 //! `CommandDialog` shows a command in a dialog a third of the way down the window.
 //! @order 1
+//! @height 288
 
 use gpui::{prelude::*, Context, Window};
 

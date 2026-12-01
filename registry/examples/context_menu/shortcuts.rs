@@ -3,6 +3,7 @@
 //! `shortcut` shows a key hint at the right of an item. It is display only: bind the keys in
 //! your app.
 //! @order 3
+//! @height 288
 
 use gpui::{div, prelude::*, px, App, Context, Window};
 

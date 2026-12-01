@@ -2,6 +2,7 @@
 //!
 //! Use `show_close_button(false)` to hide the close button.
 //! @order 2
+//! @height 288
 
 use gpui::{prelude::*, Context, Window};
 

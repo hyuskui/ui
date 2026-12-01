@@ -63,7 +63,7 @@ impl Render for NavigationMenuDemo {
             .child(NavigationMenuLink::new("done", "Done").icon(CIRCLE_CHECK));
 
         // Top-aligned so the panels have room to open downward in the preview.
-        div().h(px(320.0)).flex().items_start().child(
+        div().child(
             NavigationMenu::new("navigation-menu-demo", self.open)
                 .on_open_change(cx.listener(|this, open: &Option<usize>, _, cx| {
                     this.open = *open;

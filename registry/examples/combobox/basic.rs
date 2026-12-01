@@ -2,6 +2,7 @@
 //!
 //! Type to filter the list, or open it with the chevron or the arrow keys.
 //! @order 1
+//! @height 288
 
 use gpui::{prelude::*, Context, SharedString, Window};
 

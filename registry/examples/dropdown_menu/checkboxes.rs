@@ -2,6 +2,7 @@
 //!
 //! `checked` turns an item into a checkbox. The menu stays open so several can be toggled.
 //! @order 5
+//! @height 288
 
 use gpui::{div, prelude::*, px, ClickEvent, Context, Window};
 
@@ -27,7 +28,7 @@ impl Default for DropdownMenuCheckboxes {
 
 impl Render for DropdownMenuCheckboxes {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().h(px(170.0)).w(px(224.0)).child(
+        div().child(
             DropdownMenu::new("dropdown-menu-checkboxes", self.open)
                 .trigger(Button::new("dropdown-menu-checkboxes-trigger", "Open").variant(ButtonVariant::Outline).expanded(self.open))
                 .width(px(160.0))

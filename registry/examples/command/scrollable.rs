@@ -2,6 +2,7 @@
 //!
 //! A long list scrolls past 288px; the arrow keys keep the highlight in view.
 //! @order 4
+//! @height 288
 
 use gpui::{prelude::*, Context, Window};
 

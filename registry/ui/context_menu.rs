@@ -1,12 +1,12 @@
 use std::rc::Rc;
 
 use gpui::{
-    anchored, deferred, div, point, prelude::*, px, Anchor, AnyElement, App, ElementId,
+    anchored, deferred, div, point, prelude::*, px, Anchor, AnyElement, App, Bounds, ElementId,
     FocusHandle, MouseButton, Pixels, Point, SharedString, Window,
 };
 
 use crate::ui::dropdown_menu::{
-    menu_panel, panel_keys, MenuEntry, MenuItem, MenuKind, Submenu, SubmenuTracker,
+    menu_panel, panel_keys, HostWait, MenuEntry, MenuItem, MenuKind, Submenu, SubmenuTracker,
     MENU_TRANSITION,
 };
 use crate::ui::popover::{animate_overlay, Presence, Side, SLIDE_IN};
@@ -34,7 +34,12 @@ const ALIGN_OFFSET: Pixels = px(4.0);
 /// The right-click position belongs to the gesture, not the app, so it is kept here alongside
 /// the focus handle Escape needs.
 struct ContextMenuState {
+    /// Where the right click landed, relative to the area, so the menu stays under it if a host
+    /// grows the frame and the area moves.
     position: Point<Pixels>,
+    /// The area's bounds from the last frame.
+    area: Option<Bounds<Pixels>>,
+    host: HostWait,
     focus: FocusHandle,
     was_open: bool,
     submenus: Rc<SubmenuTracker>,
@@ -110,21 +115,31 @@ impl RenderOnce for ContextMenu {
         let open = self.open;
         let state = window.use_keyed_state(self.id.clone(), cx, |_, cx| ContextMenuState {
             position: point(px(0.0), px(0.0)),
+            area: None,
+            host: HostWait::default(),
             focus: cx.focus_handle(),
             was_open: false,
             submenus: Rc::default(),
             presence: Presence::default(),
         });
-        let (position, focus, just_opened, submenus, frame) = state.update(cx, |state, cx| {
+        let (position, focus, just_opened, submenus, frame, marked) = state.update(cx, |state, cx| {
             let just_opened = open && !state.was_open;
             state.was_open = open;
             // Reset on opening rather than closing, so an open submenu fades out with the menu.
             if just_opened {
                 state.submenus.reset();
             }
-            let frame = state.presence.update(open, MENU_TRANSITION, window, cx);
-            (state.position, state.focus.clone(), just_opened, state.submenus.clone(), frame)
+            let waiting = state.host.waiting(open, window, cx);
+            let frame = state.presence.update(open && !waiting, MENU_TRANSITION, window, cx);
+            state.host.set_visible(frame.visible());
+            let origin = state.area.map_or(point(px(0.0), px(0.0)), |area| area.origin);
+            // Counts as an overlay while waiting too, since that is what grows the frame.
+            let marked = frame.visible() || waiting;
+            (origin + state.position, state.focus.clone(), just_opened, state.submenus.clone(), frame, marked)
         });
+        if marked {
+            crate::theme::mark_overlay(cx);
+        }
         if just_opened {
             // Deferred content joins the dispatch tree a frame late; Zed's menus wait two frames.
             let focus = focus.clone();
@@ -181,10 +196,24 @@ impl RenderOnce for ContextMenu {
         });
 
         let handler = on_open_change;
+        let area_state = state.clone();
         div()
+            .on_children_prepainted(move |bounds, _, cx| {
+                // The area is the trigger content; its first child's bounds stand in for it.
+                area_state.update(cx, |state, cx| {
+                    let first = bounds.first().copied();
+                    if state.area != first {
+                        state.area = first;
+                        cx.notify();
+                    }
+                });
+            })
             .id(self.id)
             .on_mouse_down(MouseButton::Right, move |event, window, cx| {
-                state.update(cx, |state, _| state.position = event.position);
+                state.update(cx, |state, _| {
+                    let origin = state.area.map_or(point(px(0.0), px(0.0)), |area| area.origin);
+                    state.position = event.position - origin;
+                });
                 if let Some(handler) = &handler {
                     handler(&true, window, cx);
                 }

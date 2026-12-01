@@ -2,6 +2,7 @@
 //!
 //! Each `CommandGroup` has a heading, with a separator between groups.
 //! @order 3
+//! @height 288
 
 use gpui::{prelude::*, Context, Window};
 

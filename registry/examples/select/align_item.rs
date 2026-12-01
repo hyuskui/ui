@@ -3,6 +3,7 @@
 //! By default the list opens over the trigger with the chosen item on it. `align_item_with_trigger(false)`
 //! opens it below instead.
 //! @order 1
+//! @height 288
 
 use gpui::{prelude::*, px, Context, SharedString, Window};
 

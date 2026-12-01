@@ -2,6 +2,7 @@
 //!
 //! Radio items take an `icon` too, here one per payment method.
 //! @order 8
+//! @height 288
 
 use gpui::{div, prelude::*, px, ClickEvent, Context, Window};
 
@@ -43,6 +44,6 @@ impl Render for DropdownMenuRadioIcons {
                     })),
             );
         }
-        div().h(px(170.0)).w(px(240.0)).child(menu)
+        div().child(menu)
     }
 }

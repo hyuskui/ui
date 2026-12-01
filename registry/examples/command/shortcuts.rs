@@ -2,6 +2,7 @@
 //!
 //! `shortcut` adds a right-aligned hint. It is display only: bind the keys in your app.
 //! @order 2
+//! @height 288
 
 use gpui::{prelude::*, Context, Window};
 

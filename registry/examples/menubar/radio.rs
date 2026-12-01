@@ -2,6 +2,7 @@
 //!
 //! `radio` marks the chosen option of each group with a check on the left.
 //! @order 2
+//! @height 288
 
 use gpui::{div, prelude::*, px, ClickEvent, Context, Window};
 
@@ -52,7 +53,7 @@ impl Render for MenubarRadio {
                 },
             )));
         }
-        div().h(px(200.0)).w(px(320.0)).child(
+        div().child(
             Menubar::new("menubar-radio", self.open)
             .width(px(288.0))
             .on_open_change(cx.listener(|this, open: &Option<usize>, _, cx| {

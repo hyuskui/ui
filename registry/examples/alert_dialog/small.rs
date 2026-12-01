@@ -3,6 +3,7 @@
 //! `AlertDialogSize::Sm` makes a narrower dialog with centered text and buttons that split the
 //! footer, for short yes-or-no questions.
 //! @order 2
+//! @height 224
 
 use gpui::{prelude::*, Context, Window};
 

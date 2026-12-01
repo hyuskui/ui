@@ -3,6 +3,7 @@
 //! `destructive(true)` tints the action button red for an irreversible step, and
 //! `media_destructive(true)` tints the media tile to match.
 //! @order 5
+//! @height 224
 
 use gpui::{div, prelude::*, px, Context, HighlightStyle, StyledText, UnderlineStyle, Window};
 

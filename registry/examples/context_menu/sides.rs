@@ -2,6 +2,7 @@
 //!
 //! `side` picks which side of the pointer the menu opens on.
 //! @order 9
+//! @height 288
 
 use gpui::{div, prelude::*, px, App, Context, Window};
 

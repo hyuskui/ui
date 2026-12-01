@@ -2,6 +2,7 @@
 //!
 //! Labelled groups, icons, shortcuts, checkbox and radio items and nested submenus in one menu.
 //! @order 11
+//! @height 288
 
 use gpui::{div, prelude::*, px, ClickEvent, Context, Window};
 
@@ -50,7 +51,7 @@ impl Render for DropdownMenuComplex {
         }
 
         // Sized so the menu opens downward and its submenus fit beside it in the preview.
-        div().h(px(600.0)).w(px(560.0)).child(
+        div().child(
             DropdownMenu::new("dropdown-menu-complex", self.open)
                 .trigger(Button::new("dropdown-menu-complex-trigger", "Complex Menu").variant(ButtonVariant::Outline).expanded(self.open))
                 .width(px(176.0))

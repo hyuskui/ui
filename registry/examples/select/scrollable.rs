@@ -2,6 +2,7 @@
 //!
 //! A select with many items scrolls, with arrows at the edge that has more.
 //! @order 3
+//! @height 288
 
 use gpui::{prelude::*, px, Context, SharedString, Window};
 
