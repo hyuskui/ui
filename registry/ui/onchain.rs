@@ -291,6 +291,15 @@ pub fn mul_div(a: u128, b: u128, denominator: u128) -> Option<u128> {
     Some(quotient)
 }
 
+/// `a * b / denominator`, rounded up: for amounts the user must hand over, so a rounding never
+/// works in their favor at the protocol's expense.
+pub fn mul_div_up(a: u128, b: u128, denominator: u128) -> Option<u128> {
+    let down = mul_div(a, b, denominator)?;
+    // Exact when the rounded-down quotient times the denominator gives back the full product.
+    let exact = mul_wide(down, denominator) == mul_wide(a, b);
+    if exact { Some(down) } else { down.checked_add(1) }
+}
+
 /// The full 256-bit product of two `u128`s as (high, low) halves.
 fn mul_wide(a: u128, b: u128) -> (u128, u128) {
     const MASK: u128 = u64::MAX as u128;
@@ -362,6 +371,14 @@ pub fn preview_deposit(assets: u128, total_assets: u128, total_shares: u128) -> 
         return Some(assets);
     }
     mul_div(assets, total_shares, total_assets)
+}
+
+/// Shares burned to withdraw exactly `assets`, rounded up as ERC-4626 requires.
+pub fn preview_withdraw(assets: u128, total_assets: u128, total_shares: u128) -> Option<u128> {
+    if total_shares == 0 || total_assets == 0 {
+        return Some(assets);
+    }
+    mul_div_up(assets, total_shares, total_assets)
 }
 
 /// Assets returned for redeeming `shares`, rounded down.
@@ -598,6 +615,12 @@ mod tests {
         // 1,000 assets into a vault where 3 assets back 2 shares: 666.67 shares, rounded down.
         assert_eq!(preview_deposit(1_000, 3_000, 2_000), Some(666));
         assert_eq!(preview_redeem(666, 3_000, 2_000), Some(999));
+        // Withdrawing 1,000 assets burns 666.67 shares: rounded up to 667.
+        assert_eq!(preview_withdraw(1_000, 3_000, 2_000), Some(667));
+        assert_eq!(preview_withdraw(1_500, 3_000, 2_000), Some(1_000));
+        assert_eq!(mul_div_up(7, 1, 2), Some(4));
+        assert_eq!(mul_div_up(u128::MAX, u128::MAX, u128::MAX), Some(u128::MAX));
+        assert_eq!(mul_div_up(u128::MAX, 3, 4), Some(u128::MAX / 4 * 3 + 3));
     }
 
     #[test]
