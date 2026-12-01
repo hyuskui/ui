@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Blocks, ChartArea, CornerDownLeft, FileText, Laptop, Moon, Search, Shapes, Sparkles, Sun } from "lucide-react";
+import { ArrowRight, Blocks, ChartArea, CornerDownLeft, FileText, Laptop, Moon, Search, Shapes, Sparkles, Sun, Wallet } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -8,9 +8,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 
 export type CommandItem = { title: string; href: string; keywords?: string };
-export type CommandGroup = { heading: string; icon: "page" | "component" | "block" | "chart" | "ai"; items: CommandItem[] };
+export type CommandGroup = { heading: string; icon: "page" | "component" | "block" | "chart" | "ai" | "crypto"; items: CommandItem[] };
 
-const icons = { page: FileText, component: Shapes, block: Blocks, chart: ChartArea, ai: Sparkles };
+const icons = { page: FileText, component: Shapes, block: Blocks, chart: ChartArea, ai: Sparkles, crypto: Wallet };
 
 type Entry =
   | { kind: "link"; group: string; icon: CommandGroup["icon"]; title: string; href: string; keywords: string }

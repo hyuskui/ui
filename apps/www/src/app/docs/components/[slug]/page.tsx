@@ -81,6 +81,12 @@ export default async function ComponentPage({ params }: PageProps<"/docs/compone
               Copies <Code>src/ui/{item.name}.rs</Code> into your project, along with any components it depends on, and
               registers the module in <Code>src/ui/mod.rs</Code>.
             </P>
+            {item.crates && item.crates.length > 0 && (
+              <>
+                <InlineCommand command={`cargo add ${item.crates.join(" ")}`} />
+                <P>The CLI copies files only, so add the crates this component uses yourself.</P>
+              </>
+            )}
           </>
         }
         manual={
@@ -99,6 +105,11 @@ export default async function ComponentPage({ params }: PageProps<"/docs/compone
                   <a href="/docs/icons" className="font-medium underline underline-offset-4">src/icons.rs</a> into your
                   project and declare <Code>mod icons;</Code> next to <Code>mod theme;</Code>.
                 </P>
+              </Step>
+            )}
+            {item.crates && item.crates.length > 0 && (
+              <Step title="Add the crates">
+                <InlineCommand command={`cargo add ${item.crates.join(" ")}`} />
               </Step>
             )}
             <Step title="Copy the source">

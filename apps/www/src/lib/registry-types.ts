@@ -6,6 +6,8 @@ export type RegistryItem = {
   title: string;
   description: string;
   dependencies: string[];
+  /** Crates the component needs in Cargo.toml, such as `sha3@0.10`. The CLI copies files only. */
+  crates?: string[];
   files: RegistryFile[];
   example?: string | null;
   /** Height of the main preview when the demo is taller than the default 360px. */

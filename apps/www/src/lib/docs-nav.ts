@@ -1,6 +1,8 @@
 import { registry } from "@/__registry__";
 import { aiElements } from "@/__registry__/ai";
+import { cryptoElements } from "@/__registry__/crypto";
 import { aiElementHref } from "@/lib/ai-elements";
+import { cryptoElementHref } from "@/lib/crypto-elements";
 import { componentHref } from "@/lib/registry-types";
 
 /** `soon` marks a page for work that has not shipped yet. */
@@ -44,6 +46,15 @@ export const docsNav: NavSection[] = [
     items: [
       { title: "Introduction", href: "/docs/ai-elements" },
       ...aiElements.map((element) => ({ title: element.title, href: aiElementHref(element.slug) })),
+    ],
+  },
+  {
+    // Wallet, token and DeFi patterns, composed from the components above. UI only: the host app
+    // talks to wallets and RPC.
+    title: "Crypto Elements",
+    items: [
+      { title: "Introduction", href: "/docs/crypto-elements" },
+      ...cryptoElements.map((element) => ({ title: element.title, href: cryptoElementHref(element.slug) })),
     ],
   },
   {

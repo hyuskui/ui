@@ -51,6 +51,7 @@ pub struct TextInput {
     disabled: bool,
     invalid: bool,
     bare: bool,
+    font_size: Option<Pixels>,
     password: bool,
     is_selecting: bool,
     scroll_x: Pixels,
@@ -74,6 +75,7 @@ impl TextInput {
             disabled: false,
             invalid: false,
             bare: false,
+            font_size: None,
             password: false,
             is_selecting: false,
             scroll_x: px(0.),
@@ -122,6 +124,13 @@ impl TextInput {
 
     /// Shows each character as a dot, like `<input type="password">`, and keeps it off the
     /// clipboard. Single line only.
+    /// Text larger or smaller than the default 14px, such as a big amount field. Pair with
+    /// `bare()`: the framed field keeps its 36px height.
+    pub fn font_size(mut self, size: Pixels) -> Self {
+        self.font_size = Some(size);
+        self
+    }
+
     pub fn password(mut self) -> Self {
         self.password = true;
         self.multi_line = false;
@@ -743,6 +752,7 @@ impl Render for TextInput {
             .track_focus(&self.focus_handle)
             .w_full()
             .text_sm()
+            .when_some(self.font_size, |this, size| this.text_size(size))
             .text_color(foreground)
             .when(self.multi_line, |this| {
                 this.when(chrome, |this| this.min_h(px(64.)).py_2())

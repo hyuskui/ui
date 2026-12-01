@@ -18,4 +18,5 @@ export const blockTypes = [
   { slug: "sidebar", title: "Sidebar" },
   { slug: "login", title: "Login" },
   { slug: "signup", title: "Signup" },
+  { slug: "crypto", title: "Crypto" },
 ] as const;
