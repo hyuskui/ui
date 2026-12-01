@@ -156,8 +156,8 @@ impl RenderOnce for Bubble {
         let ghost = self.variant == BubbleVariant::Ghost;
         let end = self.align == BubbleAlign::End;
         let clickable = self.on_click.is_some();
-        // rounded-xl is the theme radius plus 4px.
-        let radius = theme.radius + px(4.0);
+        // shadcn's AI elements round bubbles to 22px, so a one-line bubble reads as a pill.
+        let radius = px(22.0);
         let (ring, reaction_bg) = (theme.card, theme.muted);
 
         let content = div()

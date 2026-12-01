@@ -74,7 +74,7 @@ impl MenuItem {
         self
     }
 
-    /// Makes this a radio item that shows a dot while `selected`. Give each option in a group
+    /// Makes this a radio item that shows a check while `selected`. Give each option in a group
     /// its own item and set your value in `on_select`. The menu stays open, as with
     /// checkbox items.
     pub fn radio(mut self, selected: bool) -> Self {
@@ -289,11 +289,14 @@ fn entry_list(
         .flex_col()
         .p_1()
         .children(entries.into_iter().enumerate().map(|(ix, entry)| match entry {
+            // A small muted heading, like shadcn's `px-1.5 py-1 text-xs font-medium`.
             MenuEntry::Label(label) => div()
-                .px_2()
-                .py(px(6.0))
-                .text_sm()
+                .px(px(6.0))
+                .py_1()
+                .text_xs()
+                .line_height(px(16.0))
                 .font_weight(FontWeight::MEDIUM)
+                .text_color(colors.muted_fg)
                 .child(label)
                 .into_any_element(),
             MenuEntry::Separator => div()
@@ -313,8 +316,9 @@ fn entry_list(
                         Indicator::Check(checked) => slot.when(checked, |this| {
                             this.child(svg().data(CHECK).size(px(16.0)).text_color(colors.foreground))
                         }),
+                        // shadcn marks the chosen option of a group with a check too.
                         Indicator::Radio(selected) => slot.when(selected, |this| {
-                            this.child(div().size(px(8.0)).rounded_full().bg(colors.foreground))
+                            this.child(svg().data(CHECK).size(px(16.0)).text_color(colors.foreground))
                         }),
                     }
                 });

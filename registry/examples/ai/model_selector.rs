@@ -1,181 +1,194 @@
 //! Model Selector
 //!
-//! Picks the model that answers and how hard it thinks. Each model says what it is good at, so the
-//! choice is about the task rather than the name.
-//! @height 300
+//! Two menus in the prompt composer. One picks the model the agent runs, the other picks how
+//! hard it thinks.
+//! @height 380
 
-use gpui::{div, prelude::*, px, Context, FontWeight, Window};
+use gpui::{div, prelude::*, px, Context, Entity, FontWeight, Subscription, Window};
 
-use crate::icons::{icon, CHECK, CHEVRON_DOWN, SPARKLES};
+use crate::icons::{icon, ARROW_UP, CHEVRON_DOWN, PLUS};
 use crate::theme::ActiveTheme;
-use crate::ui::popover::{Align, Popover};
-use crate::ui::toggle::{ToggleSize, ToggleVariant};
-use crate::ui::toggle_group::{ToggleGroup, ToggleGroupMode};
+use crate::ui::button::{Button, ButtonSize, ButtonVariant};
+use crate::ui::dropdown_menu::{DropdownMenu, MenuItem};
+use crate::ui::input::{InputEvent, TextInput};
+use crate::ui::popover::Align;
+use crate::ui::textarea::Textarea;
 
-const MODELS: [(&str, &str); 3] = [
-    ("Opus 5.5", "Most capable, for complex and long-running work"),
-    ("Sonnet 5.5", "Fast and smart, for everyday tasks"),
-    ("Haiku 5.5", "Fastest, for quick answers and simple edits"),
+/// Models grouped by provider, as the menu lists them.
+const PROVIDERS: [(&str, &[&str]); 2] = [
+    ("OpenAI", &["GPT-5", "GPT-5 mini"]),
+    ("Anthropic", &["Claude Sonnet 4.5", "Claude Haiku 4.5"]),
 ];
 
-#[derive(Clone, Copy, Default, PartialEq)]
-enum Effort {
-    Low,
-    /// The usual starting point.
-    #[default]
-    Medium,
-    High,
+const EFFORTS: [&str; 3] = ["Low", "Medium", "High"];
+
+/// The menus are 192px wide, like shadcn's `min-w-48`.
+const MENU_WIDTH: f32 = 192.0;
+
+pub struct ModelSelectorPattern {
+    composer: Option<Entity<TextInput>>,
+    _change: Option<Subscription>,
+    /// The chosen model's name.
+    model: &'static str,
+    /// Index into `EFFORTS`.
+    effort: usize,
+    model_open: bool,
+    effort_open: bool,
 }
 
-const EFFORTS: [(Effort, &str, &str); 3] = [
-    (Effort::Low, "Low", "Answers right away"),
-    (Effort::Medium, "Medium", "Thinks briefly before answering"),
-    (Effort::High, "High", "Takes longer to reason through hard problems"),
-];
-
-const WIDTH: f32 = 420.0;
-
-#[derive(Default)]
-pub struct ModelSelectorPattern {
-    /// Index into `MODELS`.
-    model: usize,
-    effort: Effort,
-    open: bool,
+impl Default for ModelSelectorPattern {
+    fn default() -> Self {
+        Self {
+            composer: None,
+            _change: None,
+            model: "GPT-5",
+            effort: 1,
+            model_open: false,
+            effort_open: false,
+        }
+    }
 }
 
 impl Render for ModelSelectorPattern {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let (fg, muted_fg, border, input, bg, accent, radius) = (
-            theme.foreground,
-            theme.muted_foreground,
-            theme.border,
-            theme.input,
-            theme.background,
-            theme.accent,
-            theme.radius,
-        );
-        let (model, model_note) = MODELS[self.model];
-        let effort_ix = EFFORTS
-            .iter()
-            .position(|(effort, ..)| *effort == self.effort)
-            .unwrap_or(1);
-        let (_, effort, effort_note) = EFFORTS[effort_ix];
-
-        let label = |text: &'static str| {
-            div()
-                .text_sm()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(fg)
-                .child(text)
+        if self.composer.is_none() {
+            let composer = cx.new(|cx| {
+                Textarea::new(cx)
+                    .multi_line(2)
+                    .placeholder("Ask the agent to change your code...")
+                    .bare()
+            });
+            // The send button's state follows the text, so re-render on every edit.
+            self._change = Some(cx.subscribe(&composer, |_, _, _: &InputEvent, cx| cx.notify()));
+            self.composer = Some(composer);
+        }
+        let Some(composer) = self.composer.clone() else {
+            return div();
         };
 
-        // Popover owns the click, so the trigger is only drawn here.
-        let trigger = div()
-            .w(px(WIDTH))
-            .h(px(36.0))
-            .flex()
-            .items_center()
-            .gap_2()
-            .px_3()
-            .rounded(radius)
-            .border_1()
-            .border_color(input)
-            .bg(bg)
-            .shadow_xs()
-            .cursor_pointer()
-            .hover(move |style| style.bg(accent))
-            .text_sm()
-            .child(icon(SPARKLES).text_color(muted_fg))
-            .child(div().flex_1().text_color(fg).child(model))
-            .child(icon(CHEVRON_DOWN).text_color(muted_fg));
+        let theme = cx.theme();
+        let (fg, muted_fg, muted, border, bg, primary_fg) = (
+            theme.foreground,
+            theme.muted_foreground,
+            theme.muted,
+            theme.border,
+            theme.background,
+            theme.primary_foreground,
+        );
+        let empty = composer.read(cx).text().trim().is_empty();
 
-        let rows = MODELS.into_iter().enumerate().map(|(ix, (name, note))| {
+        // An outlined pill, like shadcn's `rounded-full` outline button at size sm.
+        let pill = move || {
             div()
-                .id(("model", ix))
+                .h(px(32.0))
                 .flex()
                 .items_center()
-                .gap_3()
-                .px_2()
-                .py_1p5()
-                .rounded(radius - px(2.0))
+                .gap_2()
+                .px_3()
+                .rounded_full()
+                .border_1()
+                .border_color(border)
+                .bg(bg)
+                .text_sm()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(muted_fg)
                 .cursor_pointer()
-                .hover(move |style| style.bg(accent))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.model = ix;
-                    this.open = false;
-                    cx.notify();
-                }))
+                .hover(move |style| style.bg(muted).text_color(fg))
+        };
+        let chevron = move || icon(CHEVRON_DOWN).size(px(16.0)).text_color(muted_fg);
+
+        let mut model_menu = DropdownMenu::new("model-menu", self.model_open)
+            .align(Align::Start)
+            .width(px(MENU_WIDTH))
+            .trigger(pill().child(self.model).child(chevron()))
+            .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                this.model_open = *open;
+                cx.notify();
+            }));
+        for (ix, (provider, models)) in PROVIDERS.into_iter().enumerate() {
+            if ix > 0 {
+                model_menu = model_menu.separator();
+            }
+            model_menu = model_menu.label(provider);
+            for &model in models {
+                model_menu = model_menu.item(
+                    MenuItem::new(model)
+                        .radio(self.model == model)
+                        .on_select(cx.listener(move |this, _, _, cx| {
+                            this.model = model;
+                            cx.notify();
+                        })),
+                );
+            }
+        }
+
+        let mut effort_menu = DropdownMenu::new("effort-menu", self.effort_open)
+            .align(Align::Start)
+            .width(px(MENU_WIDTH))
+            .trigger(
+                pill()
+                    .child(div().text_color(muted_fg).child("Effort"))
+                    .child(div().text_color(fg).child(EFFORTS[self.effort]))
+                    .child(chevron()),
+            )
+            .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                this.effort_open = *open;
+                cx.notify();
+            }))
+            .label("Effort");
+        for (ix, effort) in EFFORTS.into_iter().enumerate() {
+            effort_menu = effort_menu.item(
+                MenuItem::new(effort)
+                    .radio(self.effort == ix)
+                    .on_select(cx.listener(move |this, _, _, cx| {
+                        this.effort = ix;
+                        cx.notify();
+                    })),
+            );
+        }
+
+        let attach = Button::new("attach", "")
+            .variant(ButtonVariant::Outline)
+            .size(ButtonSize::Sm)
+            .icon_only()
+            .rounded_full()
+            .leading(icon(PLUS).size(px(16.0)).text_color(muted_fg));
+        let send = Button::new("send", "")
+            .size(ButtonSize::Sm)
+            .icon_only()
+            .rounded_full()
+            .disabled(empty)
+            .leading(icon(ARROW_UP).size(px(16.0)).text_color(primary_fg))
+            .on_click(cx.listener(|this, _, window, cx| {
+                if let Some(composer) = &this.composer {
+                    composer.update(cx, |input, cx| input.set_text("", window, cx));
+                }
+            }));
+
+        // Held near the top so both menus have room to open below it.
+        div().w(px(512.0)).h(px(330.0)).child(
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .rounded(px(18.0))
+                .border_1()
+                .border_color(gpui::transparent_black())
+                .bg(theme.input.opacity(0.5))
+                .child(div().min_h(px(64.0)).p_3().child(composer))
                 .child(
                     div()
                         .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_w_0()
-                        .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(name))
-                        .child(div().text_xs().text_color(muted_fg).child(note)),
-                )
-                .when(ix == self.model, |this| {
-                    this.child(icon(CHECK).size(px(14.0)).text_color(fg))
-                })
-        });
-
-        div()
-            .w(px(WIDTH))
-            .h(px(260.0))
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(label("Model"))
-            .child(
-                Popover::new("model", self.open)
-                    .align(Align::Start)
-                    .width(px(WIDTH))
-                    .padded(false)
-                    .trigger(trigger)
-                    .on_open_change(cx.listener(|this, open: &bool, _, cx| {
-                        this.open = *open;
-                        cx.notify();
-                    }))
-                    .child(div().flex().flex_col().p_1().children(rows)),
-            )
-            .child(div().text_xs().text_color(muted_fg).child(model_note))
-            .child(div().h(px(8.0)))
-            .child(label("Effort"))
-            // In a row so the group hugs its items instead of stretching across the column.
-            .child(div().flex().child(
-                ToggleGroup::new("effort", ToggleGroupMode::Single)
-                    .variant(ToggleVariant::Outline)
-                    .size(ToggleSize::Sm)
-                    .selected([effort_ix])
-                    .item(EFFORTS[0].1)
-                    .item(EFFORTS[1].1)
-                    .item(EFFORTS[2].1)
-                    .on_change(cx.listener(|this, selected: &Vec<usize>, _, cx| {
-                        // Pressing the active item would clear it; a model always has an effort.
-                        if let Some(&ix) = selected.first() {
-                            this.effort = EFFORTS[ix].0;
-                            cx.notify();
-                        }
-                    })),
-            ))
-            .child(div().text_xs().text_color(muted_fg).child(effort_note))
-            .child(
-                div()
-                    .mt_auto()
-                    .pt_3()
-                    .border_t_1()
-                    .border_color(border)
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .text_sm()
-                    .text_color(muted_fg)
-                    .child("Replies with")
-                    .child(div().text_color(fg).font_weight(FontWeight::MEDIUM).child(model))
-                    .child("at")
-                    .child(div().text_color(fg).font_weight(FontWeight::MEDIUM).child(effort))
-                    .child("effort"),
-            )
+                        .items_center()
+                        .gap_2()
+                        .px(px(10.0))
+                        .pb_2()
+                        .child(attach)
+                        .child(div().flex_1())
+                        .child(model_menu)
+                        .child(effort_menu)
+                        .child(send),
+                ),
+        )
     }
 }
