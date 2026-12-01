@@ -20,7 +20,11 @@ const SANS: &str = "Geist";
 const STAGE_PADDING: f32 = 24.0;
 
 fn stage_padding(name: &str) -> f32 {
-    if name.starts_with("blocks/") { 0.0 } else { STAGE_PADDING }
+    if name.starts_with("blocks/") {
+        0.0
+    } else {
+        STAGE_PADDING
+    }
 }
 
 /// The preview's text font. The /create page swaps it at runtime.
