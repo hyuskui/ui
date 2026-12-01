@@ -41,6 +41,58 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-01",
+    title: "Forms, AI Elements, Create and Market Charts",
+    summary:
+      "A form library with react-hook-form parity, 21 AI Elements for agentic interfaces, a theme builder at /create, and Order Book and Portfolio charts.",
+    body: (
+      <>
+        <H3>Forms</H3>
+        <P>
+          <Code>cargo hyuskui add form</Code> adds a form library modeled on react-hook-form: validation modes, async
+          and cross-field checks, field arrays, form state (valid, validating, dirty and touched) and focusing the
+          first error. Every form control now takes keyboard focus with a visible ring. See{" "}
+          <A href="/docs/forms">Forms</A>.
+        </P>
+        <H3>AI Elements</H3>
+        <P>
+          <A href="/docs/ai-elements">AI Elements</A> are 21 patterns for agentic interfaces, such as chain of
+          thought, tool calls, plans, sources, test results and a prompt input. They are built from existing
+          components, and each has its own page with a live preview.
+        </P>
+        <H3>Create</H3>
+        <P>
+          <A href="/create">Create</A> builds a theme. Pick a base color, accent, chart colors, radius and font, watch
+          a live GPUI dashboard restyle, then copy the matching <Code>theme.rs</Code>.
+        </P>
+        <H3>Order Book and Portfolio charts</H3>
+        <P>
+          <Code>chart.rs</Code> gains <Code>OrderBook</Code>, a depth ladder with a spread row, hover depth and a live
+          mode, and <Code>PortfolioChart</Code>, which plots value against cost basis with a drawdown strip, range
+          picker and hover readout. Both are adapted from{" "}
+          <A href="https://github.com/arihantcodes/spectrum-ui">spectrum-ui</A> (Apache-2.0). See the new{" "}
+          <A href="/charts/orderbook">Order Book</A> and <A href="/charts/portfolio">Portfolio</A> tabs.
+        </P>
+        <H3>Also in this release</H3>
+        <List
+          items={[
+            <>
+              <A href="/blocks">Blocks</A> adds shadcn&apos;s five login and five signup blocks. Block code opens in
+              a file tree with line numbers.
+            </>,
+            <>A ⌘K search palette in the site header.</>,
+            <>
+              <Code>TextInput</Code> has a password mode.
+            </>,
+            <>
+              <Code>hyuskui</Code> 0.0.2 is on crates.io with a full README.
+            </>,
+          ]}
+        />
+      </>
+    ),
+  },
+  {
+    date: "2026-12-01",
     title: "Open Source, cargo install and Blocks",
     summary:
       "hyuskui is open source under MIT, the CLI installs with cargo install hyuskui and runs as cargo hyuskui, and a Blocks gallery opens with 16 sidebar blocks.",
