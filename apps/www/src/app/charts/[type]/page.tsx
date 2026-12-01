@@ -14,6 +14,8 @@ const available = chartTypes.filter((type) => charts.some((chart) => chart.type 
 /** Grid cells are a fixed height, so iframes never have to report their size. */
 const CARD_HEIGHT = 520;
 const WIDE_HEIGHT = 500;
+/** Market blocks are taller than a chart card: an 18-level ladder, or a header over the plot. */
+const TALL_HEIGHT: Record<string, number> = { orderbook: 560, portfolio: 560 };
 
 export function generateStaticParams() {
   return available.map((type) => ({ type: type.slug }));
@@ -87,7 +89,7 @@ export default async function ChartsPage({ params }: PageProps<"/charts/[type]">
                 key={example.name}
                 example={example}
                 label={chartType.label}
-                height={wide ? WIDE_HEIGHT : CARD_HEIGHT}
+                height={TALL_HEIGHT[type] ?? (wide ? WIDE_HEIGHT : CARD_HEIGHT)}
                 className={wide ? "md:col-span-2 lg:col-span-3" : undefined}
               />
             );
