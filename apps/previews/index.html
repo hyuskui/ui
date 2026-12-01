@@ -29,7 +29,7 @@
       // demos that scroll inside themselves keep it (a list, a transcript, a scroll area);
       // wheel=page forces page scrolling, for pages made of many previews. Same-origin frame.
       const query = new URLSearchParams(location.search);
-      const scrollsInside = /^(scroll_area|message_scroller|command|combobox|select|sidebar|attachment|code_block)(\/|$)|scroll/;
+      const scrollsInside = /^(scroll_area|message_scroller|command|combobox|select|sidebar|attachment|code_block|create)(\/|$)|scroll/;
       // While a toast, dialog or drawer covers the page, the page is locked and the demo is drawn
       // over where its box was, so scrolling the page under it would leave the demo behind.
       let covering = false;

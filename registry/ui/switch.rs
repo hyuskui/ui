@@ -174,6 +174,8 @@ impl RenderOnce for Switch {
                 Some(description) => this.w_full().gap_4().child(
                     div()
                         .flex_1()
+                        // Lets long text wrap instead of pushing the switch out of its row.
+                        .min_w_0()
                         .flex()
                         .flex_col()
                         .gap_1()

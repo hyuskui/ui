@@ -17,6 +17,7 @@ const links = [
   { title: "Blocks", href: "/blocks/featured" },
   { title: "Charts", href: "/charts/area" },
   { title: "Theming", href: "/docs/theming" },
+  { title: "Create", href: "/create" },
 ];
 
 /** Everything the search palette can jump to, built here so only titles and links reach the client. */

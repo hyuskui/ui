@@ -16,6 +16,11 @@ use theme::{ActiveTheme, OverlayCount, Theme};
 
 const SANS: &str = "Geist";
 
+/// The preview's text font. The /create page swaps it at runtime.
+struct PreviewFont(gpui::SharedString);
+
+impl gpui::Global for PreviewFont {}
+
 /// Wraps a stateless demo function in a view so every preview is an `AnyView`.
 struct Stateless(Box<dyn Fn(&mut Window, &mut App) -> AnyElement>);
 
@@ -96,7 +101,11 @@ impl Render for Preview {
             .size_full()
             .relative()
             .text_color(theme.foreground)
-            .font_family(SANS)
+            .font_family(
+                cx.try_global::<PreviewFont>()
+                    .map(|font| font.0.clone())
+                    .unwrap_or_else(|| SANS.into()),
+            )
             .text_size(px(14.0))
             .map(|this| match self.stage {
                 Some(stage) => this.child(
@@ -208,11 +217,117 @@ mod host {
             .unwrap_or(0.0) as f32
     }
 
-    /// `{ hyuskuiHost: { expanded, x, y, w, h } }` from the page: where the demo box sits
-    /// while the frame covers the page, or `expanded: false` once it's back in place.
+    enum Message {
+        Stage(Option<Bounds<gpui::Pixels>>),
+        Theme(ThemeMessage),
+    }
+
+    /// `{ hyuskuiTheme: { colors: { background: [h, s, l, a], ... }, radius, chart: [[h, s, l], ...],
+    /// font, fonts: [Uint8Array, ...] } }` from the /create page. Missing keys keep their value.
+    struct ThemeMessage {
+        colors: Vec<(String, gpui::Hsla)>,
+        radius: Option<f32>,
+        chart: Option<[gpui::Hsla; 5]>,
+        font: Option<String>,
+        fonts: Vec<Vec<u8>>,
+    }
+
+    fn hsla(value: &JsValue) -> Option<gpui::Hsla> {
+        let parts: Vec<f32> = js_sys::Array::from(value).iter().filter_map(|v| v.as_f64()).map(|v| v as f32).collect();
+        match parts.as_slice() {
+            [h, s, l] => Some(gpui::hsla(h / 360.0, s / 100.0, l / 100.0, 1.0)),
+            [h, s, l, a] => Some(gpui::hsla(h / 360.0, s / 100.0, l / 100.0, *a)),
+            _ => None,
+        }
+    }
+
+    fn theme_message(data: &JsValue) -> ThemeMessage {
+        let get = |key: &str| js_sys::Reflect::get(data, &key.into()).ok().filter(|v| !v.is_undefined() && !v.is_null());
+        let colors = get("colors")
+            .map(|colors| {
+                js_sys::Object::entries(&colors.into())
+                    .iter()
+                    .filter_map(|entry| {
+                        let entry = js_sys::Array::from(&entry);
+                        Some((entry.get(0).as_string()?, hsla(&entry.get(1))?))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let chart = get("chart").and_then(|chart| {
+            let colors: Vec<gpui::Hsla> = js_sys::Array::from(&chart).iter().filter_map(|c| hsla(&c)).collect();
+            colors.try_into().ok()
+        });
+        let fonts = get("fonts")
+            .map(|fonts| js_sys::Array::from(&fonts).iter().map(|f| js_sys::Uint8Array::new(&f).to_vec()).collect())
+            .unwrap_or_default();
+        ThemeMessage {
+            colors,
+            radius: get("radius").and_then(|v| v.as_f64()).map(|v| v as f32),
+            chart,
+            font: get("font").and_then(|v| v.as_string()),
+            fonts,
+        }
+    }
+
+    fn apply(message: ThemeMessage, cx: &mut gpui::App) {
+        use std::borrow::Cow;
+
+        if !message.fonts.is_empty() {
+            let fonts = message.fonts.into_iter().map(Cow::Owned).collect();
+            if let Err(error) = cx.text_system().add_fonts(fonts) {
+                super::log_error(&format!("failed to load fonts: {error:#}"));
+            }
+        }
+        let mut theme = cx.global::<super::Theme>().clone();
+        for (name, color) in message.colors {
+            let slot = match name.as_str() {
+                "background" => &mut theme.background,
+                "foreground" => &mut theme.foreground,
+                "card" => &mut theme.card,
+                "card_foreground" => &mut theme.card_foreground,
+                "muted" => &mut theme.muted,
+                "muted_foreground" => &mut theme.muted_foreground,
+                "primary" => &mut theme.primary,
+                "primary_foreground" => &mut theme.primary_foreground,
+                "secondary" => &mut theme.secondary,
+                "secondary_foreground" => &mut theme.secondary_foreground,
+                "accent" => &mut theme.accent,
+                "accent_foreground" => &mut theme.accent_foreground,
+                "destructive" => &mut theme.destructive,
+                "destructive_foreground" => &mut theme.destructive_foreground,
+                "border" => &mut theme.border,
+                "input" => &mut theme.input,
+                "ring" => &mut theme.ring,
+                _ => continue,
+            };
+            *slot = color;
+        }
+        if let Some(radius) = message.radius {
+            theme.radius = px(radius);
+        }
+        cx.set_global(theme);
+        if let Some(chart) = message.chart {
+            cx.set_global(crate::ui::chart::ChartColors(chart));
+        }
+        if let Some(font) = message.font {
+            cx.set_global(super::PreviewFont(font.into()));
+        }
+        cx.refresh_windows();
+    }
+
+    /// Messages from the page: `{ hyuskuiHost: { expanded, x, y, w, h } }` says where the demo box
+    /// sits while the frame covers the page (or `expanded: false` once it's back in place), and
+    /// `{ hyuskuiTheme: ... }` re-themes the preview.
     pub fn listen(cx: &mut Context<Preview>) {
         let (tx, mut rx) = futures::channel::mpsc::unbounded();
         let on_message = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |event: web_sys::MessageEvent| {
+            if let Ok(theme) = js_sys::Reflect::get(&event.data(), &"hyuskuiTheme".into()) {
+                if theme.is_object() {
+                    tx.unbounded_send(Message::Theme(theme_message(&theme))).ok();
+                    return;
+                }
+            }
             let Ok(host) = js_sys::Reflect::get(&event.data(), &"hyuskuiHost".into()) else {
                 return;
             };
@@ -227,7 +342,7 @@ mod host {
                 origin: point(px(number(&host, "x")), px(number(&host, "y"))),
                 size: size(px(number(&host, "w")), px(number(&host, "h"))),
             });
-            tx.unbounded_send(stage).ok();
+            tx.unbounded_send(Message::Stage(stage)).ok();
         });
         if let Some(window) = web_sys::window() {
             window
@@ -237,11 +352,14 @@ mod host {
         on_message.forget();
 
         cx.spawn(async move |this, cx| {
-            while let Some(stage) = rx.next().await {
+            while let Some(message) = rx.next().await {
                 if this
-                    .update(cx, |preview, cx| {
-                        preview.stage = stage;
-                        cx.notify();
+                    .update(cx, |preview, cx| match message {
+                        Message::Stage(stage) => {
+                            preview.stage = stage;
+                            cx.notify();
+                        }
+                        Message::Theme(theme) => apply(theme, cx),
                     })
                     .is_err()
                 {

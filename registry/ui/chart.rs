@@ -15,7 +15,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnimationExt, App, Background, BorderStyle, Bounds, ContentMask, Corners, ElementId, FontWeight, Hsla, LineCap, LineJoin, PaintQuad,
+    Animation, AnimationExt, App, Background, Global, BorderStyle, Bounds, ContentMask, Corners, ElementId, FontWeight, Hsla, LineCap, LineJoin, PaintQuad,
     PathBuilder, PathStyle, Pixels, SharedString, StrokeOptions, TextAlign, TextRun, Window, canvas, div, fill, hsla,
     linear_color_stop, linear_gradient, point, prelude::*, px, relative, svg,
 };
@@ -54,6 +54,20 @@ pub fn chart_colors(theme: &Theme) -> [Hsla; 5] {
     } else {
         [c(12.0, 76.0, 61.0), c(173.0, 58.0, 39.0), c(197.0, 37.0, 24.0), c(43.0, 74.0, 66.0), c(27.0, 87.0, 67.0)]
     }
+}
+
+/// Replaces the default chart colors app-wide: `cx.set_global(ChartColors([...]))`. Charts read it
+/// each frame, so setting it again re-colors them.
+#[derive(Clone, Copy, Debug)]
+pub struct ChartColors(pub [Hsla; 5]);
+
+impl Global for ChartColors {}
+
+/// The palette charts draw with: [`ChartColors`] when the app set one, else [`chart_colors`].
+pub fn palette(cx: &App) -> [Hsla; 5] {
+    cx.try_global::<ChartColors>()
+        .map(|colors| colors.0)
+        .unwrap_or_else(|| chart_colors(cx.theme()))
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -451,7 +465,7 @@ impl RenderOnce for Chart {
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| ChartState::default());
         state.update(cx, |state, _| state.hidden.resize(series_count, false));
         let theme = cx.theme().clone();
-        let palette = chart_colors(&theme);
+        let palette = palette(cx);
         let count = self.categories.len();
         let horizontal = self.horizontal && self.kind == ChartKind::Bar;
         let (hovered, visible) = {
@@ -1301,7 +1315,7 @@ impl RenderOnce for PieChart {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let hover = window.use_keyed_state(self.id.clone(), cx, |_, _| None::<usize>);
         let theme = cx.theme().clone();
-        let palette = chart_colors(&theme);
+        let palette = palette(cx);
         let pie = Ring::new(&self.slices, &palette);
         let rings: Vec<Ring> = self.rings.iter().map(|slices| Ring::new(slices, &palette)).collect();
         let highlighted = hover.read(cx).or(self.active).filter(|&ix| ix < self.slices.len());
@@ -1582,7 +1596,7 @@ impl RenderOnce for RadarChart {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let hover = window.use_keyed_state(self.id.clone(), cx, |_, _| None::<usize>);
         let theme = cx.theme().clone();
-        let palette = chart_colors(&theme);
+        let palette = palette(cx);
         let count = self.categories.len();
         let hovered = hover.read(cx).filter(|&ix| ix < count);
         let colors: Vec<Hsla> =
@@ -1929,7 +1943,7 @@ impl RadialChart {
 impl RenderOnce for RadialChart {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let palette = chart_colors(&theme);
+        let palette = palette(cx);
         let bars: Vec<(SharedString, f64, Hsla)> = self
             .bars
             .iter()
