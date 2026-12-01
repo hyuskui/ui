@@ -42,9 +42,41 @@ export async function GET(request: Request) {
           <div style={{ fontFamily: "Geist", fontWeight: 600, fontSize: 68, lineHeight: 1.1, letterSpacing: -2, color: "#fff" }}>
             {title}
           </div>
-          <div style={{ fontFamily: "Geist", fontWeight: 400, fontSize: 34, lineHeight: 1.5, color: "#a1a1aa" }}>
+          {/* Clamped so long page descriptions stay clear of the button below. */}
+          <div
+            style={{
+              display: "block",
+              lineClamp: 3,
+              fontFamily: "Geist",
+              fontWeight: 400,
+              fontSize: 34,
+              lineHeight: 1.5,
+              color: "#a1a1aa",
+            }}
+          >
             {description}
           </div>
+        </div>
+
+        {/* Call to action, vertically centred on the mark at the right. */}
+        <div style={{ position: "absolute", left: 128, bottom: 102, display: "flex", alignItems: "center", gap: 20 }}>
+          <div
+            style={{
+              display: "flex",
+              height: 48,
+              padding: "0 24px",
+              alignItems: "center",
+              borderRadius: 10,
+              background: "#fff",
+              color: "#000",
+              fontFamily: "Geist",
+              fontWeight: 600,
+              fontSize: 24,
+            }}
+          >
+            Browse components →
+          </div>
+          <div style={{ fontFamily: "Geist", fontWeight: 400, fontSize: 24, color: "#71717a" }}>ui.hyuskui.com</div>
         </div>
 
         <svg width="56" height="56" viewBox="136 136 982 982" style={{ position: "absolute", right: 100, bottom: 98 }}>
