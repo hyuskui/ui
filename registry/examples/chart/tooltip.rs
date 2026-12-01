@@ -12,7 +12,7 @@ const MONTHS: [&str; 6] = ["January", "February", "March", "April", "May", "June
 
 pub fn chart_tooltip() -> impl IntoElement {
     // `aspect-video` at the docs column's width, inside Recharts' default 5px margin.
-    div().w(px(509.0)).h(px(286.0)).px(px(5.0)).pt(px(5.0)).pb(px(11.0)).child(
+    div().w(px(509.0)).h(px(286.0)).px(px(5.0)).pt(px(5.0)).pb(px(5.0)).child(
         Chart::new("chart-tooltip", ChartKind::Bar)
             // `tickFormatter={(value) => value.slice(0, 3)}`; the tooltip keeps the full name.
             .categories(MONTHS.iter().map(|month| SharedString::from(&month[..3])))
@@ -22,6 +22,7 @@ pub fn chart_tooltip() -> impl IntoElement {
             .recharts_ticks(true)
             .y_axis(false)
             .legend(false)
+            .tick_margin(px(10.0))
             .height(px(246.0)),
     )
 }

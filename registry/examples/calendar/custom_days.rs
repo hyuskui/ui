@@ -9,8 +9,10 @@ use gpui::{prelude::*, px, Context, SharedString, Window};
 use crate::ui::calendar::{CaptionLayout, Calendar, CivilDate, DateRange, Weekday};
 use crate::ui::card::Card;
 
-const TODAY: CivilDate = CivilDate { year: 2026, month: 12, day: 1 };
-const FROM: CivilDate = CivilDate { year: 2026, month: 12, day: 8 };
+/// In the current year, like shadcn's `new Date(new Date().getFullYear(), …)`.
+fn from() -> CivilDate {
+    CivilDate { year: CivilDate::today().year, month: 12, day: 8 }
+}
 
 pub struct CalendarCustomDays {
     month: CivilDate,
@@ -19,7 +21,7 @@ pub struct CalendarCustomDays {
 
 impl Default for CalendarCustomDays {
     fn default() -> Self {
-        Self { month: FROM, range: DateRange::new(Some(FROM), Some(FROM.add_days(10))) }
+        Self { month: from(), range: DateRange::new(Some(from()), Some(from().add_days(10))) }
     }
 }
 
@@ -27,7 +29,7 @@ impl Render for CalendarCustomDays {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         Card::new().spacing(px(0.0)).child(
             Calendar::new("calendar-custom-days", self.month)
-                .today(Some(TODAY))
+                .today(Some(CivilDate::today()))
                 // `md:[--cell-size:--spacing(12)]`.
                 .cell_size(px(48.0))
                 .caption_layout(CaptionLayout::Dropdown)

@@ -28,7 +28,8 @@ pub fn card_image(_window: &mut Window, cx: &mut App) -> impl IntoElement {
             .cover(cover)
             .title("Design systems meetup")
             .description("A practical talk on component APIs, accessibility, and shipping faster.")
-            .action(Badge::new("Featured").variant(BadgeVariant::Secondary))
+            // In the browser the badge sits on the action's 20px text line, a pixel below its top.
+            .action(div().pt(px(1.0)).child(Badge::new("Featured").variant(BadgeVariant::Secondary)))
             .footer(div().w_full().flex().flex_col().child(Button::new("card-image-view", "View Event"))),
     )
 }

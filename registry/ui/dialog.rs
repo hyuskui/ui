@@ -232,6 +232,11 @@ const MAX_RELEASE_VELOCITY: f32 = 4.0;
 const MIN_RELEASE_MS: f32 = 80.0;
 const MAX_RELEASE_MS: f32 = 360.0;
 const MIN_RELEASE_SCALE: f32 = 0.1;
+/// Base UI's release-velocity sampling: the speed between the last two moves, over at least
+/// 4ms, read at release only if the last move was within 80ms; moves under 1px don't count.
+const MIN_SAMPLE_MS: f32 = 4.0;
+const MAX_SAMPLE_AGE_MS: f32 = 80.0;
+const MIN_SAMPLE_DISTANCE: f32 = 1.0;
 
 /// Base UI's `--drawer-swipe-strength`: how much of the exit duration a swipe-dismiss takes.
 /// The time to cover the remaining distance at the release speed, clamped to 80..360ms, maps
@@ -253,6 +258,46 @@ struct Drag {
     active: bool,
     /// When the press began, for the gesture's velocity.
     pressed_at: Duration,
+    /// The last moving sample (offset, time) and the velocity into it, for the release speed.
+    last_sample: Option<(f32, Duration)>,
+    last_velocity: f32,
+    /// Whether the previous sample was stationary; the first stationary move is skipped.
+    stationary: bool,
+}
+
+impl Drag {
+    /// Base UI's `recordDragSample`.
+    fn record(&mut self, offset: f32, now: Duration) {
+        if let Some((last, at)) = self.last_sample {
+            if now <= at {
+                return;
+            }
+            let stationary = (offset - last).abs() < MIN_SAMPLE_DISTANCE;
+            let skip = stationary && !self.stationary;
+            self.stationary = stationary;
+            if skip {
+                return;
+            }
+            let ms = (now.saturating_sub(at).as_secs_f32() * 1000.0).max(MIN_SAMPLE_MS);
+            self.last_velocity = (offset - last) / ms;
+        }
+        self.last_sample = Some((offset, now));
+    }
+
+    /// The speed at release, toward the edge: from the last sample if it is recent, else zero.
+    fn release_velocity(&self, offset: f32, now: Duration) -> f32 {
+        let Some((last, at)) = self.last_sample else { return self.last_velocity };
+        let age = now.saturating_sub(at).as_secs_f32() * 1000.0;
+        if age > MAX_SAMPLE_AGE_MS {
+            return 0.0;
+        }
+        let delta = offset - last;
+        if delta.abs() >= MIN_SAMPLE_DISTANCE {
+            delta / age.max(MIN_SAMPLE_MS)
+        } else {
+            self.last_velocity
+        }
+    }
 }
 
 /// The panel's offset easing toward a resting place after a release.
@@ -493,6 +538,9 @@ impl RenderOnce for Modal {
                                 start_offset: offset,
                                 active: false,
                                 pressed_at: now,
+                                last_sample: None,
+                                last_velocity: 0.0,
+                                stationary: false,
                             });
                         });
                     })
@@ -600,6 +648,7 @@ impl RenderOnce for Modal {
                                 }
                                 return;
                             }
+                            let now = clock(cx);
                             let moved = moves.update(cx, |state, _| {
                                 let Some(drag) = state.drag.as_mut() else { return false };
                                 let (along, across) = toward_edge(placement, drag.start, event.position);
@@ -614,6 +663,7 @@ impl RenderOnce for Modal {
                                 let raw = drag.start_offset.as_f32() + along;
                                 let value = if raw < 0.0 { -(-raw).sqrt() } else { raw };
                                 state.offset = px(value);
+                                drag.record(value, now);
                                 true
                             });
                             if moved {
@@ -629,12 +679,16 @@ impl RenderOnce for Modal {
                             }
                             let now = clock(cx);
                             let close = releases.update(cx, |state, _| {
-                                let close = |state: &mut ModalState, velocity: f32| {
-                                    state.exit_scale = swipe_release_scale(extent - state.offset, velocity);
-                                    true
-                                };
                                 let Some(drag) = state.drag.take().filter(|drag| drag.active) else {
                                     return false;
+                                };
+                                // How quickly a dismissal closes follows Base UI: the speed of the
+                                // last move (falling back to the gesture's) over the distance left.
+                                let release = drag.release_velocity(state.offset.as_f32(), now);
+                                let close = move |state: &mut ModalState, velocity: f32| {
+                                    let speed = if release.abs() > 0.0 { release } else { velocity };
+                                    state.exit_scale = swipe_release_scale(extent - state.offset, speed);
+                                    true
                                 };
                                 // Base UI's gesture velocity: px per ms toward the edge from the press
                                 // to the release, over at least 50ms. Measured against the live page, it

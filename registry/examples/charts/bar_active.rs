@@ -18,7 +18,7 @@ pub fn chart_bar_active(_window: &mut Window, cx: &mut App) -> impl IntoElement 
             .title("Bar Chart - Active")
             .description("January - June 2024")
             .child(
-                Chart::new("bar-active", ChartKind::Bar)
+                Chart::new("bar-active", ChartKind::Bar).recharts_ticks(true)
                     .categories(["Chrome", "Safari", "Firefox", "Edge", "Other"])
                     .series(ChartSeries::new("Visitors", [275.0, 200.0, 187.0, 173.0, 90.0]).colors(colors))
                     .active(2)

@@ -7,22 +7,30 @@ use gpui::{div, prelude::*, px, svg, App, FontWeight, Window};
 
 use crate::theme::ActiveTheme;
 use crate::ui::card::{Card, CardStyle};
-use crate::ui::chart::{chart_colors, Chart, ChartKind, ChartSeries};
+use crate::ui::chart::{Curve, chart_colors, Chart, ChartKind, ChartSeries};
 use crate::icons::TRENDING_UP;
 
 pub fn chart_line_dots_colors(_window: &mut Window, cx: &mut App) -> impl IntoElement {
     let colors = chart_colors(cx.theme());
-    let theme = cx.theme().clone();
     // Fills the preview, so cards in a grid row line up at the top.
     div().size_full().child(
         Card::new().style(CardStyle::NewYork)
             .title("Line Chart - Dots Colors")
             .description("January - June 2024")
             .child(
-                Chart::new("line-dots-colors", ChartKind::Line)
+                Chart::new("line-dots-colors", ChartKind::Line).recharts_ticks(true)
+                    .curve(Curve::Natural)
                     .categories(["Chrome", "Safari", "Firefox", "Edge", "Other"])
-                    .series(ChartSeries::new("Visitors", [275.0, 200.0, 187.0, 173.0, 90.0]).color(theme.foreground).colors(colors))
+                    // The line in `--chart-2` and each browser's dot in its own color, with
+                    // shadcn's 24px side margins and no x-axis.
+                    .series(ChartSeries::new("Visitors", [275.0, 200.0, 187.0, 173.0, 90.0]).color(colors[1]).colors(colors))
                     .dots(true)
+                    // shadcn draws `<Dot r={5} />`: 10px plus its 1px stroke.
+                    .dot_size(px(11.0))
+                    // shadcn's `margin={{ top: 24, left: 24, right: 24 }}`.
+                    .margin_top(px(24.0))
+                    .inset_x(px(24.0))
+                    .x_axis(false)
                     .y_axis(false)
                     .legend(false)
                     .tooltip_label(false),

@@ -17,7 +17,7 @@ pub fn chart_tooltip_line_indicator(_window: &mut Window, cx: &mut App) -> impl 
             .title("Tooltip - Line Indicator")
             .description("Tooltip with a line indicator.")
             .child(
-                Chart::new("tooltip-line-indicator", ChartKind::Bar)
+                Chart::new("tooltip-line-indicator", ChartKind::Bar).recharts_ticks(true)
                     .categories(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"])
                     .series(ChartSeries::new("Running", [450.0, 380.0, 520.0, 140.0, 600.0, 480.0]))
                     .series(ChartSeries::new("Swimming", [300.0, 420.0, 120.0, 550.0, 350.0, 400.0]))

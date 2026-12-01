@@ -91,6 +91,26 @@ impl CivilDate {
         (day >= 1 && day <= days_in_month(year, month)).then_some(Self { year, month, day })
     }
 
+    /// Today on the local clock: the browser's on the web (where `SystemTime::now()` panics),
+    /// the C library's local time on Unix and Windows, and the UTC date on any other target.
+    pub fn today() -> Self {
+        #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+        {
+            let now = js_sys::Date::new_0();
+            Self::new(now.get_full_year() as i32, now.get_month() as u8 + 1, now.get_date() as u8)
+                .unwrap_or(Self { year: 1970, month: 1, day: 1 })
+        }
+        #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+        {
+            local_today().unwrap_or_else(|| {
+                let seconds = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |elapsed| elapsed.as_secs() as i64);
+                Self::from_days(seconds.div_euclid(86_400))
+            })
+        }
+    }
+
     /// Days since 1970-01-01, after Howard Hinnant's `days_from_civil`: shifting the year to
     /// start in March puts the leap day last, so every month before it has a fixed offset.
     pub fn to_days(self) -> i64 {
@@ -218,6 +238,18 @@ pub enum CaptionLayout {
     Dropdown,
 }
 
+/// Which shadcn style the calendar follows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CalendarStyle {
+    /// base-nova, the docs' style.
+    #[default]
+    Nova,
+    /// new-york-v4, which shadcn's blocks still use: weekday names keep `text-sm`'s line-height
+    /// ratio (18.3px on 12.8px text), and the caption stays at the 32px `--cell-size` when the
+    /// day cells are widened.
+    NewYork,
+}
+
 /// A month grid for picking a single date or a range. The parent view owns the displayed
 /// month and the selection: `on_month_change` and `on_select` / `on_range_change` ask it to
 /// update them. Setting `range` switches the calendar to range selection.
@@ -244,6 +276,9 @@ pub struct Calendar {
     disabled: Option<DayTest>,
     struck: Option<DayTest>,
     note: Option<DayNote>,
+    today_primary: bool,
+    days_at_top: bool,
+    style: CalendarStyle,
 }
 
 impl Calendar {
@@ -271,7 +306,29 @@ impl Calendar {
             disabled: None,
             struck: None,
             note: None,
+            today_primary: false,
+            days_at_top: false,
+            style: CalendarStyle::default(),
         }
+    }
+
+    pub fn style(mut self, style: CalendarStyle) -> Self {
+        self.style = style;
+        self
+    }
+
+    /// Sets each day's number on a 20px line at the top of its cell rather than centring it,
+    /// as shadcn's sidebar blocks render their calendar (their cells hold no day button).
+    pub fn days_at_top(mut self, at_top: bool) -> Self {
+        self.days_at_top = at_top;
+        self
+    }
+
+    /// Fills today with the primary color instead of a muted square, like the calendars in
+    /// shadcn's sidebar blocks (`[&_[role=gridcell].bg-accent]:bg-sidebar-primary`).
+    pub fn today_primary(mut self, primary: bool) -> Self {
+        self.today_primary = primary;
+        self
     }
 
     /// The day to mark as today. Pass it in from your app's clock: the calendar has none of its
@@ -419,6 +476,8 @@ impl RenderOnce for Calendar {
         let can_go_back = start_month.is_none_or(|start| first_month > start);
         let can_go_forward = end_month.is_none_or(|end| last_month < end);
 
+        let new_york = self.style == CalendarStyle::NewYork;
+        let caption_height = if new_york { cell.min(px(32.0)) } else { cell };
         // Ghost icon buttons, like shadcn's: the hover background eases in and out.
         let mut nav_button = |id: &'static str, icon: &'static [u8], target: CivilDate, enabled: bool| {
             let handler = self.on_month_change.clone().filter(|_| enabled);
@@ -432,7 +491,7 @@ impl RenderOnce for Calendar {
                 .flex_none()
                 .items_center()
                 .justify_center()
-                .size(cell)
+                .size(caption_height)
                 .rounded(button_radius)
                 .when(enabled, |this| this.cursor_pointer())
                 .when(!enabled, |this| this.opacity(0.5))
@@ -511,7 +570,8 @@ impl RenderOnce for Calendar {
                         .into_any_element()
                 }
             };
-            let caption = div().flex().items_center().justify_center().w_full().h(cell).px(cell).child(caption);
+            let caption =
+                div().flex().items_center().justify_center().w_full().h(caption_height).px(caption_height).child(caption);
 
             let weekdays = div()
                 .flex()
@@ -524,7 +584,7 @@ impl RenderOnce for Calendar {
                         .justify_center()
                         // shadcn's `text-[0.8rem]`.
                         .text_size(px(12.8))
-                        .line_height(px(22.4))
+                        .line_height(px(if new_york { 12.8 * 20.0 / 14.0 } else { 22.4 }))
                         .text_color(theme.muted_foreground)
                         .child(weekday.short_name())
                 }));
@@ -576,6 +636,8 @@ impl RenderOnce for Calendar {
                         None => selected,
                     };
                     let is_today = self.today == Some(day);
+                    // Today drawn like a selected day, as the blocks' calendars override it.
+                    let primary = primary || (self.today_primary && is_today && !middle);
                     // Days past the months you can navigate to are left blank, as
                     // react-day-picker hides them.
                     let hidden = start_month.is_some_and(|start| day < start)
@@ -622,9 +684,9 @@ impl RenderOnce for Calendar {
                         .flex_col()
                         .gap_1()
                         .items_center()
-                        .justify_center()
+                        .when(!self.days_at_top, |this| this.justify_center().line_height(px(14.0)))
+                        .when(self.days_at_top, |this| this.justify_start().line_height(px(20.0)))
                         .text_sm()
-                        .line_height(px(14.0))
                         .map(|this| {
                             if middle {
                                 this.when(first_col, |this| this.rounded_l(cell_radius))
@@ -670,7 +732,7 @@ impl RenderOnce for Calendar {
 
                     // The cell behind the button: today's muted square, and the muted band
                     // that joins a range's ends to its middle.
-                    let cell_bg = if edge || (is_today && !middle) { theme.muted } else { clear };
+                    let cell_bg = if edge || (is_today && !middle && !self.today_primary) { theme.muted } else { clear };
                     let half = cell / 2.0;
                     row = row.child(
                         div()
@@ -917,4 +979,72 @@ fn ease_to<E: IntoElement + 'static>(
         shown.set(Some((now, position)));
         paint(element, now)
     })
+}
+
+/// Today's local date from the C library, without a date crate: `localtime_r` on Unix and
+/// `GetLocalTime` on Windows. `None` on other targets, or if the call fails.
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+fn local_today() -> Option<CivilDate> {
+    #[cfg(unix)]
+    {
+        use std::os::raw::{c_int, c_long};
+        // The leading fields of C's `struct tm`, which every Unix lays out the same way, with
+        // room after them for the platform's extra fields (`tm_gmtoff`, `tm_zone`, ...).
+        #[repr(C)]
+        struct Tm {
+            sec: c_int,
+            min: c_int,
+            hour: c_int,
+            mday: c_int,
+            mon: c_int,
+            year: c_int,
+            wday: c_int,
+            yday: c_int,
+            isdst: c_int,
+            rest: [u64; 8],
+        }
+        extern "C" {
+            fn time(out: *mut c_long) -> c_long;
+            fn localtime_r(time: *const c_long, out: *mut Tm) -> *mut Tm;
+        }
+        // SAFETY: `time` accepts a null pointer, and `localtime_r` writes only into `tm`, which
+        // is zeroed and larger than any platform's `struct tm`.
+        unsafe {
+            let now = time(std::ptr::null_mut());
+            let mut tm: Tm = std::mem::zeroed();
+            if localtime_r(&now, &mut tm).is_null() {
+                return None;
+            }
+            CivilDate::new(tm.year + 1900, (tm.mon + 1) as u8, tm.mday as u8)
+        }
+    }
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        struct SystemTime {
+            year: u16,
+            month: u16,
+            day_of_week: u16,
+            day: u16,
+            hour: u16,
+            minute: u16,
+            second: u16,
+            milliseconds: u16,
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetLocalTime(out: *mut SystemTime);
+        }
+        // SAFETY: `GetLocalTime` fills the struct it is given and cannot fail.
+        let now = unsafe {
+            let mut now: SystemTime = std::mem::zeroed();
+            GetLocalTime(&mut now);
+            now
+        };
+        CivilDate::new(now.year as i32, now.month as u8, now.day as u8)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        None
+    }
 }

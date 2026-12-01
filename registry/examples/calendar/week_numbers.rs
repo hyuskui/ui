@@ -8,7 +8,6 @@ use gpui::{prelude::*, px, Context, Window};
 use crate::ui::calendar::{Calendar, CivilDate};
 use crate::ui::card::Card;
 
-const TODAY: CivilDate = CivilDate { year: 2026, month: 12, day: 1 };
 
 pub struct CalendarWeekNumbers {
     month: CivilDate,
@@ -17,7 +16,7 @@ pub struct CalendarWeekNumbers {
 
 impl Default for CalendarWeekNumbers {
     fn default() -> Self {
-        let date = CivilDate { year: TODAY.year, month: 1, day: 12 };
+        let date = CivilDate { year: CivilDate::today().year, month: 1, day: 12 };
         Self { month: date, date: Some(date) }
     }
 }
@@ -26,7 +25,7 @@ impl Render for CalendarWeekNumbers {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         Card::new().spacing(px(0.0)).child(
             Calendar::new("calendar-week-numbers", self.month)
-                .today(Some(TODAY))
+                .today(Some(CivilDate::today()))
                 .week_numbers(true)
                 .selected(self.date)
                 .on_select(cx.listener(|this, date: &CivilDate, _, cx| {

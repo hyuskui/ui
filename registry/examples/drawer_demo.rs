@@ -40,7 +40,7 @@ impl Render for DrawerDemo {
             .child(
                 DELIVERY_TIMES
                     .iter()
-                    .fold(RadioGroup::new("drawer-demo-times", Some(self.delivery_time)).cards(true), |group, (label, description)| {
+                    .fold(RadioGroup::new("drawer-demo-times", Some(self.delivery_time)).cards(true).rhea(true), |group, (label, description)| {
                         let group = group.option_with_description(*label, *description);
                         // shadcn badges the first slot as the fastest.
                         if *label == "Standard delivery" {

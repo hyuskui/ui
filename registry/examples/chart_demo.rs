@@ -116,6 +116,8 @@ impl Render for ChartDemo {
             .x_label_every(4)
             .tooltip_title(|day| format!("{day}, 2024").into())
             .format(|value| with_commas(value).into())
+            .tooltip_width(px(150.0))
+            .tick_margin(px(8.0))
             .height(px(220.0));
 
         // The docs preview drops the card's border and shadow and lets it fill the frame.
@@ -130,8 +132,7 @@ impl Render for ChartDemo {
             .text_color(theme.card_foreground)
             .overflow_hidden()
             .child(header)
-            // `margin={{ left: 12, right: 12 }}` inside the content's 24px padding. Recharts'
-            // x-axis band is 30px; ours is 24, so 6px more below.
-            .child(div().p_6().child(div().px(px(12.0)).pb(px(6.0)).child(chart)))
+            // `margin={{ left: 12, right: 12 }}` inside the content's 24px padding.
+            .child(div().p_6().child(div().px(px(12.0)).child(chart)))
     }
 }

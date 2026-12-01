@@ -1,4 +1,4 @@
-use gpui::{div, prelude::*, px, rems, App, FontWeight, SharedString, Window};
+use gpui::{canvas, div, prelude::*, px, rems, App, Div, FontWeight, SharedString, TextAlign, Window};
 
 use crate::theme::ActiveTheme;
 
@@ -179,4 +179,89 @@ impl RenderOnce for Typography {
         .child(text)
         .into_any_element()
     }
+}
+
+/// One line of text that ends in "…" when it doesn't fit, cut where the browser cuts it. Use it
+/// in place of `truncate()`.
+///
+/// GPUI's `truncate()` adds up each character's advance on its own, which ignores kerning and
+/// overestimates Geist by about 10px over 50 characters, so it drops a character or two that
+/// would fit. Here the full text, kept invisible, sizes the box, and the visible text is shaped
+/// as a whole and cut to the longest prefix that fits with "…". Newlines become spaces.
+pub fn ellipsized(text: impl Into<SharedString>) -> Div {
+    let text: SharedString = text.into();
+    // `shape_line` asserts its text is one line.
+    let text: SharedString =
+        if text.contains(['\n', '\r']) { text.replace(['\n', '\r'], " ").into() } else { text };
+    let visible = text.clone();
+    div()
+        .relative()
+        .min_w_0()
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .child(div().invisible().child(text))
+        .child(
+            canvas(
+                |_, _, _| {},
+                move |bounds, _, window, cx| {
+                    let style = window.text_style();
+                    let font_size = style.font_size.to_pixels(window.rem_size());
+                    let line_height = style.line_height_in_pixels(window.rem_size());
+                    let shape = |text: SharedString, window: &mut Window| {
+                        let run = style.to_run(text.len());
+                        window.text_system().shape_line(text, font_size, &[run], None)
+                    };
+                    let available = bounds.size.width;
+                    let mut line = shape(visible.clone(), window);
+                    if line.width > available {
+                        // The longest prefix that fits with the ellipsis, found by bisection
+                        // over the places a cut can't split a grapheme.
+                        let ends = cut_points(&visible);
+                        let (mut fit, mut over) = (0, ends.len());
+                        while over - fit > 1 {
+                            let mid = (fit + over) / 2;
+                            let candidate: SharedString = format!("{}…", &visible[..ends[mid]]).into();
+                            if shape(candidate, window).width <= available {
+                                fit = mid;
+                            } else {
+                                over = mid;
+                            }
+                        }
+                        line = shape(format!("{}…", &visible[..ends[fit]]).into(), window);
+                    }
+                    line.paint(bounds.origin, line_height, TextAlign::Left, None, window, cx).ok();
+                },
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full(),
+        )
+}
+
+/// Byte offsets where `text` can be cut without splitting a grapheme cluster, approximated
+/// without a Unicode segmentation table: never before a combining mark, a zero-width joiner, a
+/// variation selector, an emoji skin tone or tag, never right after a joiner, and never inside
+/// a pair of regional indicators (a flag).
+fn cut_points(text: &str) -> Vec<usize> {
+    let extends = |c: char| {
+        matches!(c as u32,
+            0x0300..=0x036F | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x20D0..=0x20FF | 0xFE20..=0xFE2F
+            | 0x200D | 0xFE00..=0xFE0F | 0xE0100..=0xE01EF | 0x1F3FB..=0x1F3FF | 0xE0020..=0xE007F)
+    };
+    let regional = |c: char| (0x1F1E6..=0x1F1FF).contains(&(c as u32));
+    let mut points = Vec::new();
+    let mut previous: Option<char> = None;
+    // Regional indicators seen in a row, so a flag's two halves stay together.
+    let mut regional_run = 0;
+    for (ix, c) in text.char_indices() {
+        let joined = previous == Some('\u{200D}');
+        let mid_flag = regional(c) && regional_run % 2 == 1;
+        if ix == 0 || !(extends(c) || joined || mid_flag) {
+            points.push(ix);
+        }
+        regional_run = if regional(c) { regional_run + 1 } else { 0 };
+        previous = Some(c);
+    }
+    points
 }

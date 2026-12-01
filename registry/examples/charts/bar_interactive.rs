@@ -133,7 +133,7 @@ impl Render for BarInteractive {
                 .child(header)
                 .child(
                     div().px(px(24.0)).child(
-                        Chart::new("bar-interactive", ChartKind::Bar)
+                        Chart::new("bar-interactive", ChartKind::Bar).recharts_ticks(true)
                             .categories(rows.iter().map(|row| row.0.clone()))
                             .series(series)
                             .y_axis(false)

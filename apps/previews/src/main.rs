@@ -8,8 +8,8 @@ mod form_tests;
 use std::{borrow::Cow, cell::Cell, rc::Rc};
 
 use gpui::{
-    AnyElement, AnyView, App, Bounds, Context, FocusHandle, KeyDownEvent, Pixels, Render, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowOptions, canvas, div, prelude::*, px, size,
+    AnyElement, AnyView, App, Bounds, Context, FocusHandle, KeyDownEvent, MouseButton, Pixels, Point, Render, Size,
+    Window, WindowBackgroundAppearance, WindowBounds, WindowOptions, canvas, div, prelude::*, px, size,
 };
 
 use theme::{ActiveTheme, OverlayCount, Theme};
@@ -20,8 +20,12 @@ const SANS: &str = "Geist";
 const STAGE_PADDING: f32 = 24.0;
 
 fn stage_padding(name: &str) -> f32 {
-    if name.starts_with("blocks/") {
+    // Measured on ui.shadcn.com: blocks, the /charts gallery and the chart page's main demo fill
+    // their frame; the chart page's step examples sit 40px in, as wide demos do there.
+    if name.starts_with("blocks/") || name.starts_with("charts/") || name == "chart" {
         0.0
+    } else if name.starts_with("chart/") {
+        40.0
     } else {
         STAGE_PADDING
     }
@@ -51,6 +55,15 @@ struct Preview {
     /// Set by the docs page while this preview's frame covers the whole page for an overlay:
     /// the demo stays drawn where its box was, and the rest of the canvas is transparent.
     stage: Option<Bounds<Pixels>>,
+    /// How far the stage just moved, waiting to be replayed. GPUI keeps the last pointer position
+    /// in window coordinates, so when the frame grows (or shrinks back) and the demo is redrawn
+    /// elsewhere in it, the pointer would hit-test at a stale spot until the mouse moves: a
+    /// hover-opened overlay thinks the pointer left and closes. Once the window has resized (GPUI's
+    /// `bounds_changed` resets the pointer to the platform's stale position), the pointer is
+    /// replayed shifted by this. A real move first makes it unnecessary, so it is dropped then.
+    pointer_shift: Rc<Cell<Option<PendingShift>>>,
+    /// The mouse button held, from the last real pointer events, so the replay doesn't end a drag.
+    pressed: Rc<Cell<Option<MouseButton>>>,
     /// Whether the page was last told an overlay is up.
     overlay_reported: Rc<Cell<bool>>,
     /// The frame height the page was last told the demo needs.
@@ -60,6 +73,19 @@ struct Preview {
     focus: FocusHandle,
 }
 
+/// A pointer replay waiting for the window to resize.
+#[derive(Clone, Copy)]
+struct PendingShift {
+    shift: Point<Pixels>,
+    /// The viewport when the shift was first seen; the replay waits for it to change.
+    size: Option<Size<Pixels>>,
+    /// Frames waited, in case the window had already resized before the shift was seen.
+    frames: u8,
+}
+
+/// How many frames a replay waits for the resize before going ahead anyway.
+const SHIFT_WAIT_FRAMES: u8 = 10;
+
 impl Preview {
     fn new(demo: Option<AnyView>, name: String, cx: &mut Context<Self>) -> Self {
         host::listen(cx);
@@ -67,6 +93,8 @@ impl Preview {
             demo,
             name,
             stage: None,
+            pointer_shift: Rc::new(Cell::new(None)),
+            pressed: Rc::new(Cell::new(None)),
             overlay_reported: Rc::new(Cell::new(false)),
             height_reported: Rc::new(Cell::new(0.0)),
             focus: cx.focus_handle(),
@@ -75,7 +103,64 @@ impl Preview {
 }
 
 impl Render for Preview {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(mut pending) = self.pointer_shift.get() {
+            let viewport = window.viewport_size();
+            let size = *pending.size.get_or_insert(viewport);
+            if viewport != size || pending.frames >= SHIFT_WAIT_FRAMES {
+                self.pointer_shift.set(None);
+                let (shift, pressed) = (pending.shift, self.pressed.get());
+                window.on_next_frame(move |window, cx| {
+                    let event = gpui::MouseMoveEvent {
+                        position: window.mouse_position() + shift,
+                        pressed_button: pressed,
+                        modifiers: window.modifiers(),
+                    };
+                    window.dispatch_event(gpui::PlatformInput::MouseMove(event), cx);
+                });
+            } else {
+                pending.frames += 1;
+                self.pointer_shift.set(Some(pending));
+                window.request_animation_frame();
+            }
+        }
+        // Real pointer events: they track the held button, and a real move makes a pending
+        // replay unnecessary.
+        let (pending, pressed) = (self.pointer_shift.clone(), self.pressed.clone());
+        let pointer_events = canvas(
+            |_, _, _| {},
+            move |_, _, window, _| {
+                let (moves_pending, moves_pressed) = (pending.clone(), pressed.clone());
+                window.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, window, _| {
+                    if phase != gpui::DispatchPhase::Capture {
+                        return;
+                    }
+                    moves_pressed.set(event.pressed_button);
+                    // Only a move after the resize carries the new coordinates; one before it
+                    // is still in the old frame's, so the replay stays pending.
+                    let resized = moves_pending
+                        .get()
+                        .is_some_and(|pending| pending.size.is_some_and(|size| size != window.viewport_size()));
+                    if resized {
+                        moves_pending.set(None);
+                    }
+                });
+                let downs = pressed.clone();
+                window.on_mouse_event(move |event: &gpui::MouseDownEvent, phase, _, _| {
+                    if phase == gpui::DispatchPhase::Capture {
+                        downs.set(Some(event.button));
+                    }
+                });
+                let ups = pressed.clone();
+                window.on_mouse_event(move |_: &gpui::MouseUpEvent, phase, _, _| {
+                    if phase == gpui::DispatchPhase::Capture {
+                        ups.set(None);
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_0();
         let theme = cx.theme();
         let content = match &self.demo {
             Some(view) => view.clone().into_any_element(),
@@ -122,6 +207,7 @@ impl Render for Preview {
                     .unwrap_or_else(|| SANS.into()),
             )
             .text_size(px(14.0))
+            .child(pointer_events)
             .map(|this| match self.stage {
                 Some(stage) => this.child(
                     stage_box
@@ -420,6 +506,23 @@ mod host {
                 if this
                     .update(cx, |preview, cx| match message {
                         Message::Stage(stage) => {
+                            let origin =
+                                |stage: Option<Bounds<gpui::Pixels>>| stage.map_or(point(px(0.), px(0.)), |b| b.origin);
+                            let shift = origin(stage) - origin(preview.stage);
+                            if shift != point(px(0.), px(0.)) {
+                                let pending = preview.pointer_shift.get().map_or(
+                                    super::PendingShift {
+                                        shift,
+                                        size: None,
+                                        frames: 0,
+                                    },
+                                    |pending| super::PendingShift {
+                                        shift: pending.shift + shift,
+                                        ..pending
+                                    },
+                                );
+                                preview.pointer_shift.set(Some(pending));
+                            }
                             preview.stage = stage;
                             cx.notify();
                         }

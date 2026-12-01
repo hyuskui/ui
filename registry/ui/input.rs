@@ -144,6 +144,16 @@ impl TextInput {
         self
     }
 
+    /// Drops or restores the field's own frame after creation; `InputGroup` uses it so a field
+    /// made without `bare()` doesn't draw a second border inside the group.
+    pub fn set_bare(&mut self, bare: bool) {
+        self.bare = bare;
+    }
+
+    pub fn is_bare(&self) -> bool {
+        self.bare
+    }
+
     /// The style the field is drawn in, for a wrapper that draws the frame itself.
     pub fn input_style(&self) -> InputStyle {
         self.style
@@ -821,8 +831,8 @@ impl Render for TextInput {
             .w_full()
             .text_sm()
             .line_height(px(20.))
-            // new-york's `text-base md:text-sm`: 16px text in windows narrower than 768px.
-            .when(new_york && window.viewport_size().width < px(768.), |this| this.text_size(px(16.)))
+            // new-york's and rhea's `text-base md:text-sm`: 16px text in windows narrower than 768px.
+            .when((new_york || rhea) && window.viewport_size().width < px(768.), |this| this.text_size(px(16.)))
             .when_some(self.font_size, |this, size| this.text_size(size))
             .text_color(foreground)
             // `textarea`: `min-h-16`, 8px above and below the text.

@@ -17,7 +17,7 @@ pub fn chart_line_multiple(_window: &mut Window, cx: &mut App) -> impl IntoEleme
             .title("Line Chart - Multiple")
             .description("January - June 2024")
             .child(
-                Chart::new("line-multiple", ChartKind::Line)
+                Chart::new("line-multiple", ChartKind::Line).recharts_ticks(true)
                     .categories(["Jan", "Feb", "Mar", "Apr", "May", "Jun"])
                     .series(ChartSeries::new("Desktop", [186.0, 305.0, 237.0, 73.0, 209.0, 214.0]))
                     .series(ChartSeries::new("Mobile", [80.0, 200.0, 120.0, 190.0, 130.0, 140.0]))

@@ -12,7 +12,7 @@ const MONTHS: [&str; 6] = ["January", "February", "March", "April", "May", "June
 
 pub fn chart_legend() -> impl IntoElement {
     // `aspect-video` at the docs column's width, inside Recharts' default 5px margin.
-    div().w(px(509.0)).h(px(286.0)).px(px(5.0)).pt(px(5.0)).pb(px(16.0)).child(
+    div().w(px(509.0)).h(px(286.0)).px(px(5.0)).pt(px(5.0)).pb(px(10.0)).child(
         Chart::new("chart-legend", ChartKind::Bar)
             // `tickFormatter={(value) => value.slice(0, 3)}`; the tooltip keeps the full name.
             .categories(MONTHS.iter().map(|month| SharedString::from(&month[..3])))
@@ -21,6 +21,7 @@ pub fn chart_legend() -> impl IntoElement {
             .tooltip_title(|month| SharedString::from(*MONTHS.iter().find(|full| full.starts_with(month.as_ref())).unwrap_or(&"")))
             .recharts_ticks(true)
             .y_axis(false)
+            .tick_margin(px(10.0))
             .height(px(218.0)),
     )
 }

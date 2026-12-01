@@ -133,7 +133,7 @@ impl Render for LineInteractive {
                 .child(header)
                 .child(
                     div().px(px(24.0)).child(
-                        Chart::new("line-interactive", ChartKind::Line)
+                        Chart::new("line-interactive", ChartKind::Line).recharts_ticks(true)
                             .categories(rows.iter().map(|row| row.0.clone()))
                             .series(series)
                             .y_axis(false)

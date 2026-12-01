@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use gpui::{div, prelude::*, px, AnyElement, Context, SharedString, Task, Window};
+use gpui::{div, prelude::*, px, AnyElement, Context, Pixels, SharedString, Task, TextRun, Window};
 
 use crate::icons::{CHECK, CIRCLE_DASHED, FILE_CODE, FLASK_CONICAL, X};
 use crate::theme::ActiveTheme;
@@ -215,7 +215,7 @@ impl TestResultsPattern {
 }
 
 impl Render for TestResultsPattern {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let answer: String = ANSWER.split_inclusive(' ').take(self.words).collect();
         let results = self.replied.then(|| self.results(cx));
         let theme = cx.theme();
@@ -244,7 +244,7 @@ impl Render for TestResultsPattern {
                             .w_full()
                             .line_height(px(20.0))
                             .child(Trace::new().child(results))
-                            .when(!answer.is_empty(), |this| this.child(answer)),
+                            .when(!answer.is_empty(), |this| this.child(paragraph(&answer, window))),
                     ),
                 )
             })
@@ -275,4 +275,25 @@ fn wrapping_line(line: &str) -> gpui::Div {
         // The gap after the spacer is the indent's last cell.
         .when(indent > 0, |this| this.child(div().w(px(CELL * (indent - 1) as f32))))
         .children(line.split_whitespace().map(|word| div().flex_none().child(word.to_string())))
+}
+
+/// The answer laid out like a browser paragraph. GPUI's wrapper sums each character's advance
+/// on its own, ignoring kerning, so a line that fits in the browser can wrap a word early. Here
+/// each word gets its whole shaped width and the words sit a shaped space apart. A flex gap,
+/// unlike a trailing space, costs nothing at a line's end, as the browser's hanging space doesn't.
+fn paragraph(text: &str, window: &Window) -> AnyElement {
+    // Text styles aren't resolved until paint, so take the font from the window and the
+    // answer's 14px size from the layout.
+    let font = window.text_style().font();
+    let width = |text: &str| -> Pixels {
+        let run = TextRun { len: text.len(), font: font.clone(), color: gpui::black(), background_color: None, underline: None, strikethrough: None };
+        window.text_system().shape_line(SharedString::from(text.to_string()), px(14.0), &[run], None).width
+    };
+    div()
+        .flex()
+        .flex_wrap()
+        .w_full()
+        .gap_x(width(" "))
+        .children(text.split_whitespace().map(|word| div().flex_none().w(width(word)).whitespace_nowrap().child(word.to_string())))
+        .into_any_element()
 }

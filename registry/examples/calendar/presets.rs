@@ -10,7 +10,6 @@ use crate::ui::button::{Button, ButtonSize, ButtonVariant};
 use crate::ui::calendar::{Calendar, CivilDate};
 use crate::ui::card::{Card, CardSize};
 
-const TODAY: CivilDate = CivilDate { year: 2026, month: 12, day: 1 };
 const PRESETS: [(&str, i64); 5] =
     [("Today", 0), ("Tomorrow", 1), ("In 3 days", 3), ("In a week", 7), ("In 2 weeks", 14)];
 
@@ -21,7 +20,7 @@ pub struct CalendarPresets {
 
 impl Default for CalendarPresets {
     fn default() -> Self {
-        Self { month: TODAY, date: Some(CivilDate { year: TODAY.year, month: 2, day: 12 }) }
+        Self { month: CivilDate::today(), date: Some(CivilDate { year: CivilDate::today().year, month: 2, day: 12 }) }
     }
 }
 
@@ -29,12 +28,14 @@ impl Render for CalendarPresets {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let presets = div().flex().flex_wrap().gap_2().children(PRESETS.iter().enumerate().map(|(ix, (label, days))| {
             let days = *days;
+            // `flex-1`: each button grows to share its row.
             div().flex_1().child(
                 Button::new(("preset", ix), *label)
                     .variant(ButtonVariant::Outline)
                     .size(ButtonSize::Sm)
+                    .full_width()
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        let date = TODAY.add_days(days);
+                        let date = CivilDate::today().add_days(days);
                         this.date = Some(date);
                         this.month = date.first_of_month();
                         cx.notify();
@@ -49,7 +50,7 @@ impl Render for CalendarPresets {
                 .child(
                     // `[--cell-size:--spacing(9.5)]`, flush to the card's content edges.
                     Calendar::new("calendar-presets", self.month)
-                        .today(Some(TODAY))
+                        .today(Some(CivilDate::today()))
                         .cell_size(px(38.0))
                         .padding(px(0.0))
                         .fixed_weeks(true)

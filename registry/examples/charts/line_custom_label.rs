@@ -7,7 +7,7 @@ use gpui::{div, prelude::*, px, svg, App, FontWeight, Window};
 
 use crate::theme::ActiveTheme;
 use crate::ui::card::{Card, CardStyle};
-use crate::ui::chart::{chart_colors, Chart, ChartKind, ChartSeries};
+use crate::ui::chart::{Curve, chart_colors, Chart, ChartKind, ChartSeries};
 use crate::icons::TRENDING_UP;
 
 pub fn chart_line_custom_label(_window: &mut Window, cx: &mut App) -> impl IntoElement {
@@ -18,7 +18,8 @@ pub fn chart_line_custom_label(_window: &mut Window, cx: &mut App) -> impl IntoE
             .title("Line Chart - Custom Label")
             .description("January - June 2024")
             .child(
-                Chart::new("line-custom-label", ChartKind::Line)
+                Chart::new("line-custom-label", ChartKind::Line).recharts_ticks(true)
+                    .curve(Curve::Natural)
                     .categories(["Chrome", "Safari", "Firefox", "Edge", "Other"])
                     .series(ChartSeries::new("Visitors", [275.0, 200.0, 187.0, 173.0, 90.0]).colors(colors))
                     .dots(true)

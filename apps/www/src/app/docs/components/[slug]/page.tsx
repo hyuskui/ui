@@ -1,3 +1,4 @@
+import { cargoAdd } from "@/lib/crypto-elements";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
@@ -83,7 +84,7 @@ export default async function ComponentPage({ params }: PageProps<"/docs/compone
             </P>
             {item.crates && item.crates.length > 0 && (
               <P>
-                It also runs <Code>cargo add {item.crates.join(" ")}</Code> for the crates this component uses,
+                It also runs <Code>{cargoAdd(item.crates)}</Code> for the crates this component uses,
                 unless your <Code>Cargo.toml</Code> already lists them.
               </P>
             )}
@@ -109,7 +110,7 @@ export default async function ComponentPage({ params }: PageProps<"/docs/compone
             )}
             {item.crates && item.crates.length > 0 && (
               <Step title="Add the crates">
-                <InlineCommand command={`cargo add ${item.crates.join(" ")}`} />
+                <InlineCommand command={cargoAdd(item.crates)} />
               </Step>
             )}
             <Step title="Copy the source">

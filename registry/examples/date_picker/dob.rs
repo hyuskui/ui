@@ -9,7 +9,6 @@ use crate::ui::calendar::{CaptionLayout, CivilDate};
 use crate::ui::date_picker::{format_numeric, DatePicker, DatePickerIcon};
 use crate::ui::field::Field;
 
-const TODAY: CivilDate = CivilDate { year: 2026, month: 12, day: 1 };
 
 pub struct DatePickerDob {
     open: bool,
@@ -19,7 +18,7 @@ pub struct DatePickerDob {
 
 impl Default for DatePickerDob {
     fn default() -> Self {
-        Self { open: false, date: None, month: TODAY }
+        Self { open: false, date: None, month: CivilDate::today() }
     }
 }
 
@@ -28,7 +27,7 @@ impl Render for DatePickerDob {
         div().w(px(176.0)).child(
             Field::new().label("Date of birth").child(
                 DatePicker::new("date-picker-dob", self.open, self.date, self.month)
-                    .today(Some(TODAY))
+                    .today(Some(CivilDate::today()))
                     .muted_placeholder(false)
                         .icon(DatePickerIcon::None)
                     .placeholder("Select date")

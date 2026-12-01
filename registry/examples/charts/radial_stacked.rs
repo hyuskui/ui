@@ -21,7 +21,7 @@ pub fn chart_radial_stacked(_window: &mut Window, cx: &mut App) -> impl IntoElem
                     .size(px(240.0))
                     .bar(Slice::new("Desktop", 1260.0))
                     .bar(Slice::new("Mobile", 570.0))
-                    .arc(-90.0, 180.0)
+                    .angles(0.0, 180.0)
                     .inner_radius(0.7)
                     .stacked(true)
                     .center("1,830", "Visitors"),

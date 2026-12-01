@@ -7,7 +7,7 @@
 use gpui::{div, prelude::*, px, Context, FontWeight, SharedString, Window};
 
 use crate::theme::ActiveTheme;
-use crate::ui::chart::{Chart, ChartKind, ChartSeries, Indicator};
+use crate::ui::chart::{Curve, chart_colors, Chart, ChartKind, ChartSeries, Indicator};
 use crate::ui::select::{Select, SelectOption};
 
 const MONTHS: [&str; 3] = ["Apr", "May", "Jun"];
@@ -47,6 +47,8 @@ impl Default for AreaInteractive {
 impl Render for AreaInteractive {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
+        // shadcn draws mobile first, under desktop, each in its configured color.
+        let colors = chart_colors(theme);
         let days = match self.range.as_ref() {
             "30d" => 30,
             "7d" => 7,
@@ -109,10 +111,11 @@ impl Render for AreaInteractive {
             .child(header)
             .child(
                 div().px(px(24.0)).child(
-                    Chart::new("area-interactive", ChartKind::Area)
+                    Chart::new("area-interactive", ChartKind::Area).recharts_ticks(true)
+                    .curve(Curve::Natural)
                         .categories(rows.iter().map(|row| row.0.clone()))
-                        .series(ChartSeries::new("Desktop", rows.iter().map(|row| row.1)))
-                        .series(ChartSeries::new("Mobile", rows.iter().map(|row| row.2)))
+                        .series(ChartSeries::new("Mobile", rows.iter().map(|row| row.2)).color(colors[1]))
+                        .series(ChartSeries::new("Desktop", rows.iter().map(|row| row.1)).color(colors[0]))
                         .stacked(true)
                         .gradient(true)
                         .y_axis(false)

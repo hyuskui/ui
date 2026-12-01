@@ -17,7 +17,7 @@ pub fn chart_bar_default(_window: &mut Window, cx: &mut App) -> impl IntoElement
             .title("Bar Chart")
             .description("January - June 2024")
             .child(
-                Chart::new("bar-default", ChartKind::Bar)
+                Chart::new("bar-default", ChartKind::Bar).recharts_ticks(true)
                     .categories(["Jan", "Feb", "Mar", "Apr", "May", "Jun"])
                     .series(ChartSeries::new("Desktop", [186.0, 305.0, 237.0, 73.0, 209.0, 214.0]))
                     .y_axis(false)

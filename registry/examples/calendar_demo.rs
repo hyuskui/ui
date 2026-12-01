@@ -4,7 +4,6 @@ use crate::theme::ActiveTheme;
 use crate::ui::calendar::{CaptionLayout, Calendar, CivilDate};
 
 /// Fixed so the preview looks the same every day; pass your app's real date instead.
-const TODAY: CivilDate = CivilDate { year: 2026, month: 12, day: 1 };
 
 pub struct CalendarDemo {
     month: CivilDate,
@@ -13,7 +12,7 @@ pub struct CalendarDemo {
 
 impl Default for CalendarDemo {
     fn default() -> Self {
-        Self { month: TODAY, date: Some(TODAY) }
+        Self { month: CivilDate::today(), date: Some(CivilDate::today()) }
     }
 }
 
@@ -23,7 +22,7 @@ impl Render for CalendarDemo {
         // shadcn's `rounded-lg border` on the calendar.
         div().rounded(theme.radius_lg()).border_1().border_color(theme.border).bg(theme.background).child(
             Calendar::new("calendar", self.month)
-                .today(Some(TODAY))
+                .today(Some(CivilDate::today()))
                 .caption_layout(CaptionLayout::Dropdown)
                 .selected(self.date)
                 .on_select(cx.listener(|this, date: &CivilDate, _, cx| {

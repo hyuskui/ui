@@ -13,7 +13,8 @@ use crate::theme::ActiveTheme;
 use crate::ui::popover::Side;
 use crate::ui::scroll_area::ScrollArea;
 use crate::ui::tooltip::Tooltip;
-use crate::icons::PANEL_LEFT;
+use crate::ui::typography::ellipsized;
+use crate::icons::{ELLIPSIS, PANEL_LEFT};
 
 /// shadcn's `--sidebar-width` and `--sidebar-width-icon`.
 const WIDTH: Pixels = px(256.0);
@@ -113,6 +114,8 @@ pub struct SidebarMenuButton {
     label: SharedString,
     description: Option<SharedString>,
     icon: Option<&'static [u8]>,
+    /// Text in the icon's place, such as an emoji.
+    emoji: Option<SharedString>,
     active: bool,
     size: SidebarMenuButtonSize,
     badge: Option<SharedString>,
@@ -125,8 +128,14 @@ pub struct SidebarMenuButton {
     medium: bool,
     dimmed: bool,
     flat_submenu: bool,
+    hover_action: Option<&'static [u8]>,
+    action_menu: Option<(bool, ActionMenu)>,
+    chevron_action: bool,
     on_click: Option<ClickHandler>,
 }
+
+/// Wraps a row's hover action in a menu of the app's choosing, given the action as its trigger.
+type ActionMenu = Box<dyn FnOnce(AnyElement) -> AnyElement>;
 
 impl SidebarMenuButton {
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
@@ -135,6 +144,7 @@ impl SidebarMenuButton {
             label: label.into(),
             description: None,
             icon: None,
+            emoji: None,
             active: false,
             size: SidebarMenuButtonSize::default(),
             badge: None,
@@ -145,6 +155,9 @@ impl SidebarMenuButton {
             medium: false,
             dimmed: false,
             flat_submenu: false,
+            hover_action: None,
+            action_menu: None,
+            chevron_action: false,
             on_click: None,
         }
     }
@@ -174,6 +187,31 @@ impl SidebarMenuButton {
         self
     }
 
+    /// A small icon button at the row's right end, shown only while the row is hovered, like
+    /// shadcn's `SidebarMenuAction showOnHover` (a "+" or a "…" menu).
+    pub fn hover_action(mut self, svg: &'static [u8]) -> Self {
+        self.hover_action = Some(svg);
+        self
+    }
+
+    /// Makes the hover action the trigger of a menu, like the "…" on shadcn's favorites. `wrap`
+    /// gets the action and returns it inside the menu, e.g. a `DropdownMenu` with it as the
+    /// trigger. While `open`, the action stays visible. Without a `hover_action`, the action is
+    /// an ellipsis.
+    pub fn action_menu(mut self, open: bool, wrap: impl FnOnce(AnyElement) -> AnyElement + 'static) -> Self {
+        self.action_menu = Some((open, Box::new(wrap)));
+        self.hover_action.get_or_insert(ELLIPSIS);
+        self
+    }
+
+    /// With `collapsible`, the submenu opens from a chevron over the row's icon instead of from
+    /// the row itself. The chevron shows while the row is hovered or open, as in shadcn's
+    /// workspace rows.
+    pub fn chevron_action(mut self) -> Self {
+        self.chevron_action = true;
+        self
+    }
+
     /// SVG bytes, drawn at 16px and tinted with the text color.
     pub fn icon(mut self, svg: &'static [u8]) -> Self {
         self.icon = Some(svg);
@@ -181,6 +219,12 @@ impl SidebarMenuButton {
     }
 
     /// A smaller second line under the label, such as a plan name or an email address.
+    /// Text in the icon's place, like the emoji before a page's name in shadcn's blocks.
+    pub fn emoji(mut self, emoji: impl Into<SharedString>) -> Self {
+        self.emoji = Some(emoji.into());
+        self
+    }
+
     pub fn description(mut self, description: impl Into<SharedString>) -> Self {
         self.description = Some(description.into());
         self
@@ -257,6 +301,7 @@ impl SidebarMenuButton {
         });
         let open = open_state.as_ref().map_or(true, |state| *state.read(cx));
 
+        let emoji = self.emoji.clone();
         let icon = self.icon.map(|data| {
             let glyph = svg().data(data).flex_none().size(px(16.0));
             if lg {
@@ -279,7 +324,7 @@ impl SidebarMenuButton {
         let label = SharedString::clone(&self.label);
         let id = self.id.clone();
         let toggle_icons = self.toggle_icons;
-        let chevron = open_state.as_ref().map(|_| match toggle_icons {
+        let chevron = open_state.as_ref().filter(|_| !self.chevron_action).map(|_| match toggle_icons {
             Some((closed, opened)) => svg()
                 .data(if open { opened } else { closed })
                 .flex_none()
@@ -299,7 +344,10 @@ impl SidebarMenuButton {
                 .into_any_element(),
         });
         let on_click = self.on_click;
-        let toggle = open_state.clone();
+        let toggle = open_state.clone().filter(|_| !self.chevron_action);
+        let has_actions = !collapsed && (self.hover_action.is_some() || (self.chevron_action && open_state.is_some()));
+        let row_group = (has_actions && !self.items.is_empty()).then(|| SharedString::from(format!("sidebar-row-{:?}", self.id)));
+        let menu_open = self.action_menu.as_ref().is_some_and(|(open, _)| *open);
         let button = div()
             .id(self.id.clone())
             .flex()
@@ -321,8 +369,12 @@ impl SidebarMenuButton {
                 (false, false) => this.w_full().h(px(32.0)).p_2(),
             })
             .when(self.active || self.medium, |this| this.font_weight(FontWeight::MEDIUM))
+            // Room for the action, so the label truncates before it (`pr-8`).
+            .when(self.hover_action.is_some() && !collapsed, |this| this.pr(px(32.0)))
             .when(self.active, |this| this.bg(accent))
-            .hover(move |style| style.bg(accent).text_color(accent_fg))
+            // While the row's action menu is open the menu has the pointer's attention, and
+            // shadcn's row drops its hover fill.
+            .when(!menu_open, |this| this.hover(move |style| style.bg(accent).text_color(accent_fg)))
             .when(on_click.is_some() || toggle.is_some(), |this| {
                 this.on_click(move |event, window, cx| {
                     if let Some(state) = &toggle {
@@ -337,6 +389,7 @@ impl SidebarMenuButton {
                 })
             })
             .children(icon)
+            .children(emoji.map(|emoji| div().flex_none().child(emoji)))
             .when(!collapsed, |this| {
                 this.child(
                     div()
@@ -347,13 +400,11 @@ impl SidebarMenuButton {
                         // A two-line row is `text-sm leading-tight`: 17.5px and 15px lines.
                         .when(self.description.is_some(), |this| this.line_height(rems(1.25)))
                         .child(
-                            div()
-                                .truncate()
-                                .when(lg || self.description.is_some(), |this| this.font_weight(FontWeight::MEDIUM))
-                                .child(self.label),
+                            ellipsized(self.label)
+                                .when(lg || self.description.is_some(), |this| this.font_weight(FontWeight::MEDIUM)),
                         )
                         .when_some(self.description, |this, description| {
-                            this.child(div().truncate().text_xs().line_height(px(15.0)).child(description))
+                            this.child(ellipsized(description).text_xs().line_height(px(15.0)))
                         }),
                 )
                 .when_some(self.badge, |this, badge| {
@@ -365,6 +416,88 @@ impl SidebarMenuButton {
 
         let button = if collapsed {
             Tooltip::new(self.id.clone(), label).side(Side::Right).trigger(button).into_any_element()
+        } else if has_actions {
+            // shadcn's SidebarMenuAction: a 20px square 6px from the row's top, `rounded-md`,
+            // shown while the row (the menu item) is hovered.
+            let group = SharedString::from(format!("sidebar-row-{:?}", self.id));
+            // The menu item spans the row and its submenu, so hovering a page keeps them up.
+            let outer_group = row_group.clone();
+            let action = |id: &'static str| {
+                div()
+                    .id(ElementId::NamedChild(Arc::new(self.id.clone()), id.into()))
+                    .absolute()
+                    .top(px(6.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(20.0))
+                    .rounded(radius - px(2.0))
+                    .cursor_pointer()
+                    .opacity(0.0)
+                    .group_hover(group.clone(), |style| style.opacity(1.0))
+            };
+            let action_menu = self.action_menu;
+            let plus = self.hover_action.map(|data| {
+                let button = action("action")
+                    .right(px(4.0))
+                    .hover(move |style| style.bg(accent))
+                    .child(svg().data(data).flex_none().size(px(16.0)).text_color(text));
+                match action_menu {
+                    // The menu's trigger lays out in flow, so the button moves into place
+                    // inside a positioned box, and that box keeps the click from the row.
+                    Some((open, wrap)) => div()
+                        .id(ElementId::NamedChild(Arc::new(self.id.clone()), "action-menu".into()))
+                        .absolute()
+                        .top(px(6.0))
+                        .right(px(4.0))
+                        .size(px(20.0))
+                        .on_click(|_, _, cx| cx.stop_propagation())
+                        .child(wrap(
+                            button
+                                .relative()
+                                .top_0()
+                                .right_0()
+                                .when(open, |this| this.opacity(1.0).bg(accent))
+                                .into_any_element(),
+                        ))
+                        .into_any_element(),
+                    // The action sits over the row, so it keeps the click to itself.
+                    None => button.on_click(|_, _, cx| cx.stop_propagation()).into_any_element(),
+                }
+            });
+            let toggle_state = open_state.clone().filter(|_| self.chevron_action);
+            let chevron_action = toggle_state.map(|state| {
+                let id = self.id.clone();
+                action("chevron")
+                    .left(px(8.0))
+                    .bg(accent)
+                    // An open row keeps its chevron (`data-[state=open]:opacity-100`).
+                    .when(open, |this| this.opacity(1.0))
+                    .on_click(move |_, _, cx| {
+                        state.update(cx, |open, cx| {
+                            *open = !*open;
+                            cx.notify();
+                        });
+                        cx.stop_propagation();
+                    })
+                    .child(
+                        div().size(px(16.0)).with_spring(
+                            ElementId::NamedChild(Arc::new(id), "chevron-action".into()),
+                            SpringAnimation::new(OPEN_SPRING).to(open),
+                            move |this, phase| this.child(chevron_right(accent_fg, phase.interpolate_clamped(0.0, FRAC_PI_2))),
+                        ),
+                    )
+            });
+            div()
+                .id(ElementId::NamedChild(Arc::new(self.id.clone()), "item".into()))
+                .when(outer_group.is_none(), |this| this.group(group.clone()))
+                .relative()
+                .flex()
+                .flex_col()
+                .child(button)
+                .children(plus)
+                .children(chevron_action)
+                .into_any_element()
         } else {
             button.into_any_element()
         };
@@ -394,7 +527,13 @@ impl SidebarMenuButton {
             Some(_) => expand(ElementId::NamedChild(Arc::new(self.id), "panel".into()), open, sub, window, cx),
             None => sub.into_any_element(),
         };
-        div().flex().flex_col().child(button).child(panel).into_any_element()
+        div()
+            .flex()
+            .flex_col()
+            .when_some(row_group, |this, group| this.group(group))
+            .child(button)
+            .child(panel)
+            .into_any_element()
     }
 
     /// A submenu row: label only, a little shorter than a top-level row.
@@ -418,7 +557,8 @@ impl SidebarMenuButton {
             .hover(move |style| style.bg(accent).text_color(accent_fg))
             .when_some(on_click, |this, handler| this.on_click(move |event, window, cx| handler(event, window, cx)))
             .when_some(self.icon, |this, icon| this.child(svg().data(icon).flex_none().size(px(16.0)).text_color(accent_fg)))
-            .child(div().flex_1().min_w_0().truncate().child(self.label))
+            .when_some(self.emoji, |this, emoji| this.child(div().flex_none().child(emoji)))
+            .child(ellipsized(self.label).flex_1())
             .when_some(self.badge, |this, badge| this.child(div().flex_none().text_xs().child(badge)))
             .into_any_element()
     }
@@ -511,6 +651,7 @@ pub struct Sidebar {
     header_border: bool,
     header: Vec<SidebarMenuButton>,
     header_children: Vec<AnyElement>,
+    header_lead: Vec<AnyElement>,
     groups: Vec<SidebarGroup>,
     footer: Vec<SidebarMenuButton>,
     footer_children: Vec<AnyElement>,
@@ -529,6 +670,7 @@ impl Sidebar {
             header_border: false,
             header: Vec::new(),
             header_children: Vec::new(),
+            header_lead: Vec::new(),
             groups: Vec::new(),
             footer: Vec::new(),
             footer_children: Vec::new(),
@@ -582,6 +724,12 @@ impl Sidebar {
         self
     }
 
+    /// Anything pinned above the header buttons, such as a team switcher above a header menu.
+    pub fn header_lead(mut self, element: impl IntoElement) -> Self {
+        self.header_lead.push(element.into_any_element());
+        self
+    }
+
     pub fn group(mut self, group: SidebarGroup) -> Self {
         self.groups.push(group);
         self
@@ -628,13 +776,14 @@ impl RenderOnce for Sidebar {
             let rows: Vec<AnyElement> = buttons.into_iter().map(|button| button.render(collapsed, window, cx)).collect();
             div().flex().flex_col().gap(gap).children(rows)
         };
-        let header = (!self.header.is_empty() || !self.header_children.is_empty()).then(|| {
+        let header = (!self.header.is_empty() || !self.header_children.is_empty() || !self.header_lead.is_empty()).then(|| {
             div()
                 .flex()
                 .flex_col()
                 .gap_2()
                 .p_2()
                 .when(self.header_border, |this| this.flex_none().h(px(64.0)).border_b_1().border_color(border))
+                .children(self.header_lead)
                 // An empty menu would still take a gap above the free-form children.
                 .when(!self.header.is_empty(), |this| this.child(stack(self.header, style.menu_gap(), window, cx)))
                 .children(self.header_children)

@@ -7,20 +7,23 @@ use gpui::{div, prelude::*, px, svg, App, FontWeight, Window};
 
 use crate::theme::ActiveTheme;
 use crate::ui::card::{Card, CardStyle};
-use crate::ui::chart::{{Chart, ChartKind, ChartSeries, Indicator}};
+use crate::ui::chart::{Curve, chart_colors, Chart, ChartKind, ChartSeries, Indicator};
 use crate::icons::TRENDING_UP;
 
 pub fn chart_area_legend(_window: &mut Window, cx: &mut App) -> impl IntoElement {
+    // shadcn draws mobile first, under desktop, each in its configured color.
+    let colors = chart_colors(cx.theme());
     // Fills the preview, so cards in a grid row line up at the top.
     div().size_full().child(
         Card::new().style(CardStyle::NewYork)
             .title("Area Chart - Legend")
             .description("Showing total visitors for the last 6 months")
             .child(
-                Chart::new("area-legend", ChartKind::Area)
+                Chart::new("area-legend", ChartKind::Area).recharts_ticks(true)
+                    .curve(Curve::Natural)
                     .categories(["Jan", "Feb", "Mar", "Apr", "May", "Jun"])
-                    .series(ChartSeries::new("Desktop", [186.0, 305.0, 237.0, 73.0, 209.0, 214.0]))
-                    .series(ChartSeries::new("Mobile", [80.0, 200.0, 120.0, 190.0, 130.0, 140.0]))
+                    .series(ChartSeries::new("Mobile", [80.0, 200.0, 120.0, 190.0, 130.0, 140.0]).color(colors[1]))
+                    .series(ChartSeries::new("Desktop", [186.0, 305.0, 237.0, 73.0, 209.0, 214.0]).color(colors[0]))
                     .stacked(true)
                     .y_axis(false)
                     .indicator(Indicator::Line),

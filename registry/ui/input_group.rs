@@ -84,9 +84,18 @@ impl RenderOnce for InputGroup {
         let input = self.input.read(cx);
         let focused = input.is_focused(window);
         let (invalid, disabled, multi_line) = (input.is_invalid(), input.is_disabled(), input.is_multi_line());
+        // The group draws the frame. A field made without `bare()` would draw its own border
+        // too, a second outline that reads as a divider before a trailing addon.
+        if !input.is_bare() {
+            self.input.update(cx, |input, _| input.set_bare(true));
+        }
+        let input = self.input.read(cx);
         // A group follows its input's style: `TextInput::style(InputStyle::NewYork)` gives
         // new-york-v4's 36px, `rounded-md`, 12px-padded group with a `shadow-xs`.
         let new_york = input.input_style() == InputStyle::NewYork;
+        // rhea's group: an `input/50` pill (`rounded-2xl`), 32px, with a transparent border that
+        // turns `border-ring` with a `ring/30` ring on focus.
+        let rhea = input.input_style() == InputStyle::Rhea;
         let focus_handle = input.focus_handle(cx);
         // The group has no id of its own, so its focus spring is keyed by the input it wraps.
         let spring_id = ElementId::NamedChild(
@@ -100,16 +109,22 @@ impl RenderOnce for InputGroup {
         // with a 3px ring of `ring/50`. An invalid control turns both destructive.
         let (idle_border, focus_border) = if invalid {
             (theme.destructive, theme.destructive)
+        } else if rhea {
+            (gpui::transparent_black(), theme.ring)
         } else {
             (theme.input, theme.ring)
         };
         let ring = if invalid {
             theme.destructive.opacity(if dark { 0.4 } else { 0.2 })
+        } else if rhea {
+            theme.ring.opacity(0.3)
         } else {
             theme.ring.opacity(0.5)
         };
         // Transparent in light mode, `dark:bg-input/30`; `bg-input/50` (`/80` dark) disabled.
-        let fill = if disabled && !new_york {
+        let fill = if rhea {
+            theme.input.opacity(theme.input.a * 0.5)
+        } else if disabled && !new_york {
             theme.input.opacity(if dark { 0.8 } else { 0.5 })
         } else if dark {
             theme.input.opacity(0.3)
@@ -119,7 +134,13 @@ impl RenderOnce for InputGroup {
         } else {
             gpui::transparent_black()
         };
-        let radius = if new_york { theme.radius_md() } else { theme.radius_lg() };
+        let radius = if new_york {
+            theme.radius_md()
+        } else if rhea {
+            theme.radius_2xl()
+        } else {
+            theme.radius_lg()
+        };
         let (height, pad_side, pad_addon) = if new_york { (px(36.), px(12.), px(8.)) } else { (px(32.), px(10.), px(6.)) };
         let muted_fg = theme.muted_foreground;
         let has_leading = !self.leading.is_empty();

@@ -7,13 +7,11 @@ use gpui::{div, img, prelude::*, px, svg, App, Context, Div, FontWeight, Statefu
 
 use crate::theme::ActiveTheme;
 use crate::ui::breadcrumb::Breadcrumb;
-use crate::ui::calendar::{Calendar, CivilDate};
+use crate::ui::calendar::{Calendar, CalendarStyle, CivilDate};
 use crate::ui::separator::Separator;
 use crate::ui::sidebar::{SidebarStyle, Sidebar, SidebarCollapsible, SidebarGroup, SidebarMenuButton, SidebarTrigger};
 use crate::icons::{CHECK, CHEVRONS_UP_DOWN, PLUS};
 
-/// Fixed so the preview looks the same every day; pass your app's real date instead.
-const TODAY: CivilDate = CivilDate { year: 2026, month: 11, day: 12 };
 const CALENDARS: [(&str, &[&str]); 3] = [
     ("My Calendars", &["Personal", "Work", "Family"]),
     ("Favorites", &["Holidays", "Birthdays"]),
@@ -29,7 +27,7 @@ pub struct Sidebar12 {
 
 impl Default for Sidebar12 {
     fn default() -> Self {
-        Self { collapsed: false, month: TODAY, date: Some(TODAY), checked: [true, true, false, true, true, true, true, false] }
+        Self { collapsed: false, month: CivilDate::today(), date: None, checked: [true, true, false, true, true, true, true, false] }
     }
 }
 
@@ -41,7 +39,10 @@ impl Render for Sidebar12 {
                 // new-york-v4's calendar: 12px padding, and the block widens its cells to 33px.
                 .cell_size(px(33.0))
                 .padding(px(12.0))
-                .today(Some(TODAY))
+                .today(Some(CivilDate::today()))
+                .today_primary(true)
+                .days_at_top(true)
+                .style(CalendarStyle::NewYork)
                 .selected(self.date)
                 .on_select(cx.listener(|this, date: &CivilDate, _, cx| {
                     this.date = Some(*date);

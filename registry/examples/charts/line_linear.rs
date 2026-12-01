@@ -17,7 +17,7 @@ pub fn chart_line_linear(_window: &mut Window, cx: &mut App) -> impl IntoElement
             .title("Line Chart - Linear")
             .description("January - June 2024")
             .child(
-                Chart::new("line-linear", ChartKind::Line)
+                Chart::new("line-linear", ChartKind::Line).recharts_ticks(true)
                     .categories(["Jan", "Feb", "Mar", "Apr", "May", "Jun"])
                     .series(ChartSeries::new("Desktop", [186.0, 305.0, 237.0, 73.0, 209.0, 214.0]))
                     .curve(Curve::Linear)

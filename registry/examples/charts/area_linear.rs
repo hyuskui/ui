@@ -17,7 +17,7 @@ pub fn chart_area_linear(_window: &mut Window, cx: &mut App) -> impl IntoElement
             .title("Area Chart - Linear")
             .description("Showing total visitors for the last 6 months")
             .child(
-                Chart::new("area-linear", ChartKind::Area)
+                Chart::new("area-linear", ChartKind::Area).recharts_ticks(true)
                     .categories(["Jan", "Feb", "Mar", "Apr", "May", "Jun"])
                     .series(ChartSeries::new("Desktop", [186.0, 305.0, 237.0, 73.0, 209.0, 214.0]))
                     .curve(Curve::Linear)

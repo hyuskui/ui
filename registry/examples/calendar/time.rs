@@ -14,7 +14,6 @@ use crate::ui::field::Field;
 use crate::ui::input::TextInput;
 use crate::ui::input_group::InputGroup;
 
-const TODAY: CivilDate = CivilDate { year: 2026, month: 12, day: 1 };
 
 pub struct CalendarTime {
     month: CivilDate,
@@ -23,7 +22,7 @@ pub struct CalendarTime {
 
 impl Default for CalendarTime {
     fn default() -> Self {
-        Self { month: TODAY, date: Some(CivilDate { day: 12, ..TODAY }) }
+        Self { month: CivilDate::today(), date: Some(CivilDate { day: 12, ..CivilDate::today() }) }
     }
 }
 
@@ -44,7 +43,7 @@ impl Render for CalendarTime {
 
         Card::new().size(CardSize::Sm).footer(fields).child(
             Calendar::new("calendar-time", self.month)
-                .today(Some(TODAY))
+                .today(Some(CivilDate::today()))
                 .padding(gpui::px(0.0))
                 .selected(self.date)
                 .on_select(cx.listener(|this, date: &CivilDate, _, cx| {

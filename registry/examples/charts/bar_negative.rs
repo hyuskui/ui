@@ -19,7 +19,7 @@ pub fn chart_bar_negative(_window: &mut Window, cx: &mut App) -> impl IntoElemen
             .title("Bar Chart - Negative")
             .description("January - June 2024")
             .child(
-                Chart::new("bar-negative", ChartKind::Bar)
+                Chart::new("bar-negative", ChartKind::Bar).recharts_ticks(true)
                     .categories(["Jan", "Feb", "Mar", "Apr", "May", "Jun"])
                     .series(ChartSeries::new("Visitors", VISITORS).colors(VISITORS.map(|v| if v < 0.0 { colors[1] } else { colors[0] })))
                     .labels(true)

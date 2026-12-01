@@ -19,6 +19,7 @@ pub fn chart_radial_default(_window: &mut Window, cx: &mut App) -> impl IntoElem
             .child(
                 RadialChart::new("radial-default")
                     .size(px(240.0))
+                    .track(true)
                     .bar(Slice::new("Chrome", 275.0))
                     .bar(Slice::new("Safari", 200.0))
                     .bar(Slice::new("Firefox", 187.0))

@@ -15,7 +15,6 @@ use crate::ui::input_group::InputGroup;
 use crate::ui::popover::{Align, Popover, Side};
 
 /// Fixed so the preview looks the same every day; pass your app's real date instead.
-const TODAY: CivilDate = CivilDate { year: 2026, month: 12, day: 1 };
 
 /// "December 03, 2026".
 fn format_date(date: CivilDate) -> SharedString {
@@ -27,11 +26,11 @@ fn format_date(date: CivilDate) -> SharedString {
 fn parse_date(text: &str) -> Option<CivilDate> {
     let text = text.trim().to_lowercase();
     match text.as_str() {
-        "today" | "now" => return Some(TODAY),
-        "tomorrow" => return Some(TODAY.add_days(1)),
-        "yesterday" => return Some(TODAY.add_days(-1)),
-        "next week" => return Some(TODAY.add_days(7)),
-        "next month" => return Some(TODAY.add_months(1)),
+        "today" | "now" => return Some(CivilDate::today()),
+        "tomorrow" => return Some(CivilDate::today().add_days(1)),
+        "yesterday" => return Some(CivilDate::today().add_days(-1)),
+        "next week" => return Some(CivilDate::today().add_days(7)),
+        "next month" => return Some(CivilDate::today().add_months(1)),
         _ => {}
     }
     let rest = text.strip_prefix("in ")?;
@@ -43,9 +42,9 @@ fn parse_date(text: &str) -> Option<CivilDate> {
         number => number.parse().ok()?,
     };
     match unit.trim_end_matches('s') {
-        "day" => Some(TODAY.add_days(count)),
-        "week" => Some(TODAY.add_days(count * 7)),
-        "month" => Some(TODAY.add_months(count as i32)),
+        "day" => Some(CivilDate::today().add_days(count)),
+        "week" => Some(CivilDate::today().add_days(count * 7)),
+        "month" => Some(CivilDate::today().add_months(count as i32)),
         _ => None,
     }
 }
@@ -60,7 +59,7 @@ pub struct DatePickerNaturalLanguage {
 impl Default for DatePickerNaturalLanguage {
     fn default() -> Self {
         let date = parse_date("In 2 days");
-        Self { open: false, date, month: date.unwrap_or(TODAY), input: None }
+        Self { open: false, date, month: date.unwrap_or(CivilDate::today()), input: None }
     }
 }
 
@@ -88,7 +87,7 @@ impl Render for DatePickerNaturalLanguage {
 
         let field_input = input.clone();
         let calendar = Calendar::new("date-picker-natural-calendar", self.month)
-            .today(Some(TODAY))
+            .today(Some(CivilDate::today()))
             .caption_layout(CaptionLayout::Dropdown)
             .selected(self.date)
             .on_month_change(cx.listener(|this, month: &CivilDate, _, cx| {

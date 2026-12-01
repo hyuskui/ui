@@ -15,11 +15,11 @@ pub fn chart_radar_grid_circle_filled(_window: &mut Window, cx: &mut App) -> imp
     div().size_full().child(
         Card::new().style(CardStyle::NewYork)
             .title("Radar Chart - Grid Circle Filled")
-            .description("January - June 2024")
+            .description("Showing total visitors for the last 6 months")
             .child(
                 RadarChart::new("radar-grid-circle-filled")
-                    .categories(["Jan", "Feb", "Mar", "Apr", "May", "Jun"])
-                    .series(ChartSeries::new("Desktop", [186.0, 305.0, 237.0, 73.0, 209.0, 214.0]))
+                    .categories(["January", "February", "March", "April", "May", "June"])
+                    .series(ChartSeries::new("Desktop", [186.0, 285.0, 237.0, 203.0, 209.0, 264.0]))
                     .grid(RadarGrid::Circle)
                     .grid_fill(true)
                     .legend(false),
@@ -34,6 +34,9 @@ fn footer(cx: &App) -> impl IntoElement {
     div()
         .flex()
         .flex_col()
+        // `CardFooter` is `items-center`, so its column centres.
+        .w_full()
+        .items_center()
         .gap(px(8.0))
         .text_sm()
         .child(

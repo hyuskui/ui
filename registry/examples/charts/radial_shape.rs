@@ -20,8 +20,8 @@ pub fn chart_radial_shape(_window: &mut Window, cx: &mut App) -> impl IntoElemen
                 RadialChart::new("radial-shape")
                     .size(px(240.0))
                     .bar(Slice::new("Safari", 1260.0))
+                    .angles(0.0, 100.0)
                     .inner_radius(0.75)
-                    .max(2_000.0)
                     .track(true)
                     .center("1,260", "Visitors"),
             )

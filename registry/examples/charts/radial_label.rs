@@ -25,7 +25,9 @@ pub fn chart_radial_label(_window: &mut Window, cx: &mut App) -> impl IntoElemen
                     .bar(Slice::new("Edge", 173.0))
                     .bar(Slice::new("Other", 90.0))
                     // A small hole leaves each ring wide enough for its name.
+                    .angles(-90.0, 380.0)
                     .inner_radius(0.1)
+                    .track(true)
                     .labels(true),
             )
             .footer(footer(cx)),

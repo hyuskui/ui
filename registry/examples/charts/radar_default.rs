@@ -15,11 +15,11 @@ pub fn chart_radar_default(_window: &mut Window, cx: &mut App) -> impl IntoEleme
     div().size_full().child(
         Card::new().style(CardStyle::NewYork)
             .title("Radar Chart")
-            .description("January - June 2024")
+            .description("Showing total visitors for the last 6 months")
             .child(
                 RadarChart::new("radar-default")
-                    .categories(["Jan", "Feb", "Mar", "Apr", "May", "Jun"])
-                    .series(ChartSeries::new("Desktop", [186.0, 305.0, 237.0, 73.0, 209.0, 214.0]))
+                    .categories(["January", "February", "March", "April", "May", "June"])
+                    .series(ChartSeries::new("Desktop", [186.0, 305.0, 237.0, 273.0, 209.0, 214.0]))
                     .legend(false),
             )
             .footer(footer(cx)),
@@ -32,6 +32,9 @@ fn footer(cx: &App) -> impl IntoElement {
     div()
         .flex()
         .flex_col()
+        // `CardFooter` is `items-center`, so its column centres.
+        .w_full()
+        .items_center()
         .gap(px(8.0))
         .text_sm()
         .child(

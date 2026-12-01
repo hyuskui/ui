@@ -15,7 +15,6 @@ use crate::ui::input::{InputEvent, TextInput};
 use crate::ui::input_group::InputGroup;
 use crate::ui::popover::{Align, Popover, Side};
 
-const TODAY: CivilDate = CivilDate { year: 2026, month: 12, day: 1 };
 const START: CivilDate = CivilDate { year: 2025, month: 6, day: 1 };
 
 /// "June 01, 2025", like `toLocaleDateString("en-US", { day: "2-digit", month: "long", year: "numeric" })`.
@@ -68,7 +67,7 @@ impl Render for DatePickerInput {
 
         let field_input = input.clone();
         let calendar = Calendar::new("date-picker-input-calendar", self.month)
-            .today(Some(TODAY))
+            .today(Some(CivilDate::today()))
             .selected(self.date)
             .on_month_change(cx.listener(|this, month: &CivilDate, _, cx| {
                 this.month = *month;

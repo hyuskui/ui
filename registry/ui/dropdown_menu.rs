@@ -51,6 +51,9 @@ pub struct MenuItem {
     disabled: bool,
     destructive: bool,
     inset: bool,
+    padding: Option<Pixels>,
+    gap: Option<Pixels>,
+    muted: bool,
     on_select: Option<SelectHandler>,
 }
 
@@ -65,8 +68,31 @@ impl MenuItem {
             disabled: false,
             destructive: false,
             inset: false,
+            padding: None,
+            gap: None,
+            muted: false,
             on_select: None,
         }
+    }
+
+    /// Overrides the row's padding on every side, for taller rows such as a team switcher's
+    /// (shadcn's `p-2` around a 24px logo box makes rows 40px apart).
+    pub fn padding(mut self, padding: impl Into<Pixels>) -> Self {
+        self.padding = Some(padding.into());
+        self
+    }
+
+    /// Overrides the gap between the row's icon, label and shortcut (6px by default).
+    pub fn gap(mut self, gap: impl Into<Pixels>) -> Self {
+        self.gap = Some(gap.into());
+        self
+    }
+
+    /// Draws the label in the muted color, even while highlighted, like a secondary action
+    /// such as "Add team".
+    pub fn muted(mut self, muted: bool) -> Self {
+        self.muted = muted;
+        self
     }
 
     /// Right-aligned hint such as "⌘S". Display only: bind the keys in your app.
@@ -402,17 +428,39 @@ impl MenuColors {
     }
 }
 
+/// Which shadcn style a dropdown menu draws in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MenuStyle {
+    /// base-nova, the docs' current style.
+    #[default]
+    Nova,
+    /// new-york-v4, for blocks built on it, as live renders them: a 1px border instead of the
+    /// ring, `px-2 py-1.5` rows with a `gap-2` and `rounded-sm` corners, and labels padded the
+    /// same way.
+    NewYork,
+}
+
 #[derive(Clone, Copy)]
 struct Radii {
-    /// The panel's `rounded-lg`.
+    /// The panel's `rounded-lg`, as live renders new-york blocks too.
     panel: Pixels,
-    /// A row's `rounded-md`.
+    /// A row's `rounded-md` (new-york: `rounded-sm`).
     row: Pixels,
+    new_york: bool,
+}
+
+impl Radii {
+    fn new(style: MenuStyle, theme: &Theme) -> Self {
+        match style {
+            MenuStyle::Nova => Self { panel: theme.radius_lg(), row: theme.radius_md(), new_york: false },
+            MenuStyle::NewYork => Self { panel: theme.radius_lg(), row: theme.radius_sm(), new_york: true },
+        }
+    }
 }
 
 /// A menu panel: `bg-popover rounded-lg p-1 ring-1 ring-foreground/10` with `shadow-md`, or
 /// `shadow-lg` for a submenu. The ring is drawn as a shadow so it takes no room, as in CSS.
-fn panel(colors: MenuColors, radius: Pixels, shadow_lg: bool) -> gpui::Div {
+fn panel(colors: MenuColors, radius: Pixels, shadow_lg: bool, new_york: bool) -> gpui::Div {
     let shadow = |y: f32, blur: f32, spread: f32, color: Hsla| BoxShadow {
         color,
         offset: point(px(0.0), px(y)),
@@ -421,7 +469,8 @@ fn panel(colors: MenuColors, radius: Pixels, shadow_lg: bool) -> gpui::Div {
         inset: false,
     };
     let black = gpui::black().opacity(0.1);
-    let mut shadows = vec![shadow(0.0, 0.0, 1.0, colors.foreground.opacity(0.1))];
+    // new-york draws a real `border` instead of nova's ring.
+    let mut shadows = if new_york { Vec::new() } else { vec![shadow(0.0, 0.0, 1.0, colors.foreground.opacity(0.1))] };
     if shadow_lg {
         shadows.extend([shadow(10.0, 15.0, -3.0, black), shadow(4.0, 6.0, -4.0, black)]);
     } else {
@@ -431,6 +480,7 @@ fn panel(colors: MenuColors, radius: Pixels, shadow_lg: bool) -> gpui::Div {
         .rounded(radius)
         .bg(colors.popover)
         .text_color(colors.popover_fg)
+        .when(new_york, |this| this.border_1().border_color(colors.border))
         .shadow(shadows)
 }
 
@@ -487,16 +537,11 @@ pub(crate) fn styled_list(
     submenus: Rc<SubmenuTracker>,
     cx: &App,
 ) -> gpui::Div {
-    let theme = cx.theme();
-    let radii = Radii {
-        panel: theme.radius_lg(),
-        row: theme.radius_md(),
-    };
-    entry_list(kind, entries, close, submenus, MenuColors::new(theme), radii, animation_clock(cx))
+    styled_list_in(MenuStyle::Nova, kind, entries, close, submenus, cx)
 }
 
-/// A whole menu panel holding `entries`, for the components in this family.
-pub(crate) fn menu_panel(
+fn styled_list_in(
+    style: MenuStyle,
     kind: MenuKind,
     entries: Vec<MenuEntry>,
     close: Option<OpenChangeHandler>,
@@ -504,8 +549,22 @@ pub(crate) fn menu_panel(
     cx: &App,
 ) -> gpui::Div {
     let theme = cx.theme();
-    panel(MenuColors::new(theme), theme.radius_lg(), false)
-        .child(styled_list(kind, entries, close, submenus, cx))
+    entry_list(kind, entries, close, submenus, MenuColors::new(theme), Radii::new(style, theme), animation_clock(cx))
+}
+
+/// A whole menu panel holding `entries`, for the components in this family.
+pub(crate) fn menu_panel(
+    style: MenuStyle,
+    kind: MenuKind,
+    entries: Vec<MenuEntry>,
+    close: Option<OpenChangeHandler>,
+    submenus: Rc<SubmenuTracker>,
+    cx: &App,
+) -> gpui::Div {
+    let theme = cx.theme();
+    let radii = Radii::new(style, theme);
+    panel(MenuColors::new(theme), radii.panel, false, radii.new_york)
+        .child(styled_list_in(style, kind, entries, close, submenus, cx))
 }
 
 fn entry_list(
@@ -529,15 +588,17 @@ fn entry_list(
     let highlight = submenus.highlight.get();
     let mut nav = Vec::new();
     // `gap-1.5 rounded-md px-1.5 py-1 text-sm`; rows grow if a label wraps.
+    // new-york: `gap-2 rounded-sm px-2 py-1.5`.
+    let (pad_x, pad_y, gap) = if radii.new_york { (px(8.0), px(6.0), px(8.0)) } else { (px(6.0), px(4.0), px(6.0)) };
     let row = |id: ElementId| {
         div()
             .id(id)
             .relative()
             .flex()
             .items_center()
-            .gap(px(6.0))
-            .px(px(6.0))
-            .py(px(4.0))
+            .gap(gap)
+            .px(pad_x)
+            .py(pad_y)
             .rounded(radii.row)
             .text_sm()
             .line_height(px(20.0))
@@ -548,8 +609,8 @@ fn entry_list(
         .enumerate()
         .map(|(ix, entry)| match entry {
             MenuEntry::Label(label) => div()
-                .px(px(6.0))
-                .py(px(4.0))
+                .px(pad_x)
+                .py(pad_y)
                 .font_weight(FontWeight::MEDIUM)
                 .map(|this| match kind {
                     // The menubar's label is body text: `text-sm font-medium`.
@@ -615,7 +676,10 @@ fn entry_list(
                 });
                 let shortcut_color = if highlighted && !destructive { colors.accent_fg } else { colors.muted_fg };
                 let hover = submenus.clone();
+                let muted_label = item.muted.then_some(colors.muted_fg);
                 row(("menu-item", ix).into())
+                    .when_some(item.padding, |this, padding| this.p(padding))
+                    .when_some(item.gap, |this, gap| this.gap(gap))
                     .when(item.inset || (indicator_left && indicator.is_some()), |this| this.pl(px(28.0)))
                     .when(indicator.is_some() && !indicator_left, |this| this.pr(px(32.0)))
                     .when(highlighted, |this| {
@@ -632,7 +696,7 @@ fn entry_list(
                         .on_click(move |event, window, cx| select(event, window, cx))
                     })
                     .children(item.icon.map(|icon| icon.render(icon_color)))
-                    .child(div().min_w_0().child(item.label))
+                    .child(div().min_w_0().when_some(muted_label, |this, color| this.text_color(color)).child(item.label))
                     .when_some(item.shortcut, |this, shortcut| {
                         this.child(
                             shortcut_keys(shortcut, shortcut_color)
@@ -667,7 +731,7 @@ fn entry_list(
                     .filter(|progress| *progress < 1.0);
                 let panel = (open || closing.is_some()).then(|| {
                     let area = submenus.clone();
-                    let body = panel(colors, radii.panel, kind.submenu_shadow_lg())
+                    let body = panel(colors, radii.panel, kind.submenu_shadow_lg(), radii.new_york)
                         .when(open, |this| this.occlude())
                         .map(|this| match submenu.width {
                             Some(width) => this.w(width),
@@ -1014,6 +1078,7 @@ pub struct DropdownMenu {
     on_open_change: Option<OpenChangeHandler>,
     on_step: Option<StepHandler>,
     trigger_radius: Option<Pixels>,
+    style: MenuStyle,
     trigger_focus: Option<FocusHandle>,
     on_trigger_step: Option<StepHandler>,
 }
@@ -1035,6 +1100,7 @@ impl DropdownMenu {
             on_open_change: None,
             on_step: None,
             trigger_radius: None,
+            style: MenuStyle::default(),
             trigger_focus: None,
             on_trigger_step: None,
         }
@@ -1114,6 +1180,13 @@ impl DropdownMenu {
     /// button's `rounded-lg`.
     pub fn trigger_radius(mut self, radius: impl Into<Pixels>) -> Self {
         self.trigger_radius = Some(radius.into());
+        self
+    }
+
+    /// Draws the menu in another shadcn style, such as [`MenuStyle::NewYork`] for blocks built on
+    /// new-york-v4. Nova by default.
+    pub fn style(mut self, style: MenuStyle) -> Self {
+        self.style = style;
         self
     }
 
@@ -1250,7 +1323,7 @@ impl RenderOnce for DropdownMenu {
             let close = on_open_change.clone();
             let keys = panel_keys(submenus.clone(), on_open_change.clone(), step.clone(), Some(trigger_focus.clone()));
             let guard = submenus.clone();
-            let panel = menu_panel(kind, entries, on_open_change.clone(), submenus.clone(), cx)
+            let panel = menu_panel(self.style, kind, entries, on_open_change.clone(), submenus.clone(), cx)
                 // Content animating out no longer blocks the page or answers to the pointer.
                 .when(open, |this| this.occlude())
                 .track_focus(&focus)

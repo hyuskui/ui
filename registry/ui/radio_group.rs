@@ -35,6 +35,7 @@ pub struct RadioGroup {
     disabled: bool,
     invalid: bool,
     cards: bool,
+    rhea: bool,
     label_weight: FontWeight,
     plain_labels: bool,
     focus_handle: Option<FocusHandle>,
@@ -51,6 +52,7 @@ impl RadioGroup {
             disabled: false,
             invalid: false,
             cards: false,
+            rhea: false,
             label_weight: FontWeight::MEDIUM,
             plain_labels: false,
             focus_handle: None,
@@ -90,6 +92,14 @@ impl RadioGroup {
             disabled: false,
             suffix: None,
         });
+        self
+    }
+
+    /// rhea, the style of shadcn's drawers and AI elements: choice cards with 16px padding and
+    /// `rounded-2xl` corners, a checked card filled `input/30`, and unchecked circles filled
+    /// `input/90` with no border.
+    pub fn rhea(mut self, rhea: bool) -> Self {
+        self.rhea = rhea;
         self
     }
 
@@ -160,6 +170,7 @@ impl RenderOnce for RadioGroup {
         let group_disabled = self.disabled;
         let invalid = self.invalid;
         let cards = self.cards;
+        let rhea = self.rhea;
         let group_id = Arc::new(self.id.clone());
 
         // Options the keyboard can land on, in order.
@@ -204,6 +215,8 @@ impl RenderOnce for RadioGroup {
                 (theme.ring, theme.ring)
             } else if invalid {
                 (theme.destructive, theme.primary)
+            } else if rhea {
+                (gpui::transparent_black(), gpui::transparent_black())
             } else {
                 (theme.input, theme.primary)
             };
@@ -220,6 +233,7 @@ impl RenderOnce for RadioGroup {
                 (false, true) => theme.input.opacity(0.3),
                 (false, false) => theme.input.opacity(0.0),
             };
+            let base = if rhea && ring.is_none() { theme.input.opacity(theme.input.a * 0.9) } else { base };
             let (fill, dot) = (theme.primary, theme.primary_foreground);
 
             let circle = div()
@@ -252,7 +266,7 @@ impl RenderOnce for RadioGroup {
             let text = div()
                 .flex()
                 .flex_col()
-                .gap(px(2.0))
+                .gap(if rhea { px(4.0) } else { px(2.0) })
                 .when(cards, |this| this.flex_1())
                 .when(disabled && !cards, |this| this.opacity(0.5))
                 .child(
@@ -285,7 +299,7 @@ impl RenderOnce for RadioGroup {
                 .flex()
                 .when(has_description || cards, |this| this.items_start())
                 .when(!has_description && !cards, |this| this.items_center())
-                .gap(if plain { px(12.0) } else { px(8.0) })
+                .gap(if plain || (rhea && cards) { px(12.0) } else { px(8.0) })
                 .text_sm()
                 .text_color(theme.foreground)
                 .when(disabled, |this| this.cursor_not_allowed())
@@ -293,8 +307,8 @@ impl RenderOnce for RadioGroup {
                 .map(|this| {
                     if cards {
                         this.w_full()
-                            .p(px(10.0))
-                            .rounded(theme.radius_lg())
+                            .p(if rhea { px(16.0) } else { px(10.0) })
+                            .rounded(if rhea { theme.radius_2xl() } else { theme.radius_lg() })
                             .border_1()
                             .when(disabled, |this| this.opacity(0.5))
                             .child(text)
@@ -307,7 +321,7 @@ impl RenderOnce for RadioGroup {
                     this.on_click(move |_, window, cx| handler(&ix, window, cx))
                 });
 
-            let (border, primary) = (theme.border, theme.primary);
+            let (border, primary, input) = (theme.border, theme.primary, theme.input);
             options.push(row.with_spring(
                 ("card", ix),
                 SpringAnimation::new(EASE).to(checked),
@@ -315,8 +329,12 @@ impl RenderOnce for RadioGroup {
                     if !cards {
                         return this;
                     }
-                    // A checked card: `border-primary/30 bg-primary/5`.
                     let t = phase.interpolate_clamped(0.0, 1.0);
+                    // rhea's checked card keeps its border and fills `input/30`.
+                    if rhea {
+                        return this.border_color(border).bg(input.opacity(input.a * 0.3 * t));
+                    }
+                    // A checked card: `border-primary/30 bg-primary/5`.
                     this.border_color(Hsla::interpolate(border, primary.opacity(0.3), t))
                         .bg(primary.opacity(0.05 * t))
                 },

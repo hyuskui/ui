@@ -9,7 +9,6 @@ use crate::ui::calendar::CivilDate;
 use crate::ui::date_picker::{DatePicker, DatePickerIcon};
 use crate::ui::field::Field;
 
-const TODAY: CivilDate = CivilDate { year: 2026, month: 12, day: 1 };
 
 pub struct DatePickerBasic {
     open: bool,
@@ -19,7 +18,7 @@ pub struct DatePickerBasic {
 
 impl Default for DatePickerBasic {
     fn default() -> Self {
-        Self { open: false, date: None, month: TODAY }
+        Self { open: false, date: None, month: CivilDate::today() }
     }
 }
 
@@ -28,7 +27,7 @@ impl Render for DatePickerBasic {
         div().w(px(176.0)).child(
             Field::new().label("Date").child(
                 DatePicker::new("date-picker-basic", self.open, self.date, self.month)
-                    .today(Some(TODAY))
+                    .today(Some(CivilDate::today()))
                     .muted_placeholder(false)
                         .icon(DatePickerIcon::None)
                     .width(px(176.0))

@@ -17,7 +17,7 @@ pub fn chart_line_step(_window: &mut Window, cx: &mut App) -> impl IntoElement {
             .title("Line Chart - Step")
             .description("January - June 2024")
             .child(
-                Chart::new("line-step", ChartKind::Line)
+                Chart::new("line-step", ChartKind::Line).recharts_ticks(true)
                     .categories(["Jan", "Feb", "Mar", "Apr", "May", "Jun"])
                     .series(ChartSeries::new("Desktop", [186.0, 305.0, 237.0, 73.0, 209.0, 214.0]))
                     .curve(Curve::Step)

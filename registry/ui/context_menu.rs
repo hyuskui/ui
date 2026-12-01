@@ -6,7 +6,7 @@ use gpui::{
 };
 
 use crate::ui::dropdown_menu::{
-    menu_panel, panel_keys, HostWait, MenuEntry, MenuItem, MenuKind, Submenu, SubmenuTracker,
+    menu_panel, panel_keys, HostWait, MenuStyle, MenuEntry, MenuItem, MenuKind, Submenu, SubmenuTracker,
     MENU_TRANSITION,
 };
 use crate::ui::popover::{animate_overlay, Presence, Side, SLIDE_IN};
@@ -155,7 +155,7 @@ impl RenderOnce for ContextMenu {
             let close = on_open_change.clone();
             let keys = panel_keys(submenus.clone(), on_open_change.clone(), None, None);
             let close_guard = submenus.clone();
-            let panel = menu_panel(MenuKind::Context, self.entries, on_open_change.clone(), submenus, cx)
+            let panel = menu_panel(MenuStyle::Nova, MenuKind::Context, self.entries, on_open_change.clone(), submenus, cx)
                 // A menu animating out no longer blocks the page or answers to the pointer.
                 .when(open, |this| this.occlude())
                 .track_focus(&focus)

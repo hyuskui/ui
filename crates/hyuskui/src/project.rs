@@ -149,20 +149,29 @@ impl Project {
             return Ok(());
         }
 
-        // Cargo sets $CARGO for subcommands, so this is the same toolchain that ran us.
-        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-        let status = std::process::Command::new(cargo)
-            .arg("add")
-            .arg("--manifest-path")
-            .arg(&manifest_path)
-            .args(&specs)
-            .status()
-            .context("running `cargo add`")?;
-        if !status.success() {
-            bail!(
-                "`cargo add {}` failed; run it yourself to finish the install",
-                specs.join(" ")
-            );
+        // A `wasm:` prefix marks a crate only the web build needs, added under that target so
+        // desktop builds don't compile it.
+        let (wasm, all): (Vec<&str>, Vec<&str>) = specs.iter().partition(|spec| spec.starts_with(WASM_PREFIX));
+        let wasm: Vec<&str> = wasm.iter().map(|spec| &spec[WASM_PREFIX.len()..]).collect();
+        for (specs, target) in [(all, None), (wasm, Some(WASM_TARGET))] {
+            if specs.is_empty() {
+                continue;
+            }
+            // Cargo sets $CARGO for subcommands, so this is the same toolchain that ran us.
+            let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+            let mut command = std::process::Command::new(cargo);
+            command.arg("add").arg("--manifest-path").arg(&manifest_path);
+            if let Some(target) = target {
+                command.arg("--target").arg(target);
+            }
+            let status = command.args(&specs).status().context("running `cargo add`")?;
+            if !status.success() {
+                let target = target.map(|t| format!(" --target '{t}'")).unwrap_or_default();
+                bail!(
+                    "`cargo add{target} {}` failed; run it yourself to finish the install",
+                    specs.join(" ")
+                );
+            }
         }
         Ok(())
     }
@@ -250,14 +259,23 @@ fn collect_crates(item: &Item, out: &mut Vec<&'static str>) {
         }
     }
     for spec in item.crates {
-        if !out.iter().any(|seen| crate_name(seen) == crate_name(spec)) {
-            out.push(spec);
+        match out.iter().position(|seen| crate_name(seen) == crate_name(spec)) {
+            None => out.push(spec),
+            // A crate any item needs on every target wins over a web-only request for it.
+            Some(ix) if out[ix].starts_with(WASM_PREFIX) && !spec.starts_with(WASM_PREFIX) => out[ix] = spec,
+            Some(_) => {}
         }
     }
 }
 
 /// `sha3@0.10` -> `sha3`.
+/// Marks a registry crate spec as needed only on the web, e.g. `wasm:js-sys@0.3`.
+const WASM_PREFIX: &str = "wasm:";
+/// Browser wasm only: WASI targets have no JavaScript host for crates like js-sys.
+const WASM_TARGET: &str = "cfg(all(target_arch = \"wasm32\", target_os = \"unknown\"))";
+
 fn crate_name(spec: &str) -> &str {
+    let spec = spec.strip_prefix(WASM_PREFIX).unwrap_or(spec);
     spec.split('@').next().unwrap_or(spec)
 }
 

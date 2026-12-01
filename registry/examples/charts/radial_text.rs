@@ -20,7 +20,7 @@ pub fn chart_radial_text(_window: &mut Window, cx: &mut App) -> impl IntoElement
                 RadialChart::new("radial-text")
                     .size(px(240.0))
                     .bar(Slice::new("Safari", 200.0))
-                    .arc(0.0, 250.0)
+                    .angles(0.0, 250.0)
                     .inner_radius(0.75)
                     .max(200.0)
                     .track(true)

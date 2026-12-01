@@ -1,6 +1,6 @@
 //! Radar Chart - Lines Only
 //!
-//! `fill(false)` draws only each series' outline.
+//! `fill(false)` draws only each series' outline, and `spokes(false)` leaves only the rings.
 //! @order 3
 
 use gpui::{div, prelude::*, px, svg, App, FontWeight, Window};
@@ -15,13 +15,15 @@ pub fn chart_radar_lines_only(_window: &mut Window, cx: &mut App) -> impl IntoEl
     div().size_full().child(
         Card::new().style(CardStyle::NewYork)
             .title("Radar Chart - Lines Only")
-            .description("January - June 2024")
+            .description("Showing total visitors for the last 6 months")
             .child(
                 RadarChart::new("radar-lines-only")
-                    .categories(["Jan", "Feb", "Mar", "Apr", "May", "Jun"])
-                    .series(ChartSeries::new("Desktop", [186.0, 305.0, 237.0, 73.0, 209.0, 214.0]))
-                    .series(ChartSeries::new("Mobile", [80.0, 200.0, 120.0, 190.0, 130.0, 140.0]))
+                    .categories(["January", "February", "March", "April", "May", "June"])
+                    .series(ChartSeries::new("Desktop", [186.0, 185.0, 207.0, 173.0, 160.0, 174.0]))
+                    .series(ChartSeries::new("Mobile", [160.0, 170.0, 180.0, 160.0, 190.0, 204.0]))
                     .fill(false)
+                    // `<PolarGrid radialLines={false} />`: rings only.
+                    .spokes(false)
                     .legend(false),
             )
             .footer(footer(cx)),
@@ -34,6 +36,9 @@ fn footer(cx: &App) -> impl IntoElement {
     div()
         .flex()
         .flex_col()
+        // `CardFooter` is `items-center`, so its column centres.
+        .w_full()
+        .items_center()
         .gap(px(8.0))
         .text_sm()
         .child(
