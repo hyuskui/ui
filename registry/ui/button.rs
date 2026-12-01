@@ -6,7 +6,7 @@ use gpui::{
     SpringAnimationElement, SpringConfig, Window,
 };
 
-use crate::theme::ActiveTheme;
+use crate::theme::{focus_visible, ActiveTheme, FocusRing};
 
 #[derive(Clone, Copy, Default, PartialEq)]
 pub enum ButtonVariant {
@@ -180,8 +180,9 @@ impl RenderOnce for Button {
         // for another component leaves the keyboard to that component.
         let focusable = !disabled && self.on_click.is_some();
         let focus = self.focus_handle.unwrap_or_else(|| ease.read(cx).focus.clone()).tab_stop(focusable);
-        // Like CSS `:focus-visible`: the ring shows for keyboard use, not after a click.
-        let focus_visible = focusable && focus.is_focused(window) && window.last_input_was_keyboard();
+        // Like CSS `:focus-visible`: the ring shows for keyboard use and after the form moves focus
+        // here, not after a click.
+        let focus_visible = focusable && focus_visible(&focus, window, cx);
         let bg = if hovered { hover_bg } else { bg };
         let target = Paint {
             // GPUI paints a shadow's whole shape, so a ringed button needs an opaque fill.
@@ -196,7 +197,7 @@ impl RenderOnce for Button {
 
         let button = div()
             .id(self.id)
-            .when(focusable, |this| this.track_focus(&focus))
+            .when(focusable, |this| this.track_focus(&focus).end_visible_focus_on_press(&focus, cx))
             .when(focus_visible, |this| {
                 this.shadow(vec![BoxShadow {
                     color: theme.ring.opacity(0.5),

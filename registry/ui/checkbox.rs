@@ -6,7 +6,7 @@ use gpui::{
     SpringConfig, Window,
 };
 
-use crate::theme::ActiveTheme;
+use crate::theme::{focus_visible, ActiveTheme, FocusRing};
 use crate::icons::CHECK;
 
 type ToggleHandler = Box<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
@@ -85,8 +85,9 @@ impl RenderOnce for Checkbox {
         let invalid = self.invalid;
         let has_description = self.description.is_some();
         let focus = control_focus(&self.id, self.focus_handle, disabled, window, cx);
-        // Like CSS `:focus-visible`: the ring shows for keyboard use, not after a click.
-        let focus_visible = focus.is_focused(window) && window.last_input_was_keyboard();
+        // Like CSS `:focus-visible`: the ring shows for keyboard use and after the form moves focus
+        // here, not after a click.
+        let focus_visible = focus_visible(&focus, window, cx);
 
         let theme = cx.theme();
         let (idle_border, checked_border) = if invalid {
@@ -155,7 +156,7 @@ impl RenderOnce for Checkbox {
 
         div()
             .id(self.id)
-            .when(!disabled, |this| this.track_focus(&focus))
+            .when(!disabled, |this| this.track_focus(&focus).end_visible_focus_on_press(&focus, cx))
             .flex()
             .when(has_description, |this| this.items_start().gap_3())
             .when(!has_description, |this| this.items_center().gap_2())

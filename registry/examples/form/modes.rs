@@ -1,22 +1,27 @@
 //! Validation Modes
 //!
-//! Pick a mode, then type in a field and tab away to see when its error appears. After the
-//! first submit every mode revalidates on change.
+//! Pick a mode, then type in a field and tab away to see when its error appears. Opening the
+//! plan's list doesn't count as leaving it; leaving the field does. After the first submit
+//! every mode revalidates on change.
 //! @order 10
-//! @height 480
+//! @height 620
 
-use gpui::{div, prelude::*, px, App, Window};
+use gpui::{div, prelude::*, px, App, SharedString, Window};
 
 use crate::theme::ActiveTheme;
 use crate::ui::button::{Button, ButtonVariant};
 use crate::ui::form::{field, string, Form, FormExt, Mode, Schema};
+use crate::ui::select::{Select, SelectOption};
 use crate::ui::tabs::Tabs;
 
 #[derive(Clone, Default, Debug, PartialEq)]
 struct Account {
     email: String,
     username: String,
+    plan: String,
 }
+
+const PLANS: [(&str, &str); 3] = [("hobby", "Hobby"), ("pro", "Pro"), ("team", "Team")];
 
 const MODES: [(Mode, &str, &str); 5] = [
     (Mode::OnSubmit, "OnSubmit", "Validation triggers on submit (default)."),
@@ -35,6 +40,7 @@ fn account_schema() -> Schema<Account> {
                 .min(3, "Username must be at least 3 characters.")
                 .max(10, "Username must be at most 10 characters."),
         )
+        .field(field!(plan), string().min(1, "Pick a plan."))
 }
 
 pub fn form_modes(window: &mut Window, cx: &mut App) -> impl IntoElement {
@@ -43,19 +49,41 @@ pub fn form_modes(window: &mut Window, cx: &mut App) -> impl IntoElement {
     });
     let email = form.input(field!(email), window, cx, |input| input.placeholder("name@example.com"));
     let username = form.input(field!(username), window, cx, |input| input.placeholder("shadcn"));
+    let plan_focus = form.focus_handle(&field!(plan), window, cx);
+    let plan_open = window.use_keyed_state("form-modes-plan-open", cx, |_, _| false);
     let f = form.read(cx);
     let selected = MODES.iter().position(|(mode, _, _)| *mode == f.current_mode()).unwrap_or(0);
     let muted = cx.theme().muted_foreground;
+    let touched = f.touched_fields();
     let status = format!(
         "Submitted {} times. Touched: {}.",
         f.submit_count(),
-        match (f.touched("email"), f.touched("username")) {
-            (true, true) => "email, username",
-            (true, false) => "email",
-            (false, true) => "username",
-            (false, false) => "none",
-        }
+        if touched.is_empty() { "none".to_string() } else { touched.join(", ") }
     );
+    let plan = &f.values().plan;
+    let plan = PLANS
+        .iter()
+        .fold(
+            Select::new(
+                "form-modes-plan",
+                (!plan.is_empty()).then(|| SharedString::from(plan.clone())),
+                *plan_open.read(cx),
+            )
+            .placeholder("Select a plan")
+            .width(px(448.))
+            .focus_handle(plan_focus)
+            .invalid(f.invalid("plan")),
+            |select, (value, label)| select.option(SelectOption::new(*value, *label)),
+        )
+        .on_open_change(move |next, _, cx| {
+            plan_open.update(cx, |open, cx| {
+                *open = *next;
+                cx.notify();
+            })
+        })
+        .on_change(form.on_change_with(field!(plan), |plan: &mut String, value: &SharedString| {
+            *plan = value.to_string()
+        }));
     let switch_mode = form.downgrade();
 
     div()
@@ -82,6 +110,7 @@ pub fn form_modes(window: &mut Window, cx: &mut App) -> impl IntoElement {
         )
         .child(f.field("email").label("Email").child(email))
         .child(f.field("username").label("Username").child(username))
+        .child(f.field("plan").label("Plan").child(plan))
         .child(
             div()
                 .flex()

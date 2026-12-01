@@ -5,8 +5,8 @@ use gpui::{
     ScrollHandle, SharedString, Window,
 };
 
-use crate::theme::ActiveTheme;
-use crate::ui::popover::{focus_when_mounted, Align, Popover, Side};
+use crate::theme::{focus_visible, ActiveTheme, FocusRing};
+use crate::ui::popover::{focus_when_mounted, return_focus, Align, Popover, Side};
 use crate::icons::{CHECK, CHEVRON_DOWN};
 
 type ChangeHandler = Rc<dyn Fn(&SharedString, &mut Window, &mut App) + 'static>;
@@ -202,6 +202,9 @@ impl RenderOnce for Select {
             window.on_next_frame(move |window, _| focus_when_mounted(list_focus, window));
         }
 
+        // Like CSS `:focus-visible`: the ring shows for keyboard use and after the form moves focus
+        // here, not after a click.
+        let trigger_focused = focus_visible(&trigger_focus, window, cx);
         let theme = cx.theme();
         let (accent, accent_fg, muted_fg, border, foreground) =
             (theme.accent, theme.accent_foreground, theme.muted_foreground, theme.border, theme.foreground);
@@ -226,11 +229,8 @@ impl RenderOnce for Select {
             SelectEntry::Option(option) => Some(option.label.clone()),
             _ => None,
         });
-        // Like CSS `:focus-visible`: the ring shows for keyboard use, not after a click.
-        let trigger_focused = trigger_focus.is_focused(window) && window.last_input_was_keyboard();
         let trigger = div()
             .id("select-trigger")
-            .when(!disabled, |this| this.track_focus(&trigger_focus))
             .flex()
             .items_center()
             .justify_between()
@@ -264,21 +264,7 @@ impl RenderOnce for Select {
                 }
             })
             .when(disabled, |this| this.opacity(0.5).cursor_not_allowed())
-            .when(!disabled, |this| {
-                let open_handler = on_open_change.clone();
-                let focus = trigger_focus.clone();
-                this.cursor_pointer()
-                    .hover(move |style| style.bg(accent))
-                    .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| window.focus(&focus, cx))
-                    .on_key_down(move |event, window, cx| {
-                        if !open && matches!(event.keystroke.key.as_str(), "down" | "up" | "enter" | "space") {
-                            if let Some(handler) = &open_handler {
-                                handler(&true, window, cx);
-                            }
-                            cx.stop_propagation();
-                        }
-                    })
-            })
+            .when(!disabled, |this| this.cursor_pointer().hover(move |style| style.bg(accent)))
             .child(match current {
                 Some(label) => div().truncate().child(label),
                 None => div().truncate().text_color(muted_fg).child(self.placeholder),
@@ -381,15 +367,40 @@ impl RenderOnce for Select {
                 .children(rows)
         };
 
-        Popover::new(self.id, open)
+        let popover = Popover::new(self.id, open)
             .side(Side::Bottom)
             .align(Align::Start)
             .width(self.width)
             .padded(false)
             .trigger(trigger)
-            .when_some(on_open_change.filter(|_| !disabled), |this, handler| {
-                this.on_open_change(move |open, window, cx| handler(open, window, cx))
+            .when_some(on_open_change.clone().filter(|_| !disabled), |this, handler| {
+                let focus = trigger_focus.clone();
+                this.on_open_change(move |open, window, cx| {
+                    handler(open, window, cx);
+                    return_focus(*open, &focus, window, cx);
+                })
             })
-            .child(list)
+            .child(list);
+
+        // The trigger's focus is tracked around the whole popover, which the list renders inside
+        // even though it floats elsewhere: focus in the list still counts as in the select, so
+        // a form doesn't see the select blur when it opens.
+        div()
+            .flex()
+            .when(!disabled, |this| {
+                let open_handler = on_open_change;
+                this.track_focus(&trigger_focus)
+                    .end_visible_focus_on_press(&trigger_focus, cx)
+                    .on_key_down(move |event, window, cx| {
+                        if !open && matches!(event.keystroke.key.as_str(), "down" | "up" | "enter" | "space") {
+                            if let Some(handler) = &open_handler {
+                                handler(&true, window, cx);
+                            }
+                            cx.stop_propagation();
+                        }
+                    })
+            })
+            .child(popover)
     }
 }
+

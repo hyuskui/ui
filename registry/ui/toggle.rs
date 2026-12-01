@@ -6,7 +6,7 @@ use gpui::{
     SpringConfig, Window,
 };
 
-use crate::theme::ActiveTheme;
+use crate::theme::{focus_visible, ActiveTheme, FocusRing};
 
 #[derive(Clone, Copy, Default, PartialEq)]
 pub enum ToggleVariant {
@@ -124,8 +124,9 @@ impl RenderOnce for Toggle {
         let ease = ease_state(key.clone(), window, cx);
         let hovered = ease.read(cx).hovered && !disabled;
         let focus = self.focus_handle.unwrap_or_else(|| ease.read(cx).focus.clone()).tab_stop(!disabled);
-        // Like CSS `:focus-visible`: the ring shows for keyboard use, not after a click.
-        let focus_visible = focus.is_focused(window) && window.last_input_was_keyboard();
+        // Like CSS `:focus-visible`: the ring shows for keyboard use and after the form moves focus
+        // here, not after a click.
+        let focus_visible = focus_visible(&focus, window, cx);
         // Hover wins over pressed, as before; the colors ease between all three states.
         let (bg, fg) = if hovered {
             (hover_bg, hover_fg)
@@ -153,7 +154,7 @@ impl RenderOnce for Toggle {
 
         let toggle = div()
             .id(self.id)
-            .when(!disabled, |this| this.track_focus(&focus))
+            .when(!disabled, |this| this.track_focus(&focus).end_visible_focus_on_press(&focus, cx))
             .flex()
             .flex_none()
             .items_center()

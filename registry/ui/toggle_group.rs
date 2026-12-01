@@ -1,12 +1,16 @@
-use std::{cell::Cell, rc::Rc, sync::Arc};
-
-use gpui::{
-    div, point, prelude::*, px, AnimationExt, AnyElement, App, BoxShadow, ElementId, Entity,
-    FocusHandle, FontWeight, Hsla, Interpolate, KeyDownEvent, Pixels, SpringAnimation,
-    SpringAnimationElement, SpringConfig, Window,
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    sync::Arc,
 };
 
-use crate::theme::ActiveTheme;
+use gpui::{
+    canvas, div, prelude::*, px, quad, AnimationExt, AnyElement, App, BorderStyle, Bounds, Corners,
+    ElementId, Entity, FocusHandle, FontWeight, Hsla, Interpolate, KeyDownEvent, Pixels,
+    SpringAnimation, SpringAnimationElement, SpringConfig, Window,
+};
+
+use crate::theme::{focus_visible, ActiveTheme, FocusRing};
 use crate::ui::toggle::{ToggleSize, ToggleVariant};
 
 type ChangeHandler = Rc<dyn Fn(&Vec<usize>, &mut Window, &mut App) + 'static>;
@@ -158,8 +162,9 @@ impl RenderOnce for ToggleGroup {
             .focus_handle
             .unwrap_or_else(|| roving.read(cx).focus.clone())
             .tab_stop(!disabled && count > 0);
-        // Like CSS `:focus-visible`: the ring shows for keyboard use, not after a click.
-        let focus_visible = focus.is_focused(window) && window.last_input_was_keyboard();
+        // Like CSS `:focus-visible`: the ring shows for keyboard use and after the form moves focus
+        // here, not after a click.
+        let focus_visible = focus_visible(&focus, window, cx);
         // Focus lands on the first pressed item, else the first, as in Radix.
         let active = roving
             .read(cx)
@@ -191,8 +196,7 @@ impl RenderOnce for ToggleGroup {
                 (clear, theme.foreground)
             };
             let target = Paint {
-                // GPUI paints a shadow's whole shape, so a ringed item needs an opaque fill.
-                bg: if ringed && bg.a == 0.0 { theme.background } else { bg },
+                bg,
                 fg,
                 border: match (outline, ringed) {
                     (true, true) => theme.ring,
@@ -233,15 +237,6 @@ impl RenderOnce for ToggleGroup {
                     } else {
                         this.border_y_1().border_r_1().when(first, |this| this.border_l_1())
                     }
-                })
-                .when(ringed, |this| {
-                    this.shadow(vec![BoxShadow {
-                        color: theme.ring.opacity(0.5),
-                        offset: point(px(0.), px(0.)),
-                        blur_radius: px(0.),
-                        spread_radius: px(3.),
-                        inset: false,
-                    }])
                 })
                 // Tracks hover even while disabled, so the flag is right once enabled.
                 .on_hover(track_hover(&ease))
@@ -285,9 +280,35 @@ impl RenderOnce for ToggleGroup {
             }
         });
 
+        // The ring is painted after every item, like shadcn's `focus-visible:z-10`: as the focused
+        // item's own shadow, the next item would paint over its edge.
+        let item_bounds: Rc<RefCell<Vec<Bounds<Pixels>>>> = Rc::default();
+        let ring = focus_visible.then(|| {
+            let (item_bounds, color) = (item_bounds.clone(), theme.ring.opacity(0.5));
+            let corners = item_corners(active, last, joined, vertical, radius);
+            canvas(
+                |_, _, _| {},
+                move |_, _, window, _| {
+                    if let Some(bounds) = item_bounds.borrow().get(active) {
+                        window.paint_quad(quad(
+                            bounds.dilate(RING_WIDTH),
+                            corners.map(|radius| if *radius > px(0.) { *radius + RING_WIDTH } else { px(0.) }),
+                            gpui::transparent_black(),
+                            RING_WIDTH,
+                            color,
+                            BorderStyle::Solid,
+                        ));
+                    }
+                },
+            )
+            .absolute()
+            .size_0()
+        });
+
         div()
+            .on_children_prepainted(move |bounds, _, _| *item_bounds.borrow_mut() = bounds)
             .id(self.id)
-            .when(!disabled, |this| this.track_focus(&focus))
+            .when(!disabled, |this| this.track_focus(&focus).end_visible_focus_on_press(&focus, cx))
             .when_some(keys, |this, keys| this.on_key_down(keys))
             .flex()
             .when(vertical, |this| this.flex_col().items_stretch())
@@ -298,6 +319,31 @@ impl RenderOnce for ToggleGroup {
             .when(outline && joined, |this| this.shadow_xs())
             .when(disabled, |this| this.opacity(0.5).cursor_not_allowed())
             .children(items)
+            .children(ring)
+    }
+}
+
+/// How far the focus ring reaches outside an item, like shadcn's `ring-[3px]`.
+const RING_WIDTH: Pixels = px(3.0);
+
+/// Item `ix`'s corner radii: joined items round only the group's outer corners.
+fn item_corners(ix: usize, last: usize, joined: bool, vertical: bool, radius: Pixels) -> Corners<Pixels> {
+    let (zero, first, end) = (px(0.), ix == 0, ix == last);
+    let pick = |rounded: bool| if rounded { radius } else { zero };
+    match (joined, vertical) {
+        (false, _) => Corners::all(radius),
+        (true, false) => Corners {
+            top_left: pick(first),
+            bottom_left: pick(first),
+            top_right: pick(end),
+            bottom_right: pick(end),
+        },
+        (true, true) => Corners {
+            top_left: pick(first),
+            top_right: pick(first),
+            bottom_left: pick(end),
+            bottom_right: pick(end),
+        },
     }
 }
 

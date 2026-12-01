@@ -5,9 +5,9 @@ use gpui::{
     SharedString, Window,
 };
 
-use crate::theme::ActiveTheme;
+use crate::theme::{focus_visible, ActiveTheme, FocusRing};
 use crate::ui::calendar::{Calendar, CivilDate, Weekday, CALENDAR_WIDTH};
-use crate::ui::popover::{Align, Popover, Side};
+use crate::ui::popover::{return_focus, Align, Popover, Side};
 use crate::icons::CALENDAR;
 
 type DateHandler = Rc<dyn Fn(&CivilDate, &mut Window, &mut App) + 'static>;
@@ -128,8 +128,9 @@ impl RenderOnce for DatePicker {
                 window.use_keyed_state(key, cx, |_, cx| cx.focus_handle()).read(cx).clone()
             })
             .tab_stop(true);
-        // Like CSS `:focus-visible`: the ring shows for keyboard use, not after a click.
-        let focus_visible = focus.is_focused(window) && window.last_input_was_keyboard();
+        // Like CSS `:focus-visible`: the ring shows for keyboard use and after the form moves focus
+        // here, not after a click.
+        let focus_visible = focus_visible(&focus, window, cx);
         let theme = cx.theme();
         let ring = if self.invalid {
             Some(theme.destructive.opacity(0.2))
@@ -150,17 +151,6 @@ impl RenderOnce for DatePicker {
         // Styled like an outline button; `Button` takes only a text label, not an icon.
         let trigger = div()
             .id("date-picker-trigger")
-            .track_focus(&focus)
-            .on_key_down(move |event: &KeyDownEvent, window, cx| {
-                // Opening moves focus into the calendar, so the key's release can't also click
-                // the trigger and close it again.
-                if !open && matches!(event.keystroke.key.as_str(), "down" | "enter" | "space") {
-                    if let Some(handler) = &open_handler {
-                        handler(&true, window, cx);
-                    }
-                    cx.stop_propagation();
-                }
-            })
             .flex()
             .items_center()
             .gap_2()
@@ -223,8 +213,30 @@ impl RenderOnce for DatePicker {
             .trigger(trigger)
             .child(calendar);
         if let Some(handler) = self.on_open_change {
-            popover = popover.on_open_change(move |open, window, cx| handler(open, window, cx));
+            let focus = focus.clone();
+            popover = popover.on_open_change(move |open, window, cx| {
+                handler(open, window, cx);
+                return_focus(*open, &focus, window, cx);
+            });
         }
-        popover
+
+        // The trigger's focus is tracked around the whole popover, which the calendar renders
+        // inside even though it floats elsewhere: focus in the calendar still counts as in the
+        // picker, so a form doesn't see it blur when it opens.
+        div()
+            .flex()
+            .track_focus(&focus)
+            .end_visible_focus_on_press(&focus, cx)
+            .on_key_down(move |event: &KeyDownEvent, window, cx| {
+                // Opening moves focus into the calendar, so the key's release can't also click
+                // the trigger and close it again.
+                if !open && matches!(event.keystroke.key.as_str(), "down" | "enter" | "space") {
+                    if let Some(handler) = &open_handler {
+                        handler(&true, window, cx);
+                    }
+                    cx.stop_propagation();
+                }
+            })
+            .child(popover)
     }
 }

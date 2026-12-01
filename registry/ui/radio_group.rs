@@ -5,7 +5,7 @@ use gpui::{
     Hsla, Interpolate, KeyDownEvent, SharedString, SpringAnimation, SpringConfig, Window,
 };
 
-use crate::theme::ActiveTheme;
+use crate::theme::{focus_visible, ActiveTheme, FocusRing};
 
 /// shadcn's 150ms `transition-[color,box-shadow]` as a critically damped spring.
 const EASE: SpringConfig = SpringConfig::new(900.0, 60.0, 1.0);
@@ -146,8 +146,9 @@ impl RenderOnce for RadioGroup {
                 window.use_keyed_state(key, cx, |_, cx| cx.focus_handle()).read(cx).clone()
             })
             .tab_stop(!enabled.is_empty());
-        // Like CSS `:focus-visible`: the ring shows for keyboard use, not after a click.
-        let focus_visible = focus.is_focused(window) && window.last_input_was_keyboard();
+        // Like CSS `:focus-visible`: the ring shows for keyboard use and after the form moves focus
+        // here, not after a click.
+        let focus_visible = focus_visible(&focus, window, cx);
         let focused_option = self
             .selected
             .filter(|ix| enabled.contains(ix))
@@ -307,7 +308,7 @@ impl RenderOnce for RadioGroup {
 
         div()
             .id(self.id)
-            .when(focused_option.is_some(), |this| this.track_focus(&focus))
+            .when(focused_option.is_some(), |this| this.track_focus(&focus).end_visible_focus_on_press(&focus, cx))
             .when_some(keys, |this, keys| this.on_key_down(keys))
             .flex()
             .when(self.horizontal, |this| this.flex_row().gap_6())

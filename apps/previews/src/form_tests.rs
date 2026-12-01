@@ -445,3 +445,297 @@ fn handle_submit_with_does_not_replace_the_forms_handlers(cx: &mut TestAppContex
     cx.update(|window, cx| form.update(cx, |form, cx| form.submit(window, cx)));
     assert_eq!((own.get(), button.get()), (1, 1));
 }
+
+/// Renders a field the way hyuskui's select, combobox and date picker do: the field's focus
+/// handle tracks a wrapper around a `Popover`, whose list renders deferred inside it. A second
+/// field takes focus when the user leaves.
+struct PopupFields {
+    form: Entity<Form<Values>>,
+    list: FocusHandle,
+    open: bool,
+}
+
+impl gpui::Render for PopupFields {
+    fn render(&mut self, window: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
+        use gpui::{div, px, InteractiveElement as _, ParentElement as _, Styled as _};
+        let plan = self.form.focus_handle(&field!(plan), window, cx);
+        let agree = self.form.focus_handle(&field!(agree), window, cx);
+        div()
+            .size_full()
+            .child(
+                div().flex().track_focus(&plan).child(
+                    crate::ui::popover::Popover::new("plan-popover", self.open)
+                        .trigger(div().w(px(80.)).h(px(20.)).child("Plan"))
+                        .child(div().track_focus(&self.list).child("Pro")),
+                ),
+            )
+            .child(div().track_focus(&agree).child("Agree"))
+    }
+}
+
+/// Draws a few frames, so focus changes reach their listeners and deferred content mounts.
+/// GPUI reports focus only in the active window.
+fn redraw(cx: &mut VisualTestContext) {
+    cx.update(|window, _| window.activate_window());
+    for _ in 0..3 {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+}
+
+#[gpui::test]
+fn focus_inside_a_fields_popup_is_not_a_blur(cx: &mut TestAppContext) {
+    cx.update(crate::theme::init);
+    let schema = Schema::<Values>::new().field(field!(plan), crate::ui::form::optional().required("Pick a plan."));
+    let form = cx.update(|cx| cx.new(|_| Form::new(Values::default()).schema(schema).mode(Mode::OnBlur)));
+    let view_form = form.clone();
+    let (view, cx) = cx.add_window_view(move |_, cx| PopupFields {
+        form: view_form,
+        list: cx.focus_handle(),
+        open: false,
+    });
+    let plan = cx.update(|window, cx| form.focus_handle(&field!(plan), window, cx));
+    cx.update(|window, cx| window.focus(&plan, cx));
+    redraw(cx);
+    view.update(cx, |view, cx| {
+        view.open = true;
+        cx.notify();
+    });
+    redraw(cx);
+    // Opening the list moves focus into it, which is still inside the field.
+    let list = view.read_with(cx, |view, _| view.list.clone());
+    cx.update(|window, cx| window.focus(&list, cx));
+    redraw(cx);
+    cx.update(|window, cx| {
+        assert!(list.is_focused(window) && plan.contains_focused(window, cx));
+        let form = form.read(cx);
+        assert!(!form.touched("plan") && !form.invalid("plan"));
+    });
+
+    // Leaving for another field is the blur: touched, and validated in OnBlur mode.
+    view.update(cx, |view, cx| {
+        view.open = false;
+        cx.notify();
+    });
+    let agree = cx.update(|window, cx| form.focus_handle(&field!(agree), window, cx));
+    cx.update(|window, cx| window.focus(&agree, cx));
+    redraw(cx);
+    cx.update(|_, cx| {
+        let form = form.read(cx);
+        assert!(form.touched("plan"));
+        assert_eq!(form.error("plan").as_deref(), Some("Pick a plan."));
+    });
+}
+
+struct NameField {
+    input: Entity<crate::ui::input::TextInput>,
+    button: FocusHandle,
+}
+
+impl gpui::Render for NameField {
+    fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
+        use gpui::{div, InteractiveElement as _, ParentElement as _};
+        div().child(self.input.clone()).child(div().track_focus(&self.button).child("Save"))
+    }
+}
+
+#[gpui::test]
+fn a_pointer_submit_blurs_the_focused_field(cx: &mut TestAppContext) {
+    cx.update(crate::theme::init);
+    let form = cx.update(|cx| cx.new(|_| Form::new(Values::default()).schema(schema()).mode(Mode::OnTouched)));
+    let view_form = form.clone();
+    let (view, cx) = cx.add_window_view(move |window, cx| NameField {
+        input: view_form.input(field!(name), window, cx, |input| input),
+        button: cx.focus_handle(),
+    });
+    let (input, button) = view.read_with(cx, |view, _| (view.input.clone(), view.button.clone()));
+    let click = form.handle_submit();
+
+    // Enter in the field submits without leaving it, so it isn't touched, as in a browser.
+    let handle = cx.update(|_, cx| gpui::Focusable::focus_handle(input.read(cx), cx));
+    cx.update(|window, cx| window.focus(&handle, cx));
+    redraw(cx);
+    cx.update(|window, cx| form.update(cx, |form, cx| form.submit(window, cx)));
+    redraw(cx);
+    assert!(!cx.update(|_, cx| form.read(cx).touched("name")));
+
+    // A mouse press on Save moves focus to it, and the failed submit moves focus straight back,
+    // all within one frame. The field still blurred, so it is touched, as react-hook-form's
+    // onBlur would have marked it.
+    cx.update(|window, cx| {
+        window.focus(&button, cx);
+        click(&gpui::ClickEvent::Mouse(Default::default()), window, cx);
+    });
+    redraw(cx);
+    cx.update(|window, cx| {
+        assert!(handle.is_focused(window));
+        let form = form.read(cx);
+        assert_eq!(form.touched_fields(), ["name"]);
+        assert_eq!(form.submit_count(), 2);
+    });
+    // Submitted, so the field revalidates on change and the error clears once it's fixed.
+    cx.update(|window, cx| form.update(cx, |form, cx| form.set_value(&field!(name), "alice".to_string(), window, cx)));
+    assert!(!cx.update(|_, cx| form.read(cx).invalid("name")));
+}
+
+#[gpui::test]
+fn set_focus_reaches_array_row_controls_and_owned_handles(cx: &mut TestAppContext) {
+    let cx = cx.add_empty_window();
+    let form = cx.update(|_, cx| {
+        cx.new(|_| {
+            Form::new(Values {
+                rows: rows(&["a@b.co", "c@d.co", "e@f.co"]),
+                ..Values::default()
+            })
+            .schema(schema())
+        })
+    });
+    let handles = |cx: &mut VisualTestContext| -> Vec<FocusHandle> {
+        cx.update(|window, cx| {
+            let keys = form.read(cx).keys(&field!(rows));
+            keys.into_iter()
+                .enumerate()
+                .map(|(ix, key)| form.item_focus_handle(key, &field!(rows[ix].email), window, cx))
+                .collect()
+        })
+    };
+    let before = handles(cx);
+    form.update(cx, |form, cx| form.swap(&field!(rows), 0, 2, cx));
+    // Each row keeps its handle; set_focus finds it by the row's new path.
+    assert_eq!(handles(cx), [before[2].clone(), before[1].clone(), before[0].clone()]);
+    assert!(cx.update(|window, cx| form.set_focus("rows.0.email", window, cx)));
+    assert!(cx.update(|window, _| before[2].is_focused(window)));
+
+    form.update(cx, |form, cx| form.remove(&field!(rows), 0, cx));
+    assert!(!cx.update(|window, cx| form.set_focus("rows.2.email", window, cx)));
+    assert!(cx.update(|window, cx| form.set_focus("rows.1.email", window, cx)));
+    assert!(cx.update(|window, _| before[0].is_focused(window)));
+
+    // A failed submit focuses the row with the bad value.
+    cx.update(|window, cx| {
+        form.update(cx, |form, cx| {
+            form.set_value(&field!(rows[1].email), "bad".to_string(), window, cx);
+            form.set_value(&field!(name), "alice".to_string(), window, cx);
+        })
+    });
+    cx.update(|window, cx| form.set_focus("rows.0.email", window, cx));
+    cx.update(|window, cx| form.update(cx, |form, cx| form.submit(window, cx)));
+    assert!(cx.update(|window, _| before[0].is_focused(window)));
+
+    // A control that owns its handle, like an OTP input, registers it.
+    let otp = cx.update(|_, cx| cx.new(|cx| crate::ui::input_otp::InputOtp::new(6, cx)));
+    let otp_handle = cx.update(|_, cx| gpui::Focusable::focus_handle(otp.read(cx), cx));
+    cx.update(|window, cx| form.register_focus(&field!(name), otp_handle.clone(), window, cx));
+    assert!(cx.update(|window, cx| form.set_focus("name", window, cx)));
+    assert!(cx.update(|window, _| otp_handle.is_focused(window)));
+}
+
+#[gpui::test]
+fn reset_keep_dirty_values_keeps_what_the_user_changed(cx: &mut TestAppContext) {
+    let cx = cx.add_empty_window();
+    let form = cx.update(|_, cx| {
+        cx.new(|_| Form::new(Values { rows: rows(&["a@b.co", "c@d.co"]), ..Values::default() }).schema(schema()))
+    });
+    cx.update(|window, cx| {
+        form.update(cx, |form, cx| {
+            form.set_value(&field!(name), "typed".to_string(), window, cx);
+            form.set_value(&field!(rows[1].email), "mine@x.co".to_string(), window, cx);
+        })
+    });
+    let server = Values {
+        name: "server".into(),
+        rows: rows(&["s1@x.co", "s2@x.co", "s3@x.co"]),
+        plan: Some("pro".into()),
+        agree: true,
+    };
+    let options = ResetOptions { keep_dirty_values: true, ..Default::default() };
+    cx.update(|window, cx| form.update(cx, |form, cx| form.reset_with(Some(server.clone()), options, window, cx)));
+    cx.update(|_, cx| {
+        let form = form.read(cx);
+        let values = form.values();
+        assert_eq!(values.name, "typed");
+        assert_eq!(values.rows, rows(&["s1@x.co", "mine@x.co", "s3@x.co"]));
+        assert_eq!((values.plan.as_deref(), values.agree), (Some("pro"), true));
+        assert_eq!(form.default_values(), &server);
+        assert_eq!(form.dirty_fields(), ["name", "rows.1.email"]);
+    });
+
+    // Once rows have moved, a dirty row field goes with its whole array.
+    form.update(cx, |form, cx| form.swap(&field!(rows), 0, 1, cx));
+    let newer = Values { rows: rows(&["n@x.co"]), ..server.clone() };
+    cx.update(|window, cx| form.update(cx, |form, cx| form.reset_with(Some(newer), options, window, cx)));
+    cx.update(|_, cx| {
+        let values = form.read(cx).values().clone();
+        assert_eq!(values.rows, rows(&["mine@x.co", "s1@x.co", "s3@x.co"]));
+        assert_eq!(values.name, "typed");
+    });
+}
+
+#[gpui::test]
+fn delay_error_does_not_hold_back_submit_errors(cx: &mut TestAppContext) {
+    let cx = cx.add_empty_window();
+    let form = new_form(cx, |form| form.mode(Mode::OnChange).delay_error(Duration::from_millis(300)));
+    cx.update(|window, cx| form.update(cx, |form, cx| form.set_value(&field!(name), "a".to_string(), window, cx)));
+    assert!(!cx.update(|_, cx| form.read(cx).invalid("name")));
+    // Like react-hook-form, whose handleSubmit sets errors directly: they show at once.
+    cx.update(|window, cx| form.update(cx, |form, cx| form.submit(window, cx)));
+    assert_eq!(errors(&form, cx), [("name".into(), "Too short.".into()), ("rows".into(), "Add a row.".into())]);
+    // trigger is just as direct.
+    form.update(cx, |form, cx| form.clear_errors(cx));
+    assert_eq!(form.update(cx, |form, cx| form.trigger("name", cx).now()), Some(false));
+    assert!(cx.update(|_, cx| form.read(cx).invalid("name")));
+
+    // Revalidating on change after the submit still waits before a new error shows.
+    cx.update(|window, cx| form.update(cx, |form, cx| form.set_value(&field!(name), "abc".to_string(), window, cx)));
+    assert!(!cx.update(|_, cx| form.read(cx).invalid("name")));
+    cx.update(|window, cx| form.update(cx, |form, cx| form.set_value(&field!(name), "a bc".to_string(), window, cx)));
+    assert!(!cx.update(|_, cx| form.read(cx).invalid("name")));
+    cx.executor().advance_clock(Duration::from_millis(350));
+    cx.run_until_parked();
+    assert_eq!(cx.update(|_, cx| form.read(cx).error("name")).as_deref(), Some("No spaces."));
+}
+
+#[gpui::test]
+fn async_checks_on_one_field_run_in_order(cx: &mut TestAppContext) {
+    use std::{cell::RefCell, rc::Rc};
+    let cx = cx.add_empty_window();
+    let log = Rc::new(RefCell::new(Vec::<&'static str>::new()));
+    let run = |criteria: CriteriaMode, cx: &mut VisualTestContext| -> Vec<String> {
+        let (first, second) = (log.clone(), log.clone());
+        let schema = Schema::<Values>::new()
+            .field_async(field!(name), move |_: String, cx| {
+                let log = first.clone();
+                async move {
+                    log.borrow_mut().push("first started");
+                    cx.background_executor().timer(Duration::from_millis(100)).await;
+                    log.borrow_mut().push("first done");
+                    Err("Taken.".into())
+                }
+            })
+            .field_async(field!(name), move |_: String, _| {
+                let log = second.clone();
+                async move {
+                    log.borrow_mut().push("second started");
+                    Err("Reserved.".into())
+                }
+            });
+        let form = cx.update(|_, cx| cx.new(|_| Form::new(Values::default()).schema(schema).criteria_mode(criteria)));
+        form.update(cx, |form, cx| {
+            form.trigger("name", cx);
+        });
+        cx.executor().advance_clock(Duration::from_millis(50));
+        cx.run_until_parked();
+        // Like react-hook-form's `validate: { a, b }`: one at a time, in order.
+        assert_eq!(*log.borrow(), ["first started"]);
+        cx.executor().advance_clock(Duration::from_millis(100));
+        cx.run_until_parked();
+        cx.update(|_, cx| form.read(cx).error_messages("name").iter().map(|m| m.to_string()).collect())
+    };
+    // The first failure ends the run, as in react-hook-form's built-in validation.
+    assert_eq!(run(CriteriaMode::FirstError, cx), ["Taken."]);
+    assert_eq!(*log.borrow(), ["first started", "first done"]);
+    log.borrow_mut().clear();
+    // With every criterion wanted, the rest run after it.
+    assert_eq!(run(CriteriaMode::All, cx), ["Taken.", "Reserved."]);
+    assert_eq!(*log.borrow(), ["first started", "first done", "second started"]);
+}

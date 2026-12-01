@@ -5,7 +5,7 @@ use gpui::{
     KeyDownEvent, MouseButton, Pixels, Point, SpringAnimation, SpringConfig, SpringPlayback, Window,
 };
 
-use crate::theme::ActiveTheme;
+use crate::theme::{focus_visible, ActiveTheme, FocusRing};
 
 type ChangeHandler = Rc<dyn Fn(&f32, &mut Window, &mut App) + 'static>;
 type ValuesChangeHandler = Rc<dyn Fn(&Vec<f32>, &mut Window, &mut App) + 'static>;
@@ -221,7 +221,8 @@ impl RenderOnce for Slider {
             (state.focus.clone(), state.active.min(values.len() - 1), state.hovered)
         };
         let focus = self.focus_handle.unwrap_or(focus).tab_stop(!disabled);
-        let keyboard_focused = focus.is_focused(window) && window.last_input_was_keyboard();
+        // Like CSS `:focus-visible`: for keyboard use and after the form moves focus here.
+        let keyboard_focused = focus_visible(&focus, window, cx);
 
         let theme = cx.theme();
         let ring = theme.ring.opacity(0.5);
@@ -375,7 +376,7 @@ impl RenderOnce for Slider {
                 }
             })
             .id(self.id.clone())
-            .when(!disabled, |this| this.track_focus(&focus))
+            .when(!disabled, |this| this.track_focus(&focus).end_visible_focus_on_press(&focus, cx))
             .relative()
             .flex()
             .items_center()

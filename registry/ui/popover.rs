@@ -59,6 +59,15 @@ pub fn focus_when_mounted(focus: FocusHandle, window: &Window) {
     });
 }
 
+/// Call from `on_open_change` when the trigger's focus handle is tracked around the whole
+/// popover: if it closes with focus inside the content (Escape, or a press outside that focused
+/// nothing), focus goes back to the trigger, as Radix does.
+pub fn return_focus(open: bool, trigger: &FocusHandle, window: &mut Window, cx: &mut App) {
+    if !open && trigger.contains_focused(window, cx) && !trigger.is_focused(window) {
+        window.focus(trigger, cx);
+    }
+}
+
 /// How far content travels in from its trigger as it opens, like shadcn's `slide-in-from-*-2`.
 pub const SLIDE_IN: Pixels = px(8.0);
 /// GPUI can't scale an element, so `zoom-in-95` / `zoom-out-95` are drawn as the content's

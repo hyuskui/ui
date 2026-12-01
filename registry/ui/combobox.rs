@@ -5,9 +5,9 @@ use gpui::{
     KeyDownEvent, Pixels, SharedString, Window,
 };
 
-use crate::theme::ActiveTheme;
+use crate::theme::{focus_visible, ActiveTheme, FocusRing};
 use crate::ui::command::{Command, CommandGroup, CommandItem};
-use crate::ui::popover::{Align, Popover, Side};
+use crate::ui::popover::{return_focus, Align, Popover, Side};
 use crate::icons::CHEVRONS_UP_DOWN;
 
 type ChangeHandler = Rc<dyn Fn(&SharedString, &mut Window, &mut App) + 'static>;
@@ -131,8 +131,9 @@ impl RenderOnce for Combobox {
                 window.use_keyed_state(key, cx, |_, cx| cx.focus_handle()).read(cx).clone()
             })
             .tab_stop(!disabled);
-        // Like CSS `:focus-visible`: the ring shows for keyboard use, not after a click.
-        let focus_visible = focus.is_focused(window) && window.last_input_was_keyboard();
+        // Like CSS `:focus-visible`: the ring shows for keyboard use and after the form moves focus
+        // here, not after a click.
+        let focus_visible = focus_visible(&focus, window, cx);
         let theme = cx.theme();
         let current = self
             .value
@@ -148,7 +149,6 @@ impl RenderOnce for Combobox {
         };
         let trigger = div()
             .id("combobox-trigger")
-            .when(!disabled, |this| this.track_focus(&focus))
             .flex()
             .items_center()
             .justify_between()
@@ -182,19 +182,7 @@ impl RenderOnce for Combobox {
             .when(disabled, |this| this.opacity(0.5).cursor_not_allowed())
             .when(!disabled, |this| {
                 let hover_bg = theme.accent;
-                let open_handler = on_open_change.clone();
-                this.cursor_pointer()
-                    .hover(move |style| style.bg(hover_bg))
-                    .on_key_down(move |event: &KeyDownEvent, window, cx| {
-                        // Opening moves focus into the search box, so the key's release can't
-                        // also click the trigger and close the list again.
-                        if !open && matches!(event.keystroke.key.as_str(), "down" | "enter" | "space") {
-                            if let Some(handler) = &open_handler {
-                                handler(&true, window, cx);
-                            }
-                            cx.stop_propagation();
-                        }
-                    })
+                this.cursor_pointer().hover(move |style| style.bg(hover_bg))
             })
             .child(div().truncate().child(current.unwrap_or(self.placeholder)))
             .child(
@@ -228,15 +216,40 @@ impl RenderOnce for Combobox {
             .auto_focus(true)
             .group(CommandGroup::untitled().items(items));
 
-        Popover::new(self.id, open)
+        let popover = Popover::new(self.id, open)
             .side(Side::Bottom)
             .align(Align::Start)
             .width(self.width)
             .padded(false)
             .trigger(trigger)
-            .when_some(on_open_change.filter(|_| !disabled), |this, handler| {
-                this.on_open_change(move |open, window, cx| handler(open, window, cx))
+            .when_some(on_open_change.clone().filter(|_| !disabled), |this, handler| {
+                let focus = focus.clone();
+                this.on_open_change(move |open, window, cx| {
+                    handler(open, window, cx);
+                    return_focus(*open, &focus, window, cx);
+                })
             })
-            .child(command)
+            .child(command);
+
+        // The trigger's focus is tracked around the whole popover, which the list renders inside
+        // even though it floats elsewhere: typing in the search box still counts as being in the
+        // combobox, so a form doesn't see it blur when it opens.
+        div()
+            .flex()
+            .when(!disabled, |this| {
+                this.track_focus(&focus)
+                    .end_visible_focus_on_press(&focus, cx)
+                    .on_key_down(move |event: &KeyDownEvent, window, cx| {
+                        // Opening moves focus into the search box, so the key's release can't
+                        // also click the trigger and close the list again.
+                        if !open && matches!(event.keystroke.key.as_str(), "down" | "enter" | "space") {
+                            if let Some(handler) = &on_open_change {
+                                handler(&true, window, cx);
+                            }
+                            cx.stop_propagation();
+                        }
+                    })
+            })
+            .child(popover)
     }
 }

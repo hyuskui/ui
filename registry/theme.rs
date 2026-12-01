@@ -5,7 +5,7 @@
 // Not every app uses every token.
 #![allow(dead_code)]
 
-use gpui::{hsla, App, Global, Hsla, Pixels, px};
+use gpui::{hsla, px, App, FocusHandle, Global, Hsla, InteractiveElement, Pixels, WeakFocusHandle, Window};
 
 #[derive(Clone, Debug)]
 pub struct Theme {
@@ -95,7 +95,6 @@ impl ActiveTheme for App {
     }
 }
 
-/// Call once at startup, before opening a window.
 /// How many full-window layers (modals, sheets, drawers, toasts) drew this frame. Apps can
 /// ignore it. A host that shows a GPUI view in a smaller frame, like the docs site's previews,
 /// reads it to grow the frame to the whole page while an overlay is up.
@@ -109,6 +108,51 @@ pub fn mark_overlay(cx: &mut App) {
     cx.default_global::<OverlayCount>().0 += 1;
 }
 
+/// The control code focused with [`focus_visibly`]. Its focus ring shows even though the pointer
+/// was used last, until the next pointer press.
+#[derive(Default)]
+struct VisibleFocus(Option<WeakFocusHandle>);
+
+impl Global for VisibleFocus {}
+
+/// Focuses `handle` and shows its focus ring, as a browser does when a script moves focus after
+/// keyboard use. A form's `set_focus` uses it, so focus moved to an error is easy to find.
+pub fn focus_visibly(handle: &FocusHandle, window: &mut Window, cx: &mut App) {
+    window.focus(handle, cx);
+    cx.set_global(VisibleFocus(Some(handle.downgrade())));
+}
+
+/// Whether a control draws its focus ring, like CSS `:focus-visible`: it has focus, and the
+/// keyboard was used last or code moved focus there with [`focus_visibly`].
+pub fn focus_visible(handle: &FocusHandle, window: &Window, cx: &App) -> bool {
+    handle.is_focused(window) && (window.last_input_was_keyboard() || focused_visibly(handle, cx))
+}
+
+fn focused_visibly(handle: &FocusHandle, cx: &App) -> bool {
+    cx.try_global::<VisibleFocus>()
+        .and_then(|focus| focus.0.as_ref()?.upgrade())
+        .is_some_and(|focused| &focused == handle)
+}
+
+/// Ends a ring from [`focus_visibly`] on the next pointer press, inside the control or out, as
+/// `:focus-visible` ends. Focusable controls add it to the element that tracks their focus.
+pub trait FocusRing: InteractiveElement {
+    fn end_visible_focus_on_press(self, handle: &FocusHandle, cx: &App) -> Self {
+        if !focused_visibly(handle, cx) {
+            return self;
+        }
+        let end = |window: &mut Window, cx: &mut App| {
+            cx.set_global(VisibleFocus(None));
+            window.refresh();
+        };
+        self.capture_any_mouse_down(move |_, window, cx| end(window, cx))
+            .on_mouse_down_out(move |_, window, cx| end(window, cx))
+    }
+}
+
+impl<E: InteractiveElement> FocusRing for E {}
+
+/// Call once at startup, before opening a window.
 pub fn init(cx: &mut App) {
     cx.set_global(Theme::light());
 }

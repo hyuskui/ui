@@ -34,6 +34,7 @@ use gpui::{
     SharedString, Subscription, Task, Window,
 };
 
+use crate::theme::focus_visibly;
 use crate::ui::field::Field;
 use crate::ui::input::{InputEvent, TextInput};
 
@@ -46,6 +47,9 @@ type InvalidHandler = Rc<dyn Fn(&[Issue], &mut Window, &mut App)>;
 type CheckFuture = Pin<Box<dyn Future<Output = Result<(), SharedString>>>>;
 type AsyncCheck<T> = Rc<dyn Fn(&T, AsyncApp) -> CheckFuture>;
 type LoadFuture<T> = Pin<Box<dyn Future<Output = T>>>;
+/// Swaps one field's value between two `T`s, so `keep_dirty_values` can carry a dirty value
+/// into new values without `V: Clone`.
+type Swap<T> = Rc<dyn Fn(&mut T, &mut T)>;
 
 // Pinning the closures' signatures here is what lets them borrow from their argument.
 fn getter<T, V>(get: impl Fn(&T) -> Option<&V> + 'static) -> Getter<T, V> {
@@ -599,6 +603,9 @@ pub struct ResetOptions {
     /// Keep the submit count and submit state.
     pub keep_submit_count: bool,
     pub keep_touched: bool,
+    /// Keep the values of dirty fields (and their dirty state); the other fields take the new
+    /// values. Like `keepDirtyValues`, for refreshing a form from the server while the user edits.
+    pub keep_dirty_values: bool,
 }
 
 /// What [`Form::reset_field`] keeps, like react-hook-form's `resetField` options.
@@ -754,7 +761,7 @@ struct Binding<T> {
     /// The row moved and `path` still points at its old index, so its text mustn't be synced.
     stale: bool,
     input: Entity<TextInput>,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 /// Another control's focus handle, registered by [`FormExt::focus_handle`].
@@ -762,7 +769,7 @@ struct FocusBinding {
     key: SharedString,
     name: SharedString,
     handle: FocusHandle,
-    _blur: Subscription,
+    _subscriptions: [Subscription; 2],
 }
 
 /// Marks the binding keys of inputs inside array items.
@@ -795,6 +802,10 @@ pub struct Form<T> {
     state: SubmitState,
     bindings: Vec<Binding<T>>,
     focus: Vec<FocusBinding>,
+    /// The binding key of the field that has focus, as of the last frame.
+    focused: Option<SharedString>,
+    /// How to carry each dirty field's value into new values, for `keep_dirty_values`.
+    swaps: HashMap<SharedString, Swap<T>>,
     item_keys: HashMap<SharedString, Vec<u64>>,
     next_item_key: u64,
     /// Running async checks by field, with the run number that tells a stale result apart.
@@ -834,6 +845,8 @@ impl<T: Clone + PartialEq + 'static> Form<T> {
             state: SubmitState::Idle,
             bindings: Vec::new(),
             focus: Vec::new(),
+            focused: None,
+            swaps: HashMap::new(),
             item_keys: HashMap::new(),
             next_item_key: FIRST_ITEM_KEY,
             validating: HashMap::new(),
@@ -1251,11 +1264,13 @@ impl<T: Clone + PartialEq + 'static> Form<T> {
 
     /// Moves focus to a field's control, like react-hook-form's `setFocus`. Works for any
     /// control bound with [`FormExt::input`] or given a handle from [`FormExt::focus_handle`].
-    /// Returns whether the field had one.
+    /// Returns whether the field had one. The control shows its focus ring even after a click,
+    /// as a browser does for focus a script moves after keyboard use, so the user sees where
+    /// focus went.
     pub fn set_focus(&self, name: &str, window: &mut Window, cx: &mut App) -> bool {
         match self.focus_handle_for(name, cx) {
             Some(handle) => {
-                window.focus(&handle, cx);
+                focus_visibly(&handle, window, cx);
                 true
             }
             None => false,
@@ -1397,22 +1412,32 @@ impl<T: Clone + PartialEq + 'static> Form<T> {
     /// react-hook-form's `reset(values, options)`. `None` resets to the current defaults.
     pub fn reset_with(&mut self, values: Option<T>, options: ResetOptions, window: &mut Window, cx: &mut Context<Self>) {
         self.task = None;
-        if let Some(values) = values {
-            if !options.keep_defaults {
-                self.defaults = values.clone();
+        let next = match values {
+            Some(values) => {
+                if !options.keep_defaults {
+                    self.defaults = values.clone();
+                }
+                values
             }
-            if !options.keep_values {
-                self.values = values;
+            None => self.defaults.clone(),
+        };
+        // Arrays carried over whole keep their row keys, inputs and focus handles.
+        let mut kept_arrays = HashSet::new();
+        if !options.keep_values {
+            let mut next = next;
+            if options.keep_dirty_values {
+                let kept = self.keep_dirty_into(&mut next);
+                self.dirty.retain(|name| kept.iter().any(|path| is_within(name, path)));
+                kept_arrays = self.item_keys.keys().filter(|array| kept.contains(*array)).cloned().collect();
             }
-        } else if !options.keep_values {
-            self.values = self.defaults.clone();
+            self.values = next;
         }
         if !options.keep_errors {
             self.errors.clear();
             self.delayed.clear();
             self.form_error = None;
         }
-        if !options.keep_dirty {
+        if !options.keep_dirty && !options.keep_dirty_values {
             self.dirty.clear();
         }
         if !options.keep_touched {
@@ -1427,10 +1452,13 @@ impl<T: Clone + PartialEq + 'static> Form<T> {
         self.validating.clear();
         self.settle_waiters();
         if !options.keep_values {
-            self.item_keys.clear();
+            self.item_keys.retain(|array, _| kept_arrays.contains(array));
             // Array rows go back to the new values' keys, so their inputs are made afresh.
-            self.bindings.retain(|binding| !binding.key.starts_with(ITEM_KEY_PREFIX));
-            self.focus.retain(|binding| !binding.key.starts_with(ITEM_KEY_PREFIX));
+            let in_kept = |name: &SharedString| kept_arrays.iter().any(|array| is_within(name, array));
+            self.bindings
+                .retain(|binding| !binding.key.starts_with(ITEM_KEY_PREFIX) || in_kept(&binding.name));
+            self.focus
+                .retain(|binding| !binding.key.starts_with(ITEM_KEY_PREFIX) || in_kept(&binding.name));
         }
         self.sync_inputs(window, cx);
         self.sync_invalid(cx);
@@ -1443,6 +1471,39 @@ impl<T: Clone + PartialEq + 'static> Form<T> {
     /// source changes, such as when a query returns.
     pub fn set_values(&mut self, values: T, window: &mut Window, cx: &mut Context<Self>) {
         self.reset_with(Some(values), ResetOptions::default(), window, cx);
+    }
+
+    /// Moves each dirty field's current value into `next`, for `keep_dirty_values`, and returns
+    /// the paths it moved. A row field whose row has moved since it changed goes with its whole
+    /// array, the nearest path that still knows how.
+    fn keep_dirty_into(&mut self, next: &mut T) -> Vec<SharedString> {
+        let mut names: Vec<SharedString> = self
+            .dirty
+            .iter()
+            .filter_map(|name| {
+                let mut path = name.as_ref();
+                loop {
+                    if self.swaps.contains_key(path) {
+                        return Some(SharedString::from(path.to_string()));
+                    }
+                    path = &path[..path.rfind('.')?];
+                }
+            })
+            .collect();
+        names.sort();
+        names.dedup();
+        // A path inside another that moves goes with it.
+        let outer: Vec<SharedString> = names
+            .iter()
+            .filter(|name| !names.iter().any(|other| other != *name && is_within(name, other)))
+            .cloned()
+            .collect();
+        for name in &outer {
+            if let Some(swap) = self.swaps.get(name) {
+                swap(next, &mut self.values);
+            }
+        }
+        outer
     }
 
     /// Loads the defaults asynchronously, like an async `defaultValues`: `is_loading` is true
@@ -1675,6 +1736,8 @@ impl<T: Clone + PartialEq + 'static> Form<T> {
             Some(None) => false,
             None => true,
         });
+        // Row swaps point at old indices; a dirty row moves with its array's swap instead.
+        self.swaps.retain(|name, _| remap(name).is_none());
         self.item_keys.insert(array.clone(), new);
         self.mark_dirty(path);
         self.settle_waiters();
@@ -1708,14 +1771,15 @@ impl<T: Clone + PartialEq + 'static> Form<T> {
             }
             return;
         }
-        let change_key = key.clone();
-        let blur_key = key.clone();
+        let (change_key, blur_key, focus_key) = (key.clone(), key.clone(), key.clone());
+        let handle = input.focus_handle(cx);
         let subscriptions = [
             cx.subscribe_in(&input, window, move |form, _, event: &InputEvent, window, cx| match event {
                 InputEvent::Change(text) => form.input_changed(&change_key, text, cx),
                 InputEvent::Submit(_) => form.submit(window, cx),
             }),
-            cx.on_blur(&input.focus_handle(cx), window, move |form, _, cx| form.blurred(&blur_key, cx)),
+            cx.on_blur(&handle, window, move |form, _, cx| form.blurred(&blur_key, cx)),
+            cx.on_focus_in(&handle, window, move |form, _, _| form.focused = Some(focus_key.clone())),
         ];
         self.bindings.push(Binding {
             key,
@@ -1740,20 +1804,42 @@ impl<T: Clone + PartialEq + 'static> Form<T> {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> FocusHandle {
+        self.bind_focus_handle(key, name, None, window, cx)
+    }
+
+    /// Like [`Form::bind_focus`] with a handle the control owns, such as an `InputOtp`'s.
+    /// `None` makes one. Called by [`FormExt::register_focus`]; safe to call every render.
+    pub fn bind_focus_handle(
+        &mut self,
+        key: impl Into<SharedString>,
+        name: impl Into<SharedString>,
+        handle: Option<FocusHandle>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> FocusHandle {
         let (key, name) = (key.into(), name.into());
         let disabled = self.field_disabled(&name);
         if let Some(binding) = self.focus.iter_mut().find(|binding| binding.key == key) {
-            binding.name = name;
-            return binding.handle.clone().tab_stop(!disabled);
+            if handle.as_ref().is_none_or(|handle| *handle == binding.handle) {
+                binding.name = name;
+                return binding.handle.clone().tab_stop(!disabled);
+            }
+            // The control was made again with a new handle.
+            self.focus.retain(|binding| binding.key != key);
         }
-        let handle = cx.focus_handle().tab_stop(!disabled);
-        let blur_key = key.clone();
-        let blur = cx.on_blur(&handle, window, move |form, _, cx| form.blurred(&blur_key, cx));
+        let handle = handle.unwrap_or_else(|| cx.focus_handle()).tab_stop(!disabled);
+        let (blur_key, focus_key) = (key.clone(), key.clone());
+        // Focus out rather than blur: a select, combobox or date picker tracks this handle around
+        // its popup, so moving into its own list isn't leaving the field.
+        let subscriptions = [
+            cx.on_focus_out(&handle, window, move |form, _, _, cx| form.blurred(&blur_key, cx)),
+            cx.on_focus_in(&handle, window, move |form, _, _| form.focused = Some(focus_key.clone())),
+        ];
         self.focus.push(FocusBinding {
             key,
             name,
             handle: handle.clone(),
-            _blur: blur,
+            _subscriptions: subscriptions,
         });
         handle
     }
@@ -1779,6 +1865,9 @@ impl<T: Clone + PartialEq + 'static> Form<T> {
     }
 
     fn blurred(&mut self, key: &SharedString, cx: &mut Context<Self>) {
+        if self.focused.as_ref() == Some(key) {
+            self.focused = None;
+        }
         let name = self
             .binding(key)
             .map(|binding| binding.name.clone())
@@ -1799,11 +1888,33 @@ impl<T: Clone + PartialEq + 'static> Form<T> {
         cx.notify();
     }
 
+    /// A pointer press on a submit button takes focus off the field being edited, so in a
+    /// browser that field blurs and turns touched before the submit runs. Here a failed submit
+    /// puts focus straight back on the first invalid field within the same frame, and GPUI,
+    /// which compares focus between frames, never reports the blur; so count it here.
+    fn pointer_submit(&mut self, cx: &mut Context<Self>) {
+        if self.disabled || self.is_pending() {
+            return;
+        }
+        if let Some(key) = self.focused.clone() {
+            self.blurred(&key, cx);
+        }
+    }
+
     fn binding(&self, key: &SharedString) -> Option<&Binding<T>> {
         self.bindings.iter().find(|binding| &binding.key == key)
     }
 
     fn mark_dirty<V: PartialEq + 'static>(&mut self, path: &FieldPath<T, V>) {
+        if !self.swaps.contains_key(path.name()) {
+            let swap_path = path.clone();
+            let swap: Swap<T> = Rc::new(move |a: &mut T, b: &mut T| {
+                if let (Some(a), Some(b)) = (swap_path.get_mut(a), swap_path.get_mut(b)) {
+                    std::mem::swap(a, b);
+                }
+            });
+            self.swaps.insert(path.name().clone(), swap);
+        }
         if path.get(&self.values) != path.get(&self.defaults) {
             self.dirty.insert(path.name().clone());
         } else {
@@ -1999,7 +2110,7 @@ impl<T: Clone + PartialEq + 'static> Form<T> {
     fn focus_first_error(&self, window: &mut Window, cx: &mut App) {
         let handle = self.errors.iter().find_map(|error| self.focus_handle_for(&error.path, cx));
         if let Some(handle) = handle {
-            window.focus(&handle, cx);
+            focus_visibly(&handle, window, cx);
         }
     }
 
@@ -2099,6 +2210,16 @@ pub trait FormExt<T> {
     /// as a list of checkboxes editing one `Vec`. `set_focus` goes to the first.
     fn focus_handle_at<V: 'static>(&self, path: &FieldPath<T, V>, index: usize, window: &mut Window, cx: &mut App) -> FocusHandle;
 
+    /// Like `focus_handle`, for a control inside an array item, such as a select on each row:
+    /// keyed by the item's stable key from [`Form::keys`], so the handle stays with its row
+    /// when rows are inserted, swapped or removed, and `set_focus("rows.2.role")` finds it.
+    fn item_focus_handle<V: 'static>(&self, item_key: u64, path: &FieldPath<T, V>, window: &mut Window, cx: &mut App) -> FocusHandle;
+
+    /// Registers the focus handle of a control that owns one, such as an `InputOtp`, so
+    /// `set_focus` and "focus the first error" reach it and its blur counts as touched. Safe to
+    /// call every render.
+    fn register_focus<V: 'static>(&self, path: &FieldPath<T, V>, handle: FocusHandle, window: &mut Window, cx: &mut App);
+
     /// A handler that sets `path` to the control's new value: a checkbox's or switch's
     /// `on_toggle`, a select's `on_change` for a `SharedString` field.
     fn on_change<V: Clone + PartialEq + 'static>(
@@ -2134,7 +2255,10 @@ pub trait FormExt<T> {
 
     /// Calls `callback` with a field's new value whenever it (or a field inside it) changes or
     /// the form resets, like `watch(name, callback)`. Keep the subscription alive as long as
-    /// you want the calls.
+    /// you want the calls. Where react-hook-form calls back inside `setValue`, GPUI delivers
+    /// the call when the form's update returns: still before the next frame draws, so what the
+    /// callback changes shows in the same frame, but code later in that same update doesn't
+    /// see it yet.
     fn watch<V: Clone + 'static>(
         &self,
         path: FieldPath<T, V>,
@@ -2167,9 +2291,8 @@ impl<T: Clone + PartialEq + 'static> FormExt<T> for Entity<Form<T>> {
         cx: &mut App,
         build: impl FnOnce(TextInput) -> TextInput,
     ) -> Entity<TextInput> {
-        // The row key plus the field's own name, which doesn't shift with the row's index.
-        let leaf = path.name().rsplit('.').next().unwrap_or_default().to_string();
-        bound_input(self, format!("{ITEM_KEY_PREFIX}{item_key}.{leaf}").into(), path, window, cx, build)
+        let key = row_binding_key(item_key, path.name());
+        bound_input(self, key, path, window, cx, build)
     }
 
     fn focus_handle<V: 'static>(&self, path: &FieldPath<T, V>, window: &mut Window, cx: &mut App) -> FocusHandle {
@@ -2182,6 +2305,17 @@ impl<T: Clone + PartialEq + 'static> FormExt<T> for Entity<Form<T>> {
         // The first keeps the plain name so a later `focus_handle` call finds the same one.
         let key: SharedString = if index == 0 { name.clone() } else { format!("{name}@{index}").into() };
         self.update(cx, |form, cx| form.bind_focus(key, name, window, cx))
+    }
+
+    fn item_focus_handle<V: 'static>(&self, item_key: u64, path: &FieldPath<T, V>, window: &mut Window, cx: &mut App) -> FocusHandle {
+        let name = path.name().clone();
+        let key = row_binding_key(item_key, &name);
+        self.update(cx, |form, cx| form.bind_focus(key, name, window, cx))
+    }
+
+    fn register_focus<V: 'static>(&self, path: &FieldPath<T, V>, handle: FocusHandle, window: &mut Window, cx: &mut App) {
+        let name = path.name().clone();
+        self.update(cx, |form, cx| form.bind_focus_handle(name.clone(), name, Some(handle), window, cx));
     }
 
     fn on_change<V: Clone + PartialEq + 'static>(
@@ -2209,8 +2343,14 @@ impl<T: Clone + PartialEq + 'static> FormExt<T> for Entity<Form<T>> {
 
     fn handle_submit(&self) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
         let form = self.downgrade();
-        move |_, window, cx| {
-            form.update(cx, |form, cx| form.submit(window, cx)).ok();
+        move |event, window, cx| {
+            form.update(cx, |form, cx| {
+                if !event.is_keyboard() {
+                    form.pointer_submit(cx);
+                }
+                form.submit(window, cx)
+            })
+            .ok();
         }
     }
 
@@ -2221,12 +2361,17 @@ impl<T: Clone + PartialEq + 'static> FormExt<T> for Entity<Form<T>> {
     ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
         let form = self.downgrade();
         let (on_valid, on_invalid): (SuccessHandler<T>, InvalidHandler) = (Rc::new(on_valid), Rc::new(on_invalid));
-        move |_, window, cx| {
+        move |event, window, cx| {
             let handlers = Handlers {
                 on_success: Some(on_valid.clone()),
                 on_invalid: Some(on_invalid.clone()),
             };
-            form.update(cx, |form, cx| form.submit_with(handlers, window, cx))
+            form.update(cx, |form, cx| {
+                if !event.is_keyboard() {
+                    form.pointer_submit(cx);
+                }
+                form.submit_with(handlers, window, cx)
+            })
             .ok();
         }
     }
@@ -2247,7 +2392,7 @@ impl<T: Clone + PartialEq + 'static> FormExt<T> for Entity<Form<T>> {
         let handle = self.read(cx).focus_handle_for(name, cx);
         match handle {
             Some(handle) => {
-                window.focus(&handle, cx);
+                focus_visibly(&handle, window, cx);
                 true
             }
             None => false,
@@ -2285,6 +2430,17 @@ impl<T: Clone + PartialEq + 'static> FormExt<T> for Entity<Form<T>> {
             callback(&values, name, cx);
         })
     }
+}
+
+/// The binding key of a control in an array row: the row's stable key plus the field's path
+/// inside the row, neither of which shifts with the row's index.
+fn row_binding_key(item_key: u64, name: &str) -> SharedString {
+    let segments: Vec<&str> = name.split('.').collect();
+    let inside = segments
+        .iter()
+        .rposition(|segment| segment.parse::<usize>().is_ok())
+        .map_or(&segments[..], |index| &segments[index + 1..]);
+    format!("{ITEM_KEY_PREFIX}{item_key}.{}", inside.join(".")).into()
 }
 
 fn bound_input<T: Clone + PartialEq + 'static>(

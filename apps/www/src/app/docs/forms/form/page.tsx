@@ -43,6 +43,12 @@ let f = form.read(cx);
 RadioGroup::new("plan", selected).focus_handle(plan)
 Checkbox::new(("addon", ix), checked).focus_handle(addons[ix].clone())
 
+// A control on an array row: keyed by the row, so the handle moves with it.
+let role = form.item_focus_handle(key, &field!(members[ix].role), window, cx);
+
+// A control that owns its handle, like InputOtp, registers it.
+form.register_focus(&field!(code), otp.focus_handle(cx), window, cx);
+
 // Later, from any handler:
 form.set_focus("plan", window, cx);`;
 
@@ -124,6 +130,9 @@ const resetCode = `form.update(cx, |form, cx| {
 
     // New values that also become the defaults, keeping what the options say.
     form.reset_with(Some(loaded), ResetOptions { keep_errors: true, ..Default::default() }, window, cx);
+
+    // Fresh server values for every field the user hasn't changed, like keepDirtyValues.
+    form.reset_with(Some(fresh), ResetOptions { keep_dirty_values: true, ..Default::default() }, window, cx);
 
     // One field, optionally with a new default.
     form.reset_field(&field!(email), ResetFieldOptions::default(), window, cx);
@@ -289,8 +298,10 @@ export default function FormPage() {
       <P>
         <Code>re_validate_mode</Code> sets when fields validate again after a submit, like{" "}
         <Code>reValidateMode</Code>. <Code>delay_error(Duration)</Code> holds a new error back until the user
-        stops typing for that long; fixing the field clears its error at once, and a submit shows every error
-        straight away.
+        stops typing for that long; fixing the field clears its error at once. As in react-hook-form, whose{" "}
+        <Code>handleSubmit</Code> and <Code>trigger</Code> set errors directly, a submit or{" "}
+        <Code>trigger</Code> shows every error straight away; the delay applies to validation from changes and
+        blurs, before and after a submit.
       </P>
       <div className="overflow-hidden rounded-lg border">
         <table className="w-full text-sm">
@@ -318,6 +329,12 @@ export default function FormPage() {
         check that sleeps first also debounces typing. <Code>get_field_state(name).is_validating</Code> and{" "}
         <Code>is_validating()</Code> say when one is running, and a submit waits for them before running its
         action. <Code>refine_async</Code> checks across fields.
+      </P>
+      <P>
+        Several async checks on one field run one at a time, in the order you added them, like react-hook-form&apos;s{" "}
+        <Code>validate: {"{ a, b }"}</Code>: the first failure ends the run, or with <Code>CriteriaMode::All</Code>{" "}
+        the rest still run after it and every message is kept. Order matters when a later check is the expensive
+        one. Checks on different fields run at the same time.
       </P>
       <CodeBlock code={asyncCode} />
       <FormExample name="async_validation" />
@@ -365,16 +382,21 @@ export default function FormPage() {
         <Code>set_focus(name)</Code> focuses a field&apos;s control, like <Code>setFocus</Code>. Text inputs from{" "}
         <Code>form.input</Code> are registered already. For other controls, get a handle from{" "}
         <Code>form.focus_handle</Code> (or <Code>focus_handle_at</Code> for several controls on one field, like a
-        list of checkboxes) and pass it to the control&apos;s <Code>.focus_handle(...)</Code>. The form also
-        watches its blur, so the field counts as touched and validates in <Code>Mode::OnBlur</Code>. Without a handle
-        a control keeps its own, so it is still a tab stop.
+        list of checkboxes) and pass it to the control&apos;s <Code>.focus_handle(...)</Code>. On an array row, use{" "}
+        <Code>item_focus_handle(key, ...)</Code> so the handle stays with its row as rows move. A control that owns
+        its handle, such as <Code>InputOtp</Code>, registers it with <Code>register_focus</Code>. The form also
+        watches when focus leaves the field, so it counts as touched and validates in <Code>Mode::OnBlur</Code>.
+        Focus inside a select&apos;s, combobox&apos;s or date picker&apos;s own list is still in the field, so opening
+        one doesn&apos;t count; leaving the field does. Without a handle a control keeps its own, so it is still a
+        tab stop.
       </P>
       <CodeBlock code={focusCode} />
       <P>
         A failed submit focuses the first invalid field in schema order, whatever control it is. Turn that off with{" "}
         <Code>should_focus_error(false)</Code>. In this demo the select comes first in the schema; submit it empty
-        to see focus land there. The buttons focus each field; like CSS <Code>:focus-visible</Code>, the ring on a
-        checkbox, switch or select shows once you use the keyboard.
+        to see focus land there. The buttons focus each field. The field shows its focus ring even though you clicked,
+        as a browser shows <Code>:focus-visible</Code> when a script moves focus, so the user sees where it went; the
+        next pointer press ends it.
       </P>
       <FormExample name="set_focus" />
 
@@ -424,6 +446,9 @@ export default function FormPage() {
         A view that reads the form re-renders when it changes, so reading a value while rendering is{" "}
         <Code>watch(name)</Code>. To react elsewhere, subscribe: <Code>form.watch</Code> calls back with one
         field&apos;s new value, <Code>form.watch_all</Code> with every value and the name that changed.
+        react-hook-form calls back inside <Code>setValue</Code>; GPUI delivers the call when the form&apos;s update
+        returns. That is still before the next frame draws, so whatever the callback changes shows in the same
+        frame, but code later in the same <Code>form.update</Code> doesn&apos;t see it yet.
       </P>
       <CodeBlock code={watchCode} />
 
@@ -467,7 +492,9 @@ export default function FormPage() {
       <P>
         <Code>handle_submit</Code> uses the form&apos;s <Code>on_success</Code> and <Code>on_invalid</Code>.{" "}
         <Code>handle_submit_with</Code> takes both handlers for one button, like{" "}
-        <Code>handleSubmit(onValid, onInvalid)</Code>. For server actions, see{" "}
+        <Code>handleSubmit(onValid, onInvalid)</Code>. Pressing the button with the pointer takes focus off the
+        field being edited, so that field turns touched, as its blur does in a browser; submitting with Enter from
+        a text input leaves it untouched. For server actions, see{" "}
         <a href="/docs/forms/actions" className="font-medium underline underline-offset-4">Actions</a>.
       </P>
       <CodeBlock code={submitCode} />
@@ -487,7 +514,10 @@ export default function FormPage() {
         count. Bound inputs update their text, and a pending submit is abandoned. <Code>reset_with</Code> takes new
         values and <Code>ResetOptions</Code> (<Code>keep_errors</Code>, <Code>keep_dirty</Code>,{" "}
         <Code>keep_values</Code>, <Code>keep_defaults</Code>, <Code>keep_submit_count</Code>,{" "}
-        <Code>keep_touched</Code>); <Code>reset_field</Code> resets one field.
+        <Code>keep_touched</Code>, <Code>keep_dirty_values</Code>); <Code>reset_field</Code> resets one field.{" "}
+        <Code>keep_dirty_values</Code> takes the new values only for fields the user hasn&apos;t changed and keeps
+        the rest, with their dirty state, like <Code>keepDirtyValues</Code>. A changed field on an array row whose
+        rows have since moved keeps its whole array.
       </P>
       <CodeBlock code={resetCode} />
 
@@ -514,6 +544,15 @@ export default function FormPage() {
         stay with their rows, including errors from the server. In the demo, submit with a bad address, then move
         its row up or insert one above it.
       </P>
+
+      <H3>Other controls on rows</H3>
+      <P>
+        A select, checkbox or other control on a row takes its handle from{" "}
+        <Code>form.item_focus_handle(key, &amp;field!(members[ix].role), ...)</Code>. The handle stays with the row,
+        so <Code>set_focus(&quot;members.1.role&quot;)</Code> and a failed submit reach it wherever the row has
+        moved. Save the demo below to see focus land on the second row&apos;s select.
+      </P>
+      <FormExample name="array_controls" />
 
       <H3>Array Validation</H3>
       <P>

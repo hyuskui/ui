@@ -6,7 +6,7 @@ use gpui::{
     Window,
 };
 
-use crate::theme::ActiveTheme;
+use crate::theme::{focus_visible, ActiveTheme, FocusRing};
 
 type ToggleHandler = Box<dyn Fn(&bool, &mut Window, &mut App) + 'static>;
 
@@ -102,8 +102,9 @@ impl RenderOnce for Switch {
         let disabled = self.disabled;
         let invalid = self.invalid;
         let focus = control_focus(&self.id, self.focus_handle, disabled, window, cx);
-        // Like CSS `:focus-visible`: the ring shows for keyboard use, not after a click.
-        let focus_visible = focus.is_focused(window) && window.last_input_was_keyboard();
+        // Like CSS `:focus-visible`: the ring shows for keyboard use and after the form moves focus
+        // here, not after a click.
+        let focus_visible = focus_visible(&focus, window, cx);
         let theme = cx.theme();
         let (width, height, thumb) = match self.size {
             SwitchSize::Sm => (px(24.0), px(14.0), px(10.0)),
@@ -162,7 +163,7 @@ impl RenderOnce for Switch {
 
         div()
             .id(self.id)
-            .when(!disabled, |this| this.track_focus(&focus))
+            .when(!disabled, |this| this.track_focus(&focus).end_visible_focus_on_press(&focus, cx))
             .flex()
             .items_center()
             .gap_2()

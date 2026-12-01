@@ -474,6 +474,27 @@ impl WebWindowInner {
         closure
     }
 
+    /// Draws now if a frame is waiting. GPUI hit-tests pointer events against the last frame
+    /// it drew, and this backend draws only on `requestAnimationFrame`, so a press that comes
+    /// right after a change to the layout (a click that shows errors, say) would land on where
+    /// things used to be. Browsers update layout before hit-testing input; this does the same.
+    pub(crate) fn flush_pending_frame(&self) {
+        if self.raf_id.get().is_none() {
+            return;
+        }
+        self.with_callback(
+            |callbacks| &mut callbacks.request_frame,
+            |callback| {
+                callback(RequestFrameOptions {
+                    require_presentation: false,
+                    force_render: false,
+                    signal_at: None,
+                    signal_source: FrameRequestSource::NativeCallback,
+                })
+            },
+        );
+    }
+
     pub(crate) fn wake_frame_loop(&self) {
         if self.raf_id.get().is_some() {
             return;

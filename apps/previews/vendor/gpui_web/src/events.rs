@@ -239,6 +239,7 @@ impl WebWindowInner {
         self.listen("pointerdown", move |event: JsValue| {
             let event: web_sys::PointerEvent = event.unchecked_into();
             event.prevent_default();
+            this.flush_pending_frame();
 
             let pointer_type = event.pointer_type();
             let position = pointer_position_in_element(&event);
@@ -323,6 +324,7 @@ impl WebWindowInner {
         self.listen("pointerup", move |event: JsValue| {
             let event: web_sys::PointerEvent = event.unchecked_into();
             event.prevent_default();
+            this.flush_pending_frame();
 
             let position = pointer_position_in_element(&event);
 
