@@ -2,6 +2,8 @@
 
 Copy-and-own components for [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui), the GPU-accelerated Rust UI framework. Pre-release.
 
+![hero](apps/www/public/opengraph-image.png)
+
 ## Use it
 
 ```sh
