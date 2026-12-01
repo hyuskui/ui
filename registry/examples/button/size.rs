@@ -1,6 +1,6 @@
 //! Size
 //!
-//! `ButtonSize::Xs`, `Sm`, `Md` (the default) and `Lg`. Add `icon_only()` for a square button
+//! `ButtonSize::Xs`, `Compact`, `Sm`, `Md` (the default) and `Lg`. Add `icon_only()` for a square button
 //! that matches the height of each size.
 //! @order 1
 

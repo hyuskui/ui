@@ -415,11 +415,44 @@ fn schedule_runnable(window: &web_sys::Window, runnable: RunnableVariant, priori
         Priority::RealtimeAudio => {
             window.queue_microtask(callback);
         }
-        _ => {
-            // TODO-Wasm: this ought to enqueue so we can dequeue with proper priority
-            window
-                .set_timeout_with_callback_and_timeout_and_arguments_0(callback, 0)
-                .ok();
-        }
+        _ => post_task(window, callback.clone()),
     }
+}
+
+thread_local! {
+    /// Callbacks waiting for their turn on the task channel, oldest first.
+    static TASKS: RefCell<std::collections::VecDeque<js_sys::Function>> =
+        RefCell::new(std::collections::VecDeque::new());
+    /// The sending end of the task channel; its partner runs one queued callback per message.
+    static TASK_PORT: RefCell<Option<web_sys::MessagePort>> = const { RefCell::new(None) };
+}
+
+/// Runs `callback` as its own macrotask, like `setTimeout(0)` but without the browser's 4ms
+/// clamp on nested timeouts. A timer that wakes a task would otherwise pay that clamp on every
+/// tick, so a 16ms stream ran about a quarter slower than the same code in JavaScript.
+fn post_task(window: &web_sys::Window, callback: js_sys::Function) {
+    let port = TASK_PORT.with(|port| {
+        port.borrow_mut()
+            .get_or_insert_with(|| {
+                let Ok(channel) = web_sys::MessageChannel::new() else {
+                    return JsValue::NULL.unchecked_into();
+                };
+                let run = Closure::<dyn FnMut()>::new(|| {
+                    if let Some(callback) = TASKS.with(|tasks| tasks.borrow_mut().pop_front()) {
+                        callback.call0(&JsValue::NULL).ok();
+                    }
+                });
+                channel.port1().set_onmessage(Some(run.as_ref().unchecked_ref()));
+                run.forget();
+                channel.port2()
+            })
+            .clone()
+    });
+    if port.is_null() || port.post_message(&JsValue::NULL).is_err() {
+        window
+            .set_timeout_with_callback_and_timeout_and_arguments_0(&callback, 0)
+            .ok();
+        return;
+    }
+    TASKS.with(|tasks| tasks.borrow_mut().push_back(callback));
 }

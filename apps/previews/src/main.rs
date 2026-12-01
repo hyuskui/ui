@@ -15,6 +15,8 @@ use gpui::{
 use theme::{ActiveTheme, OverlayCount, Theme};
 
 const SANS: &str = "Geist";
+/// Space around the demo inside its frame.
+const STAGE_PADDING: f32 = 24.0;
 
 /// The preview's text font. The /create page swaps it at runtime.
 struct PreviewFont(gpui::SharedString);
@@ -42,6 +44,8 @@ struct Preview {
     stage: Option<Bounds<Pixels>>,
     /// Whether the page was last told an overlay is up.
     overlay_reported: Rc<Cell<bool>>,
+    /// The frame height the page was last told the demo needs.
+    height_reported: Rc<Cell<f32>>,
     /// Focused before anything else, so key events reach the root's Tab handler even before
     /// the user has focused a control. It isn't a tab stop itself.
     focus: FocusHandle,
@@ -55,6 +59,7 @@ impl Preview {
             name,
             stage: None,
             overlay_reported: Rc::new(Cell::new(false)),
+            height_reported: Rc::new(Cell::new(0.0)),
             focus: cx.focus_handle(),
         }
     }
@@ -78,7 +83,7 @@ impl Render for Preview {
             .flex()
             .items_center()
             .justify_center()
-            .p(px(24.0))
+            .p(px(STAGE_PADDING))
             .bg(theme.background);
         let reported = self.overlay_reported.clone();
 
@@ -117,7 +122,21 @@ impl Render for Preview {
                         .h(stage.size.height)
                         .child(content),
                 ),
-                None => this.child(stage_box.size_full().child(content)),
+                // Like shadcn's previews, the frame grows when the demo outgrows it, e.g. after
+                // adding attachments, and shrinks back to the page's height when it fits again.
+                None => {
+                    let reported = self.height_reported.clone();
+                    this.child(stage_box.size_full().child(content).on_children_prepainted(
+                        move |children, _, _| {
+                            let Some(child) = children.first() else { return };
+                            let needed = (f32::from(child.size.height) + 2.0 * STAGE_PADDING).ceil();
+                            if needed != reported.get() {
+                                reported.set(needed);
+                                host::report_height(needed);
+                            }
+                        },
+                    ))
+                }
             })
             // Runs after every overlay in the frame has rendered and counted itself.
             .child(
@@ -377,6 +396,18 @@ mod host {
         .detach();
     }
 
+    /// Tells the page how tall the frame must be to show the whole demo:
+    /// `{ hyuskuiPreview: "height", height }`.
+    pub fn report_height(height: f32) {
+        let Some(parent) = web_sys::window().and_then(|w| w.parent().ok().flatten()) else {
+            return;
+        };
+        let message = js_sys::Object::new();
+        js_sys::Reflect::set(&message, &"hyuskuiPreview".into(), &"height".into()).ok();
+        js_sys::Reflect::set(&message, &"height".into(), &height.into()).ok();
+        parent.post_message(&message, "*").ok();
+    }
+
     /// Tells the page an overlay opened or closed: `{ hyuskuiPreview: "overlay", open }`.
     pub fn report_overlay(open: bool) {
         let Some(parent) = web_sys::window().and_then(|w| w.parent().ok().flatten()) else {
@@ -393,6 +424,7 @@ mod host {
 mod host {
     pub fn listen(_: &mut gpui::Context<super::Preview>) {}
     pub fn report_overlay(_: bool) {}
+    pub fn report_height(_: f32) {}
 }
 
 #[cfg(target_family = "wasm")]

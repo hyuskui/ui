@@ -22,8 +22,11 @@ pub enum ButtonVariant {
 
 #[derive(Clone, Copy, Default, PartialEq)]
 pub enum ButtonSize {
-    /// 24px tall, for dense toolbars and inline actions.
+    /// 24px tall with 12px text, for dense toolbars and inline actions.
     Xs,
+    /// 28px tall, the small size of shadcn's AI elements (the rhea style). Pair it with
+    /// `rounded_full()` for their pill buttons, such as Replay or a suggestion chip.
+    Compact,
     Sm,
     #[default]
     Md,
@@ -167,6 +170,7 @@ impl RenderOnce for Button {
 
         let (height, pad_x) = match self.size {
             ButtonSize::Xs => (px(24.0), px(8.0)),
+            ButtonSize::Compact => (px(28.0), px(12.0)),
             ButtonSize::Sm => (px(32.0), px(12.0)),
             ButtonSize::Md => (px(36.0), px(16.0)),
             ButtonSize::Lg => (px(40.0), px(24.0)),
@@ -211,7 +215,10 @@ impl RenderOnce for Button {
             .flex()
             .items_center()
             .justify_center()
-            .gap_2()
+            .map(|this| match self.size {
+                ButtonSize::Xs | ButtonSize::Compact => this.gap_1(),
+                _ => this.gap_2(),
+            })
             .h(height)
             .px(pad_x)
             .when(self.icon_only, |this| this.w(height))
@@ -222,7 +229,10 @@ impl RenderOnce for Button {
                     this.rounded(theme.radius)
                 }
             })
-            .text_sm()
+            .map(|this| match self.size {
+                ButtonSize::Xs => this.text_xs().line_height(px(16.0)),
+                _ => this.text_sm().line_height(px(20.0)),
+            })
             .font_weight(FontWeight::MEDIUM)
             .when(border.is_some(), |this| this.border_1())
             // Tracks hover even while disabled, so the flag is right once it is enabled.

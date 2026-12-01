@@ -39,6 +39,9 @@ export function GpuiPreview({
   const [expanded, setExpanded] = useState(false);
   // Bumped by the re-run button: a new frame URL restarts the demo from its initial state.
   const [ownRun, setRun] = useState(0);
+  // The height the demo reports it needs; the box grows past `height` to fit it, like
+  // shadcn's previews, and returns to `height` when the demo fits again.
+  const [needed, setNeeded] = useState(0);
   const run = outerRun ?? ownRun;
 
   useEffect(() => {
@@ -60,6 +63,7 @@ export function GpuiPreview({
       const state = event.data?.hyuskuiPreview;
       if (state === "ready") setReadySrc(frame.current?.getAttribute("src") ?? null);
       if (state === "unsupported" || state === "error") setFailed(true);
+      if (state === "height" && typeof event.data.height === "number") setNeeded(event.data.height);
       if (state === "overlay") {
         const open = Boolean(event.data.open);
         const rect = box.current?.getBoundingClientRect();
@@ -92,7 +96,7 @@ export function GpuiPreview({
   const fallback = failed && name in demos;
 
   return (
-    <div ref={box} className="relative w-full bg-background" style={{ height }}>
+    <div ref={box} className="relative w-full bg-background" style={{ height: Math.max(height, needed) }}>
       {visible && !fallback && (
         <iframe
           ref={frame}

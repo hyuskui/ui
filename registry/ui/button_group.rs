@@ -154,6 +154,7 @@ impl RenderOnce for ButtonGroup {
         };
         let (height, pad_x) = match self.size {
             ButtonSize::Xs => (px(24.0), px(8.0)),
+            ButtonSize::Compact => (px(28.0), px(12.0)),
             ButtonSize::Sm => (px(32.0), px(12.0)),
             ButtonSize::Md => (px(36.0), px(16.0)),
             ButtonSize::Lg => (px(40.0), px(24.0)),
