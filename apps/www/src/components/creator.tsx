@@ -64,7 +64,9 @@ export function Creator() {
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow) return;
-      if (event.data?.hyuskuiPreview === "ready") {
+      // "listening", not "ready": the canvas can appear before the preview handles messages,
+      // and a theme sent then would be dropped.
+      if (event.data?.hyuskuiPreview === "listening") {
         sentFonts.current.clear();
         setReady(true);
       }

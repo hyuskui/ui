@@ -350,6 +350,13 @@ mod host {
                 .ok();
         }
         on_message.forget();
+        // The page's "ready" comes from the canvas appearing, which can be before this listener
+        // exists; a host that sends theme messages waits for this instead.
+        if let Some(parent) = web_sys::window().and_then(|w| w.parent().ok().flatten()) {
+            let message = js_sys::Object::new();
+            js_sys::Reflect::set(&message, &"hyuskuiPreview".into(), &"listening".into()).ok();
+            parent.post_message(&message, "*").ok();
+        }
 
         cx.spawn(async move |this, cx| {
             while let Some(message) = rx.next().await {
