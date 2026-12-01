@@ -1,0 +1,141 @@
+// Entry point: builds the Icons page, adds the missing registry/ui components to the Components
+// page, and draws the AI Elements page. Safe to re-run: it replaces only what it drew before.
+
+const GAP = 120; // vertical space between components on a page
+const X = 240; // components start here; titles sit at x = 0, like the hand-made ones
+
+function tagged(page) {
+  return page.children.filter((n) => n.getPluginData(TAG) === "1");
+}
+
+async function pageNamed(name, after) {
+  let page = figma.root.children.find((p) => p.name === name);
+  if (!page) {
+    page = figma.createPage();
+    page.name = name;
+    if (after) {
+      const ix = figma.root.children.indexOf(after);
+      if (ix >= 0) figma.root.insertChild(ix + 1, page);
+    }
+  }
+  await page.loadAsync();
+  return page;
+}
+
+function label(page, title, file, y) {
+  const t = figma.createText();
+  t.fontName = { family: FONT, style: "SemiBold" };
+  t.characters = title; t.fontSize = 20; t.name = title;
+  t.fills = [paint("foreground")];
+  const s = figma.createText();
+  s.fontName = { family: MONO, style: "Regular" };
+  s.characters = file; s.fontSize = 12; s.name = file;
+  s.fills = [paint("muted_foreground")];
+  for (const n of [t, s]) { page.appendChild(n); n.setPluginData(TAG, "1"); }
+  t.x = 0; t.y = y; s.x = 0; s.y = y + 30;
+}
+
+/** Builds one registry entry as a component or a component set on `page` at `y`; returns its height. */
+function place(page, entry, dir, y) {
+  let node;
+  if (entry.variants) {
+    const comps = Object.entries(entry.variants).map(([variant, build]) => {
+      const f = build();
+      const c = figma.createComponentFromNode(f);
+      c.name = variant;
+      return c;
+    });
+    for (const c of comps) page.appendChild(c);
+    node = figma.combineAsVariants(comps, page);
+    node.layoutMode = "HORIZONTAL";
+    node.itemSpacing = 32;
+    node.paddingTop = node.paddingBottom = node.paddingLeft = node.paddingRight = 24;
+    node.counterAxisAlignItems = "MIN";
+    node.layoutSizingHorizontal = "HUG";
+    node.layoutSizingVertical = "HUG";
+    node.strokes = [paint("border")];
+    node.dashPattern = [6, 4];
+    node.cornerRadius = 8;
+  } else {
+    const f = entry.build();
+    page.appendChild(f);
+    node = figma.createComponentFromNode(f);
+  }
+  node.name = entry.name;
+  node.description = `${entry.desc}\n\nSource: registry/${dir}/${entry.file}.rs · https://ui.hyuskui.com`;
+  node.x = X; node.y = y;
+  node.setPluginData(TAG, "1");
+  label(page, entry.name, `${dir}/${entry.file}.rs`, y);
+  return Math.max(node.height, 50);
+}
+
+async function buildIcons(after) {
+  const page = await pageNamed("Icons", after);
+  const existing = {};
+  for (const c of page.findAllWithCriteria({ types: ["COMPONENT"] })) existing[c.name] = c;
+  let i = 0, made = 0;
+  for (const [name, body] of Object.entries(ICONS)) {
+    const cname = "Icon/" + name.toLowerCase();
+    let comp = existing[cname];
+    if (!comp) {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+      const frame = figma.createNodeFromSvg(svg);
+      comp = figma.createComponent();
+      comp.resize(24, 24);
+      comp.fills = [];
+      for (const ch of [...frame.children]) comp.appendChild(ch);
+      frame.remove();
+      for (const n of comp.findAll(() => true)) {
+        if ("strokes" in n && n.strokes.length) n.strokes = [paint("foreground")];
+        if ("constraints" in n) n.constraints = { horizontal: "SCALE", vertical: "SCALE" };
+      }
+      comp.name = cname;
+      comp.description = `Lucide ${name} from registry/icons.rs. Use it with icon(${name}).`;
+      page.appendChild(comp);
+      made++;
+    }
+    comp.x = X + (i % 16) * 56; comp.y = 80 + Math.floor(i / 16) * 56;
+    ICON_COMPONENTS[name] = comp;
+    i++;
+  }
+  if (!page.children.some((n) => n.type === "TEXT" && n.name === "Icons")) label(page, "Icons", "icons.rs", 0);
+  return { page, made, total: i };
+}
+
+async function buildSection(page, entries, dir, startY) {
+  for (const n of tagged(page)) if (!(n.type === "COMPONENT" && n.name.startsWith("Icon/"))) n.remove();
+  let y = startY;
+  const failed = [];
+  for (const entry of entries) {
+    try { y += place(page, entry, dir, y) + GAP; }
+    catch (e) { failed.push(`${entry.name}: ${e.message}`); }
+  }
+  return { count: entries.length - failed.length, failed };
+}
+
+async function run() {
+  await loadTokens();
+  const components = figma.root.children.find((p) => p.name === "Components");
+  if (!components) throw new Error('No "Components" page. Run this in the hyuskui design file.');
+  await components.loadAsync();
+
+  const icons = await buildIcons(components);
+
+  // Below the hand-made components, which the plugin never touches.
+  for (const n of tagged(components)) n.remove();
+  const bottom = components.children.reduce((m, n) => Math.max(m, n.y + n.height), 0);
+  const ui = await buildSection(components, UI, "ui", bottom + 200);
+
+  const aiPage = await pageNamed("AI Elements", icons.page);
+  const ai = await buildSection(aiPage, AI, "examples/ai", 0);
+
+  const failed = [...ui.failed, ...ai.failed];
+  const msg = `hyuskui: ${icons.made} new icons, ${ui.count} components, ${ai.count} AI elements` + (failed.length ? `, ${failed.length} failed` : "");
+  if (failed.length) console.error(failed.join("\n"));
+  figma.notify(msg, { timeout: 8000 });
+  await figma.setCurrentPageAsync(aiPage);
+  return { icons: icons.made, ui: ui.count, ai: ai.count, failed };
+}
+
+run().then((r) => figma.closePlugin(r.failed.length ? `Done with ${r.failed.length} failures; see the console.` : undefined))
+  .catch((e) => figma.closePlugin(`hyuskui sync failed: ${e.message}`));
