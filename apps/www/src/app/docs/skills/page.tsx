@@ -14,15 +14,16 @@ export const metadata: Metadata = pageMetadata({ title: "Skills", description, p
 
 const SKILL_URL = "https://ui.hyuskui.com/skills/hyuskui/SKILL.md";
 
-const installPrompt = (agent: string, flag: string): AgentPrompt => ({
+const installPrompt = (agent: string, logo: AgentPrompt["logo"], flag: string): AgentPrompt => ({
   agent,
+  logo,
   prompt: `Install the hyuskui skill for this project by running \`npx skills add ${SKILL_URL} -a ${flag} -y\`. Then read the installed SKILL.md and use it whenever you work on GPUI UI here: check Cargo.toml and src/ui/mod.rs first, add missing components with \`cargo hyuskui add <name>\` instead of writing them by hand, and style with cx.theme() tokens. Tell me when it's installed.`,
 });
 
 const agentPrompts = [
-  installPrompt("Claude Code", "claude-code"),
-  installPrompt("Codex", "codex"),
-  installPrompt("Cursor", "cursor"),
+  installPrompt("Claude Code", "claude", "claude-code"),
+  installPrompt("Codex", "codex", "codex"),
+  installPrompt("Cursor", "cursor", "cursor"),
 ];
 
 const prompts = [

@@ -1,11 +1,12 @@
 "use client";
 
-import { Check, Copy } from "lucide-react";
+import { Check } from "lucide-react";
 import { useState } from "react";
 
+import { AgentLogo, type AgentLogoName } from "@/components/agent-logo";
 import { cn } from "@/lib/utils";
 
-export type AgentPrompt = { agent: string; prompt: string };
+export type AgentPrompt = { agent: string; logo: AgentLogoName; prompt: string };
 
 /** One button per assistant; each copies a prompt written for that assistant. */
 export function CopyPrompt({ prompts, className }: { prompts: AgentPrompt[]; className?: string }) {
@@ -13,7 +14,7 @@ export function CopyPrompt({ prompts, className }: { prompts: AgentPrompt[]; cla
   return (
     <div className={cn("flex flex-wrap items-center gap-2", className)}>
       <span className="mr-1 text-sm text-muted-foreground">Copy prompt for</span>
-      {prompts.map(({ agent, prompt }) => (
+      {prompts.map(({ agent, logo, prompt }) => (
         <button
           key={agent}
           type="button"
@@ -24,7 +25,7 @@ export function CopyPrompt({ prompts, className }: { prompts: AgentPrompt[]; cla
           }}
           className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-background px-3 text-sm font-medium shadow-xs transition-colors hover:bg-accent"
         >
-          {copied === agent ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+          {copied === agent ? <Check className="size-3.5" /> : <AgentLogo name={logo} className="size-3.5" />}
           {copied === agent ? "Copied" : agent}
         </button>
       ))}
