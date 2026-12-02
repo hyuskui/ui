@@ -13,6 +13,7 @@ const TESTED_ZED_REV: &str = "a36d4850f3c087bfef8a3552e2e15d72d97efdf4";
 const TESTED_RUST: &str = "1.100.0";
 
 const UI_MOD_HEADER: &str = "//! Components added with `cargo hyuskui add`. They are yours: edit freely.\n\n// Components expose more options than any one app uses.\n#![allow(dead_code)]\n\n";
+const IOS_MOD_HEADER: &str = "//! iOS components added with `cargo hyuskui add ios/<name>`. They are yours: edit freely.\n\n// Components expose more options than any one app uses.\n#![allow(dead_code)]\n\n";
 
 pub struct Project {
     root: PathBuf,
@@ -94,7 +95,13 @@ impl Project {
             self.write_new(file.target, file.content, overwrite)?;
         }
         if item.kind == "registry:ui" {
-            return self.register_ui_module(item.name);
+            return self.register_module("src/ui/mod.rs", UI_MOD_HEADER, item.name);
+        }
+        if item.kind == "registry:ios" {
+            // `ios/list` lives at src/ios/list.rs, as `crate::ios::list`.
+            let module = item.name.trim_start_matches("ios/");
+            self.register_module("src/ios/mod.rs", IOS_MOD_HEADER, module)?;
+            return self.declare_root_modules(&["ios"]);
         }
         // Shared code lives at the crate root, as src/<name>.rs.
         let modules: Vec<&str> = item
@@ -214,9 +221,10 @@ impl Project {
         Ok(())
     }
 
-    fn register_ui_module(&self, name: &str) -> Result<()> {
-        let path = self.root.join("src/ui/mod.rs");
-        let source = fs::read_to_string(&path).unwrap_or_else(|_| UI_MOD_HEADER.to_string());
+    /// Declares `pub mod name;` in a module file such as src/ui/mod.rs, creating it with `header`.
+    fn register_module(&self, mod_file: &str, header: &str, name: &str) -> Result<()> {
+        let path = self.root.join(mod_file);
+        let source = fs::read_to_string(&path).unwrap_or_else(|_| header.to_string());
         if declares_module(&source, name) {
             return Ok(());
         }

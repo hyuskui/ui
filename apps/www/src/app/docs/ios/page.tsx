@@ -1,32 +1,81 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { DocsPage, H2, P } from "@/components/docs-page";
+import { registry } from "@/__registry__";
+import { CodeBlock, InlineCommand } from "@/components/code-block";
+import { Code, DocsPage, H2, P } from "@/components/docs-page";
 import { pageMetadata } from "@/lib/metadata";
+import { iosHref, iosSlug, isIosPage } from "@/lib/registry-types";
 
-const description = "Native iOS components, separate from the desktop and web set.";
+const description = "Components built for iPhone: tab bars, navigation stacks, sheets and swipe actions, in GPUI.";
 
 export const metadata: Metadata = pageMetadata({ title: "iOS", description, path: "/docs/ios" });
 
-export default function iOSPage() {
+const components = registry.filter(isIosPage);
+
+export default function IosPage() {
   return (
     <DocsPage href="/docs/ios" title="iOS" description={description}>
       <P>
-        The components under{" "}
-        <Link href="/docs/components" className="font-medium underline underline-offset-4">
-          Components
-        </Link>{" "}
-        are GPUI. The same code draws them on macOS, Windows, Linux and the web, so those pages cover desktop and
-        web together.
+        The desktop and web components are made for a mouse and keyboard: hover states, menus, small controls. A phone
+        works differently, so the iOS set is its own: 44pt touch targets, Apple&apos;s type scale, and the gestures
+        people expect, such as swiping a row, dragging a sheet and swiping from the edge to go back.
       </P>
       <P>
-        iOS is different. It has its own native UI toolkit (SwiftUI and UIKit) and its own conventions for navigation, controls and
-        gestures. Rather than stretch the desktop components onto a phone, hyuskui will ship a separate iOS set that
-        is built on the native toolkit and documented here.
+        They are still GPUI and Rust, running on GPUI&apos;s native iOS backend (UIKit and Metal), and they read the
+        same <Code>crate::theme</Code> as everything else. On the web and desktop they answer to the mouse, which is
+        how the previews on these pages work.
       </P>
 
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+        {components.map((item) => {
+          const slug = iosSlug(item.name);
+          return (
+            <Link
+              key={item.name}
+              href={iosHref(item.name)}
+              className="group flex flex-col gap-2 rounded-xl border p-3 transition-colors hover:bg-muted/50"
+            >
+              <div className="overflow-hidden rounded-[18px] border bg-muted">
+                {/* eslint-disable-next-line @next/next/no-img-element -- static screenshots, already sized */}
+                <img src={`/ios/${slug}.png`} alt="" className="aspect-[393/852] w-full dark:hidden" />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={`/ios/${slug}-dark.png`} alt="" className="hidden aspect-[393/852] w-full dark:block" />
+              </div>
+              <span className="text-sm font-medium">{item.title}</span>
+            </Link>
+          );
+        })}
+      </div>
+
+      <H2>Installation</H2>
+      <P>Add one with the CLI. Every iOS component also brings the shared kit it builds on.</P>
+      <InlineCommand command="cargo hyuskui add ios/nav-stack ios/list ios/tab-bar" />
+      <P>
+        Then build your app for iOS with GPUI&apos;s iOS backend, <Code>gpui_ios</Code>. It needs Rust 1.100. Turn on{" "}
+        <Code>runtime_shaders</Code> if you don&apos;t have Xcode&apos;s Metal Toolchain installed:
+      </P>
+      <CodeBlock
+        title="Cargo.toml"
+        code={`[dependencies]
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "a36d4850f3c087bfef8a3552e2e15d72d97efdf4", features = ["runtime_shaders"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+gpui_ios = { git = "https://github.com/zed-industries/zed", rev = "a36d4850f3c087bfef8a3552e2e15d72d97efdf4" }`}
+      />
+
+      <H2>Try the gallery</H2>
+      <P>
+        <Code>apps/ios</Code> in the repository runs every demo in the iOS Simulator, the iOS set first. Boot a
+        simulator, then:
+      </P>
+      <InlineCommand command="apps/ios/run-simulator.sh ios/nav_stack" />
+
       <H2>Status</H2>
-      <P>Not started. There are no iOS components to install yet.</P>
+      <P>
+        Experimental. GPUI&apos;s iOS backend is new, and CI checks that every iOS component compiles for the iOS
+        Simulator. Android is not started.
+      </P>
     </DocsPage>
   );
 }

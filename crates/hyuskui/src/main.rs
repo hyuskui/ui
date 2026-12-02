@@ -41,9 +41,9 @@ struct Hyuskui {
 enum Command {
     /// Add the theme and the src/ui module to your project
     Init,
-    /// Copy components into src/ui/
+    /// Copy components into src/ui/ (or src/ios/ for the iOS set)
     Add {
-        /// Component names, e.g. `button card`
+        /// Component names, e.g. `button card`, or `ios/list` for the iOS set
         names: Vec<String>,
         /// Add every component
         #[arg(long, conflicts_with = "names")]
@@ -73,8 +73,16 @@ fn main() {
 fn run(cli: Hyuskui) -> Result<()> {
     match cli.command {
         Command::List => {
-            let width = registry::components().map(|item| item.name.len()).max().unwrap_or(0);
+            let width = registry::components()
+                .chain(registry::ios_components())
+                .map(|item| item.name.len())
+                .max()
+                .unwrap_or(0);
             for item in registry::components() {
+                println!("{:width$}  {}", item.name.replace('_', "-"), item.description);
+            }
+            println!("\niOS (cargo hyuskui add ios/<name>):");
+            for item in registry::ios_components() {
                 println!("{:width$}  {}", item.name.replace('_', "-"), item.description);
             }
             Ok(())
@@ -97,7 +105,8 @@ fn run(cli: Hyuskui) -> Result<()> {
             }
             for name in &names {
                 match registry::find(name) {
-                    Some(item) if item.kind == "registry:ui" || item.name == "icons" => {}
+                    Some(item) if item.kind == "registry:ui" || item.kind == "registry:ios" || item.name == "icons" => {
+                    }
                     _ => bail!("unknown component `{name}`. Run `cargo hyuskui list` to see them all."),
                 }
             }

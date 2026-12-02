@@ -1,4 +1,5 @@
 //! hyuskui on iOS: a gallery of every registry demo, run with GPUI's native iOS backend.
+//! The iOS set (registry/ios) comes first and fills the screen; the desktop and web set follows.
 
 include!(concat!(env!("OUT_DIR"), "/registry.rs"));
 
@@ -23,6 +24,8 @@ fn stateless(cx: &mut App, render: impl Fn(&mut Window, &mut App) -> AnyElement 
 struct Gallery {
     open: Option<(String, AnyView)>,
     dark: bool,
+    /// Launched straight into a demo for a screenshot: no way back to the list.
+    chromeless: bool,
 }
 
 impl Gallery {
@@ -35,12 +38,18 @@ impl Gallery {
         } else {
             gpui_ios::StatusBarContentStyle::Dark
         });
-        // Demos built under the old theme cache nothing, but re-create the open one to be safe.
-        if let Some((name, _)) = self.open.take() {
-            if let Some(view) = demo(&name, cx) {
-                self.open = Some((name, view));
-            }
+        cx.notify();
+    }
+
+    fn open(&mut self, name: &str, cx: &mut Context<Self>) {
+        if let Some(view) = demo(name, cx) {
+            self.open = Some((name.to_string(), view));
+            cx.notify();
         }
+    }
+
+    fn close(&mut self, cx: &mut Context<Self>) {
+        self.open = None;
         cx.notify();
     }
 }
@@ -49,8 +58,43 @@ impl Render for Gallery {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let safe = window.insets().safe_area;
+        let root = div()
+            .relative()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(theme.background)
+            .text_color(theme.foreground)
+            .font_family("Geist")
+            .text_size(px(14.));
 
-        let pill = |id: &'static str, label: String| {
+        // The iOS set fills the screen edge to edge and handles the safe areas itself.
+        if let Some((name, view)) = &self.open
+            && name.starts_with("ios/")
+        {
+            return root
+                .child(view.clone())
+                .when(!self.chromeless, |this| {
+                    this.child(
+                        div()
+                            .id("gallery")
+                            .absolute()
+                            .left(px(12.))
+                            .bottom(safe.bottom + px(64.))
+                            .px_3()
+                            .py_1p5()
+                            .rounded_full()
+                            .bg(theme.foreground.opacity(0.75))
+                            .text_color(theme.background)
+                            .text_size(px(13.))
+                            .child("‹ Gallery")
+                            .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
+                    )
+                })
+                .into_any_element();
+        }
+
+        let pill = |id: &'static str, label: &'static str| {
             div()
                 .id(id)
                 .px_3()
@@ -61,11 +105,10 @@ impl Render for Gallery {
                 .text_size(px(15.))
                 .child(label)
         };
-
         let title = self
             .open
             .as_ref()
-            .map(|(n, _)| n.clone())
+            .map(|(name, _)| name.clone())
             .unwrap_or_else(|| "hyuskui".into());
         let header = div()
             .flex()
@@ -77,11 +120,8 @@ impl Render for Gallery {
             .border_b_1()
             .border_color(theme.border)
             .child(if self.open.is_some() {
-                pill("back", "‹ Back".into())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.open = None;
-                        cx.notify();
-                    }))
+                pill("back", "‹ Back")
+                    .on_click(cx.listener(|this, _, _, cx| this.close(cx)))
                     .into_any_element()
             } else {
                 div().w(px(60.)).into_any_element()
@@ -93,56 +133,54 @@ impl Render for Gallery {
                     .child(title),
             )
             .child(
-                pill("theme", if self.dark { "Light".into() } else { "Dark".into() })
+                pill("theme", if self.dark { "Light" } else { "Dark" })
                     .on_click(cx.listener(|this, _, _, cx| this.set_dark(!this.dark, cx))),
             );
 
         let body = match &self.open {
-            Some((_, view)) => div()
-                .id("demo")
-                .flex_1()
-                .overflow_y_scroll()
-                .p_4()
-                .child(view.clone())
-                .into_any_element(),
-            None => div()
-                .id("list")
-                .flex_1()
-                .overflow_y_scroll()
-                .children(DEMOS.iter().enumerate().map(|(i, name)| {
-                    let name: &'static str = name;
-                    div()
-                        .id(i)
-                        .px_4()
-                        .py_3()
-                        .border_b_1()
-                        .border_color(theme.border)
-                        .text_size(px(16.))
-                        .child(name)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(view) = demo(name, cx) {
-                                this.open = Some((name.to_string(), view));
-                                cx.notify();
-                            }
-                        }))
-                }))
-                .into_any_element(),
+            Some((_, view)) => div().id("demo").flex_1().overflow_y_scroll().p_4().child(view.clone()),
+            None => {
+                let mut list = div().id("list").flex_1().overflow_y_scroll();
+                for (label, ios) in [("iOS", true), ("Desktop & Web", false)] {
+                    list = list.child(
+                        div()
+                            .px_4()
+                            .pt_5()
+                            .pb_1()
+                            .text_size(px(13.))
+                            .text_color(theme.muted_foreground)
+                            .child(label.to_uppercase()),
+                    );
+                    for (ix, name) in DEMOS
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, name)| name.starts_with("ios/") == ios)
+                    {
+                        let name: &'static str = name;
+                        list = list.child(
+                            div()
+                                .id(ix)
+                                .px_4()
+                                .py_3()
+                                .border_b_1()
+                                .border_color(theme.border)
+                                .text_size(px(16.))
+                                .child(name)
+                                .on_click(cx.listener(move |this, _, _, cx| this.open(name, cx))),
+                        );
+                    }
+                }
+                list
+            }
         };
 
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(theme.background)
-            .text_color(theme.foreground)
-            .font_family("Geist")
-            .text_size(px(14.))
-            .pt(safe.top)
+        root.pt(safe.top)
             .pb(safe.bottom)
             .pl(safe.left)
             .pr(safe.right)
             .child(header)
             .child(body)
+            .into_any_element()
     }
 }
 
@@ -164,7 +202,7 @@ fn main() {
         cx.set_global(Theme::light());
         #[cfg(target_os = "ios")]
         gpui_ios::ios::set_status_bar_style(gpui_ios::StatusBarContentStyle::Dark);
-        // HYUSKUI_DEMO opens one demo at launch, for screenshots.
+        // HYUSKUI_DEMO opens one demo at launch, for screenshots; HYUSKUI_DARK starts dark.
         let start = std::env::var("HYUSKUI_DEMO").ok().filter(|s| !s.is_empty());
         let dark = std::env::var("HYUSKUI_DARK").is_ok_and(|s| !s.is_empty());
         cx.open_window(WindowOptions::default(), |_, cx| {
@@ -172,14 +210,13 @@ fn main() {
                 let mut gallery = Gallery {
                     open: None,
                     dark: false,
+                    chromeless: start.is_some(),
                 };
                 if dark {
                     gallery.set_dark(true, cx);
                 }
                 if let Some(name) = start {
-                    if let Some(view) = demo(&name, cx) {
-                        gallery.open = Some((name, view));
-                    }
+                    gallery.open(&name, cx);
                 }
                 gallery
             })

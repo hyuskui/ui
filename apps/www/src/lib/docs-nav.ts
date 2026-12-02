@@ -3,7 +3,7 @@ import { aiElements } from "@/__registry__/ai";
 import { cryptoElements } from "@/__registry__/crypto";
 import { aiElementHref } from "@/lib/ai-elements";
 import { cryptoElementHref } from "@/lib/crypto-elements";
-import { componentHref, isComponentPage } from "@/lib/registry-types";
+import { componentHref, iosHref, isComponentPage, isIosPage } from "@/lib/registry-types";
 
 /** `soon` marks a page for work that has not shipped yet. */
 export type NavItem = { title: string; href: string; soon?: boolean };
@@ -58,12 +58,16 @@ export const docsNav: NavSection[] = [
     ],
   },
   {
-    // Desktop and web share the GPUI components above; mobile gets its own native sets.
-    title: "Platforms",
+    // Desktop and web share the GPUI components above; the phone gets its own touch-first set.
+    title: "iOS",
     items: [
-      { title: "iOS", href: "/docs/ios", soon: true },
-      { title: "Android", href: "/docs/android", soon: true },
+      { title: "Introduction", href: "/docs/ios" },
+      ...registry.filter(isIosPage).map((item) => ({ title: item.title, href: iosHref(item.name) })),
     ],
+  },
+  {
+    title: "Platforms",
+    items: [{ title: "Android", href: "/docs/android", soon: true }],
   },
 ];
 
