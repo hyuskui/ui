@@ -36,6 +36,8 @@ const SLIDE_SPRING: SpringConfig = SpringConfig::new(300.0, 34.64, 1.0);
 const NAV_BUTTON: Pixels = px(28.0);
 /// The buttons sit outside the track: `-left-12` / `-right-12`.
 const NAV_OFFSET: Pixels = px(48.0);
+/// On touch the buttons sit this far inside the viewport's edges.
+const TOUCH_NAV_INSET: Pixels = px(8.0);
 /// The default gap between slides (`pl-4` on each item, `-ml-4` on the track).
 const SPACING: Pixels = px(16.0);
 
@@ -190,8 +192,8 @@ impl RenderOnce for Carousel {
         };
 
         let touch = is_touch(cx);
-        // On touch the track follows a finger and the buttons, which hang outside the
-        // viewport, stay hidden: swiping and the dots move between slides, as on iOS.
+        // On touch the track follows a finger; the buttons move inside the viewport and the dots
+        // always show.
         let touch_track = touch.then(|| {
             window.use_keyed_state((self.id.clone(), "touch-track"), cx, |_, _| TouchTrack {
                 position: {
@@ -261,6 +263,7 @@ impl RenderOnce for Carousel {
         };
 
         let pan_handler = handler.clone();
+        let size = self.size;
         let viewport = div()
             .id("carousel-viewport")
             .overflow_hidden()
@@ -337,7 +340,9 @@ impl RenderOnce for Carousel {
             })
             .child(track);
 
-        let dots = self.dots.then(|| {
+        // On touch the dots always show, like iOS's page control, so it's clear there is more
+        // to swipe to.
+        let dots = (self.dots || touch).then(|| {
             div().flex().justify_center().gap_2().children((0..=last).map(|ix| {
                 let active = ix == index;
                 div()
@@ -355,15 +360,17 @@ impl RenderOnce for Carousel {
         });
 
         // The buttons hang outside the viewport: 48px before and after it, centered across it.
+        // On touch there is no room outside on a phone, so they sit just inside its edges.
+        let offset = if touch { -TOUCH_NAV_INSET } else { NAV_OFFSET };
         let (previous, next) = if vertical {
             (
-                previous.top(-NAV_OFFSET).left_0().right_0().mx_auto(),
-                next.bottom(-NAV_OFFSET).left_0().right_0().mx_auto(),
+                previous.top(-offset).left_0().right_0().mx_auto(),
+                next.bottom(-offset).left_0().right_0().mx_auto(),
             )
         } else {
             (
-                previous.left(-NAV_OFFSET).top_0().bottom_0().my_auto(),
-                next.right(-NAV_OFFSET).top_0().bottom_0().my_auto(),
+                previous.left(-offset).top_0().bottom_0().my_auto(),
+                next.right(-offset).top_0().bottom_0().my_auto(),
             )
         };
 
@@ -397,8 +404,11 @@ impl RenderOnce for Carousel {
             .child(
                 div()
                     .relative()
+                    // As wide as the viewport, so buttons placed inside it land on its edges.
+                    .when(!vertical, |this| this.w(size))
                     .child(viewport)
-                    .when(!touch, |this| this.child(previous).child(next)),
+                    .child(previous)
+                    .child(next),
             )
             .children(dots)
     }
