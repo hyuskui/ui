@@ -41,6 +41,36 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-03",
+    title: "iOS: Controls",
+    summary:
+      "Eight more iOS components: Button, Text Field, Alert, Segmented Control, Slider, Stepper, Progress View and Activity Indicator.",
+    body: (
+      <>
+        <P>
+          The <A href="/docs/ios">iOS set</A> gains the everyday controls, each built the iOS way rather than as a
+          resized desktop component:
+        </P>
+        <List
+          items={[
+            <>
+              <A href="/docs/ios/button">Button</A> in the four SwiftUI styles and three sizes, and{" "}
+              <A href="/docs/ios/text-field">Text Field</A> and Text View for forms, with a clear button.
+            </>,
+            <>
+              <A href="/docs/ios/alert">Alert</A>, <A href="/docs/ios/segmented-control">Segmented Control</A>,{" "}
+              <A href="/docs/ios/slider">Slider</A> and <A href="/docs/ios/stepper">Stepper</A>.
+            </>,
+            <>
+              <A href="/docs/ios/progress-view">Progress View</A> and{" "}
+              <A href="/docs/ios/activity-indicator">Activity Indicator</A>.
+            </>,
+          ]}
+        />
+      </>
+    ),
+  },
+  {
+    date: "2026-12-03",
     title: "iOS Components",
     summary:
       "A touch-first set for iPhone, built in GPUI: List, Navigation Stack, Tab Bar, Sheet, Switch, Swipe Row and Action Sheet.",
