@@ -181,6 +181,8 @@ pub struct DragUpdate {
     pub phase: DragPhase,
     /// How far the pointer has moved since the drag began.
     pub offset: Point<Pixels>,
+    /// Where the pointer is, in window coordinates.
+    pub position: Point<Pixels>,
     /// Pixels per second at the last move.
     pub velocity: Point<f32>,
 }
@@ -193,6 +195,8 @@ pub enum DragInput {
     TouchAndMouse,
     /// The mouse only, for content a finger moves some other way (such as a horizontal pan).
     Mouse,
+    /// Fingers only, for controls that already handle the mouse themselves.
+    Touch,
 }
 
 const DRAG_SLOP: f32 = 6.0;
@@ -222,7 +226,7 @@ impl DragState {
 
     fn update(&self, phase: DragPhase, position: Point<Pixels>) -> DragUpdate {
         let start = self.start.unwrap_or(position);
-        DragUpdate { phase, offset: position - start, velocity: self.velocity }
+        DragUpdate { phase, offset: position - start, position, velocity: self.velocity }
     }
 }
 
@@ -244,7 +248,7 @@ pub fn listen_for_drag(
         bounds.contains(&position) && !exclude.iter().any(|area| area.contains(&position))
     };
 
-    if input == DragInput::TouchAndMouse {
+    if input != DragInput::Mouse {
         let state = state.clone();
         let handler = handler.clone();
         let starts_here = starts_here.clone();
@@ -296,6 +300,9 @@ pub fn listen_for_drag(
         });
     }
 
+    if input == DragInput::Touch {
+        return;
+    }
     {
         let state = state.clone();
         window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
@@ -388,3 +395,4 @@ pub fn listen_for_long_press(
         }
     });
 }
+

@@ -1,11 +1,12 @@
 use std::rc::Rc;
 
 use gpui::{
-    div, prelude::*, px, relative, AnimationExt, App, Bounds, ElementId, EmptyView, FocusHandle, Hsla,
+    canvas, div, prelude::*, px, relative, AnimationExt, App, Bounds, ElementId, EmptyView, FocusHandle, Hsla,
     KeyDownEvent, MouseButton, Pixels, Point, SpringAnimation, SpringConfig, SpringPlayback, Window,
 };
 
 use crate::theme::{focus_visible, ActiveTheme, FocusRing};
+use crate::touch::{is_touch, listen_for_drag, DragInput, DragPhase, DragState};
 
 type ChangeHandler = Rc<dyn Fn(&f32, &mut Window, &mut App) + 'static>;
 type ValuesChangeHandler = Rc<dyn Fn(&Vec<f32>, &mut Window, &mut App) + 'static>;
@@ -409,6 +410,39 @@ impl RenderOnce for Slider {
             .when(!disabled, |this| this.cursor_pointer())
             .child(track)
             .child(thumb_lane)
+            .when_some(emit.clone().filter(|_| is_touch(cx)), |this, emit| {
+                // A finger drag turns into scrolling unless the slider claims it; mouse drags are
+                // handled below.
+                let state = state.clone();
+                let values = values.clone();
+                let drag = window.use_keyed_state((self.id.clone(), "touch-drag"), cx, |_, _| DragState::default());
+                this.child(
+                    canvas(
+                        |_, _, _| {},
+                        move |bounds, _, window, _| {
+                            listen_for_drag(
+                                bounds,
+                                Vec::new(),
+                                DragInput::Touch,
+                                drag,
+                                move |update, window, cx| {
+                                    let track = state.read(cx).track;
+                                    let next = scale.value_at(update.position, track);
+                                    if update.phase == DragPhase::Start {
+                                        let thumb = nearest_thumb(&values, next);
+                                        state.update(cx, |state, _| state.active = thumb);
+                                    }
+                                    let thumb = state.read(cx).active;
+                                    emit(thumb, next, window, cx);
+                                },
+                                window,
+                            );
+                        },
+                    )
+                    .absolute()
+                    .inset_0(),
+                )
+            })
             .when_some(emit, |this, emit| {
                 let id = self.id.clone();
                 this.on_mouse_down(MouseButton::Left, {
