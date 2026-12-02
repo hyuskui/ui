@@ -1003,7 +1003,7 @@ fn local_today() -> Option<CivilDate> {
             isdst: c_int,
             rest: [u64; 8],
         }
-        extern "C" {
+        unsafe extern "C" {
             fn time(out: *mut c_long) -> c_long;
             fn localtime_r(time: *const c_long, out: *mut Tm) -> *mut Tm;
         }
@@ -1032,7 +1032,7 @@ fn local_today() -> Option<CivilDate> {
             milliseconds: u16,
         }
         #[link(name = "kernel32")]
-        extern "system" {
+        unsafe extern "system" {
             fn GetLocalTime(out: *mut SystemTime);
         }
         // SAFETY: `GetLocalTime` fills the struct it is given and cannot fail.
