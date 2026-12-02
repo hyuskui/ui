@@ -40,6 +40,41 @@ function List({ items }: { items: React.ReactNode[] }) {
 
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-02",
+    title: "Charts Gallery Matches shadcn",
+    summary:
+      "All 75 cards on the charts page are ported from shadcn's sources, with Recharts' radii, margins, bar gaps and corner radii, and six new cards.",
+    body: (
+      <>
+        <P>
+          Every card on <A href="/charts">Charts</A> was re-ported from shadcn&apos;s new-york-v4 source and compared
+          side by side with its live page: radial, pie, area, line, bar, tooltip and radar.
+        </P>
+        <H3>New in Chart</H3>
+        <List
+          items={[
+            <>
+              Radial: <Code>radii</Code>, <Code>corner_radius</Code>, <Code>backdrop</Code>, <Code>grid</Code> and{" "}
+              <Code>center_layout</Code>.
+            </>,
+            <>
+              Pie: <Code>active_halo</Code>, <Code>pie_radius</Code> and <Code>ring_radii</Code>.
+            </>,
+            <>
+              Cartesian: <Code>y_ticks</Code>, <Code>y_axis_width</Code>, <Code>min_tick_gap</Code>,{" "}
+              <Code>dot_icon</Code>, <Code>bar_radius_all</Code>, <Code>label_offset</Code> and{" "}
+              <Code>cursor(false)</Code>.
+            </>,
+            <>
+              Radar: <Code>grid_radii</Code>, <Code>angle_axis</Code> and <Code>radius_axis</Code>.
+            </>,
+            <>New cards: Line Dots Custom, Pie Custom Label, and Radar Grid Custom, Circle No Lines, Icons and Radius.</>,
+          ]}
+        />
+      </>
+    ),
+  },
+  {
     date: "2026-12-01",
     title: "Every Component in shadcn's base-nova Style",
     summary:

@@ -18,10 +18,14 @@ pub fn chart_line_dots(_window: &mut Window, cx: &mut App) -> impl IntoElement {
             .description("January - June 2024")
             .child(
                 Chart::new("line-dots", ChartKind::Line).recharts_ticks(true)
+                    // shadcn sets `margin={{ left, right }}`, which zeroes Recharts' 5px above and below.
+                    .margin_top(px(0.0))
+                    .margin_bottom(px(0.0))
                     .curve(Curve::Natural)
                     .categories(["Jan", "Feb", "Mar", "Apr", "May", "Jun"])
                     .series(ChartSeries::new("Desktop", [186.0, 305.0, 237.0, 73.0, 209.0, 214.0]))
                     .dots(true)
+                    .active_dot_size(px(14.0))
                     .y_axis(false)
                     .legend(false)
                     .tooltip_label(false),
@@ -38,6 +42,8 @@ fn footer(cx: &App) -> impl IntoElement {
         .flex_col()
         .gap(px(8.0))
         .text_sm()
+        // `leading-none`: 14px lines.
+        .line_height(px(14.0))
         .child(
             div()
                 .flex()
@@ -47,5 +53,5 @@ fn footer(cx: &App) -> impl IntoElement {
                 .child("Trending up by 5.2% this month")
                 .child(svg().data(TRENDING_UP).size(px(16.0)).text_color(theme.foreground)),
         )
-        .child(div().text_color(theme.muted_foreground).child("January - June 2024"))
+        .child(div().text_color(theme.muted_foreground).child("Showing total visitors for the last 6 months"))
 }

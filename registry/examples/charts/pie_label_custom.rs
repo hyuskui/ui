@@ -1,27 +1,34 @@
-//! Radar Chart - Spokes Only
+//! Pie Chart - Custom Label
 //!
-//! `RadarGrid::Spokes` keeps the spokes and drops the rings.
+//! Each value written outside its slice in the foreground color, without the label line.
 //! @order 5
 
 use gpui::{div, prelude::*, px, svg, App, FontWeight, Window};
 
 use crate::theme::ActiveTheme;
 use crate::ui::card::{Card, CardStyle};
-use crate::ui::chart::{ChartSeries, RadarChart, RadarGrid};
+use crate::ui::chart::{PieChart, Slice};
 use crate::icons::TRENDING_UP;
 
-pub fn chart_radar_spokes_only(_window: &mut Window, cx: &mut App) -> impl IntoElement {
+pub fn chart_pie_label_custom(_window: &mut Window, cx: &mut App) -> impl IntoElement {
     // Fills the preview, so cards in a grid row line up at the top.
     div().size_full().child(
         Card::new().style(CardStyle::NewYork)
-            .title("Radar Chart - Spokes Only")
-            .description("Showing total visitors for the last 6 months")
+            .title("Pie Chart - Custom Label")
+            .description("January - June 2024")
             .child(
-                RadarChart::new("radar-spokes-only")
-                    .categories(["January", "February", "March", "April", "May", "June"])
-                    .series(ChartSeries::new("Desktop", [186.0, 305.0, 237.0, 73.0, 209.0, 214.0]))
-                    .grid(RadarGrid::Spokes)
-                    .legend(false),
+                div().flex().justify_center().child(
+                    PieChart::new("pie-label-custom")
+                        .size(px(250.0))
+                        .slice(Slice::new("Chrome", 275.0))
+                        .slice(Slice::new("Safari", 200.0))
+                        .slice(Slice::new("Firefox", 187.0))
+                        .slice(Slice::new("Edge", 173.0))
+                        .slice(Slice::new("Other", 90.0))
+                        .labels(true)
+                        .label_lines(false)
+                        .legend(false)
+                ),
             )
             .footer(footer(cx)),
     )
@@ -47,5 +54,5 @@ fn footer(cx: &App) -> impl IntoElement {
                 .child("Trending up by 5.2% this month")
                 .child(svg().data(TRENDING_UP).size(px(16.0)).text_color(theme.foreground)),
         )
-        .child(div().text_color(theme.muted_foreground).child("January - June 2024"))
+        .child(div().text_color(theme.muted_foreground).child("Showing total visitors for the last 6 months"))
 }

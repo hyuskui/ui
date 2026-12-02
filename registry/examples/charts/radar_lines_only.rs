@@ -17,14 +17,19 @@ pub fn chart_radar_lines_only(_window: &mut Window, cx: &mut App) -> impl IntoEl
             .title("Radar Chart - Lines Only")
             .description("Showing total visitors for the last 6 months")
             .child(
-                RadarChart::new("radar-lines-only")
-                    .categories(["January", "February", "March", "April", "May", "June"])
-                    .series(ChartSeries::new("Desktop", [186.0, 185.0, 207.0, 173.0, 160.0, 174.0]))
-                    .series(ChartSeries::new("Mobile", [160.0, 170.0, 180.0, 160.0, 190.0, 204.0]))
-                    .fill(false)
-                    // `<PolarGrid radialLines={false} />`: rings only.
-                    .spokes(false)
-                    .legend(false),
+                // Room for its header's `pb-4`, which shadcn's card adds around the chart.
+                div()
+                    .pt(px(16.0))
+                    .child(
+                        RadarChart::new("radar-lines-only")
+                            .categories(["January", "February", "March", "April", "May", "June"])
+                            .series(ChartSeries::new("Desktop", [186.0, 185.0, 207.0, 173.0, 160.0, 174.0]))
+                            .series(ChartSeries::new("Mobile", [160.0, 170.0, 180.0, 160.0, 190.0, 204.0]))
+                            .fill(false)
+                            // `<PolarGrid radialLines={false} />`: rings only.
+                            .spokes(false)
+                            .legend(false),
+                    ),
             )
             .footer(footer(cx)),
     )
@@ -41,6 +46,8 @@ fn footer(cx: &App) -> impl IntoElement {
         .items_center()
         .gap(px(8.0))
         .text_sm()
+        // Both lines are `leading-none`.
+        .line_height(px(14.0))
         .child(
             div()
                 .flex()

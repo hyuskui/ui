@@ -1,7 +1,7 @@
 //! Pie Chart - Stacked
 //!
 //! `ring` adds a second breakdown around the pie, here mobile around desktop.
-//! @order 10
+//! @order 11
 
 use gpui::{div, prelude::*, px, svg, App, FontWeight, Window};
 
@@ -15,23 +15,26 @@ pub fn chart_pie_stacked(_window: &mut Window, cx: &mut App) -> impl IntoElement
     div().size_full().child(
         Card::new().style(CardStyle::NewYork)
             .title("Pie Chart - Stacked")
-            .description("Desktop inside, mobile around it")
+            .description("January - June 2024")
             .child(
                 div().flex().justify_center().child(
                     PieChart::new("pie-stacked")
-                        .size(px(240.0))
-                        .slice(Slice::new("Chrome", 275.0))
-                        .slice(Slice::new("Safari", 200.0))
-                        .slice(Slice::new("Firefox", 187.0))
-                        .slice(Slice::new("Edge", 173.0))
-                        .slice(Slice::new("Other", 90.0))
+                        .size(px(250.0))
+                        // Desktop inside, mobile in a ring around it, a month per slice.
+                        .slice(Slice::new("January", 186.0))
+                        .slice(Slice::new("February", 305.0))
+                        .slice(Slice::new("March", 237.0))
+                        .slice(Slice::new("April", 173.0))
+                        .slice(Slice::new("May", 209.0))
                         .ring([
-                            Slice::new("Chrome", 186.0),
-                            Slice::new("Safari", 152.0),
-                            Slice::new("Firefox", 130.0),
-                            Slice::new("Edge", 120.0),
-                            Slice::new("Other", 70.0),
+                            Slice::new("January", 80.0),
+                            Slice::new("February", 200.0),
+                            Slice::new("March", 120.0),
+                            Slice::new("April", 190.0),
+                            Slice::new("May", 130.0),
                         ])
+                        .pie_radius(px(60.0))
+                        .ring_radii(px(70.0), px(90.0))
                         .legend(false)
                 ),
             )
@@ -45,6 +48,9 @@ fn footer(cx: &App) -> impl IntoElement {
     div()
         .flex()
         .flex_col()
+        // `CardFooter` is `items-center`, so its column centres.
+        .w_full()
+        .items_center()
         .gap(px(8.0))
         .text_sm()
         .child(
@@ -56,5 +62,5 @@ fn footer(cx: &App) -> impl IntoElement {
                 .child("Trending up by 5.2% this month")
                 .child(svg().data(TRENDING_UP).size(px(16.0)).text_color(theme.foreground)),
         )
-        .child(div().text_color(theme.muted_foreground).child("January - June 2024"))
+        .child(div().text_color(theme.muted_foreground).child("Showing total visitors for the last 6 months"))
 }

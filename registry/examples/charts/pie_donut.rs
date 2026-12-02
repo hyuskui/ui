@@ -1,7 +1,7 @@
 //! Pie Chart - Donut
 //!
 //! `inner_radius` cuts a hole in the middle. The total shows there.
-//! @order 7
+//! @order 8
 
 use gpui::{div, prelude::*, px, svg, App, FontWeight, Window};
 
@@ -19,13 +19,14 @@ pub fn chart_pie_donut(_window: &mut Window, cx: &mut App) -> impl IntoElement {
             .child(
                 div().flex().justify_center().child(
                     PieChart::new("pie-donut")
-                        .size(px(240.0))
+                        .size(px(250.0))
                         .slice(Slice::new("Chrome", 275.0))
                         .slice(Slice::new("Safari", 200.0))
                         .slice(Slice::new("Firefox", 187.0))
                         .slice(Slice::new("Edge", 173.0))
                         .slice(Slice::new("Other", 90.0))
-                        .inner_radius(0.6)
+                        // Recharts' `innerRadius={60}` inside its default 96px pie.
+                        .inner_radius(0.625)
                         .legend(false)
                 ),
             )
@@ -39,6 +40,9 @@ fn footer(cx: &App) -> impl IntoElement {
     div()
         .flex()
         .flex_col()
+        // `CardFooter` is `items-center`, so its column centres.
+        .w_full()
+        .items_center()
         .gap(px(8.0))
         .text_sm()
         .child(
@@ -50,5 +54,5 @@ fn footer(cx: &App) -> impl IntoElement {
                 .child("Trending up by 5.2% this month")
                 .child(svg().data(TRENDING_UP).size(px(16.0)).text_color(theme.foreground)),
         )
-        .child(div().text_color(theme.muted_foreground).child("January - June 2024"))
+        .child(div().text_color(theme.muted_foreground).child("Showing total visitors for the last 6 months"))
 }

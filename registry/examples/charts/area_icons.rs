@@ -7,7 +7,7 @@ use gpui::{div, prelude::*, px, svg, App, FontWeight, Window};
 
 use crate::theme::ActiveTheme;
 use crate::ui::card::{Card, CardStyle};
-use crate::ui::chart::{Curve, chart_colors, Chart, ChartKind, ChartSeries};
+use crate::ui::chart::{Curve, chart_colors, Chart, ChartKind, ChartSeries, Indicator};
 use crate::icons::{TRENDING_DOWN, TRENDING_UP};
 
 pub fn chart_area_icons(_window: &mut Window, cx: &mut App) -> impl IntoElement {
@@ -20,12 +20,16 @@ pub fn chart_area_icons(_window: &mut Window, cx: &mut App) -> impl IntoElement 
             .description("Showing total visitors for the last 6 months")
             .child(
                 Chart::new("area-icons", ChartKind::Area).recharts_ticks(true)
+                    // shadcn sets `margin={{ left, right }}`, which zeroes Recharts' 5px above and below.
+                    .margin_top(px(0.0))
+                    .margin_bottom(px(0.0))
                     .curve(Curve::Natural)
                     .categories(["Jan", "Feb", "Mar", "Apr", "May", "Jun"])
                     .series(ChartSeries::new("Mobile", [80.0, 200.0, 120.0, 190.0, 130.0, 140.0]).icon(TRENDING_UP).color(colors[1]))
                     .series(ChartSeries::new("Desktop", [186.0, 305.0, 237.0, 73.0, 209.0, 214.0]).icon(TRENDING_DOWN).color(colors[0]))
                     .stacked(true)
-                    .y_axis(false),
+                    .y_axis(false)
+                    .indicator(Indicator::Line),
             )
             .footer(footer(cx)),
     )
@@ -39,6 +43,8 @@ fn footer(cx: &App) -> impl IntoElement {
         .flex_col()
         .gap(px(8.0))
         .text_sm()
+        // `leading-none`: 14px lines.
+        .line_height(px(14.0))
         .child(
             div()
                 .flex()

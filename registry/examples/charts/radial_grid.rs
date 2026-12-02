@@ -18,13 +18,14 @@ pub fn chart_radial_grid(_window: &mut Window, cx: &mut App) -> impl IntoElement
             .description("January - June 2024")
             .child(
                 RadialChart::new("radial-grid")
-                    .size(px(240.0))
+                    .size(px(250.0))
+                    .radii(px(30.0), px(100.0))
+                    .grid(20.0)
                     .bar(Slice::new("Chrome", 275.0))
                     .bar(Slice::new("Safari", 200.0))
                     .bar(Slice::new("Firefox", 187.0))
                     .bar(Slice::new("Edge", 173.0))
-                    .bar(Slice::new("Other", 90.0))
-                    .track(true),
+                    .bar(Slice::new("Other", 90.0)),
             )
             .footer(footer(cx)),
     )
@@ -36,6 +37,9 @@ fn footer(cx: &App) -> impl IntoElement {
     div()
         .flex()
         .flex_col()
+        // `CardFooter` is `items-center`, so its column centres.
+        .w_full()
+        .items_center()
         .gap(px(8.0))
         .text_sm()
         .child(
@@ -47,5 +51,5 @@ fn footer(cx: &App) -> impl IntoElement {
                 .child("Trending up by 5.2% this month")
                 .child(svg().data(TRENDING_UP).size(px(16.0)).text_color(theme.foreground)),
         )
-        .child(div().text_color(theme.muted_foreground).child("January - June 2024"))
+        .child(div().text_color(theme.muted_foreground).child("Showing total visitors for the last 6 months"))
 }

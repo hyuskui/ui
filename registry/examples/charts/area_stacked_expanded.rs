@@ -17,15 +17,19 @@ pub fn chart_area_stacked_expanded(_window: &mut Window, cx: &mut App) -> impl I
     div().size_full().child(
         Card::new().style(CardStyle::NewYork)
             .title("Area Chart - Stacked Expanded")
-            .description("Showing each device's share of visitors for the last 6 months")
+            .description("Showing total visitors for the last 6months")
             .child(
                 Chart::new("area-stacked-expanded", ChartKind::Area).recharts_ticks(true)
                     .curve(Curve::Natural)
                     .categories(["Jan", "Feb", "Mar", "Apr", "May", "Jun"])
-                    .series(ChartSeries::new("Other", [45.0, 100.0, 150.0, 50.0, 100.0, 160.0]).color(colors[2]))
+                    // shadcn fills "other" at `fillOpacity={0.1}`, the others at 0.4.
+                    .series(ChartSeries::new("Other", [45.0, 100.0, 150.0, 50.0, 100.0, 160.0]).color(colors[2]).fill_opacity(0.1))
                     .series(ChartSeries::new("Mobile", [80.0, 200.0, 120.0, 190.0, 130.0, 140.0]).color(colors[1]))
                     .series(ChartSeries::new("Desktop", [186.0, 305.0, 237.0, 73.0, 209.0, 214.0]).color(colors[0]))
                     .expanded(true)
+                    // shadcn's `margin={{ top: 12 }}`.
+                    .margin_top(px(12.0))
+                    .margin_bottom(px(0.0))
                     .y_axis(false)
                     .legend(false)
                     .indicator(Indicator::Line),
@@ -42,6 +46,8 @@ fn footer(cx: &App) -> impl IntoElement {
         .flex_col()
         .gap(px(8.0))
         .text_sm()
+        // `leading-none`: 14px lines.
+        .line_height(px(14.0))
         .child(
             div()
                 .flex()

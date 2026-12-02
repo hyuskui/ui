@@ -22,7 +22,11 @@ pub fn chart_bar_stacked(_window: &mut Window, cx: &mut App) -> impl IntoElement
                     .series(ChartSeries::new("Desktop", [186.0, 305.0, 237.0, 73.0, 209.0, 214.0]))
                     .series(ChartSeries::new("Mobile", [80.0, 200.0, 120.0, 190.0, 130.0, 140.0]))
                     .stacked(true)
-                    .y_axis(false),
+                    .y_axis(false)
+                    .tooltip_label(false)
+                    // `radius={[0, 0, 4, 4]}` under `[4, 4, 0, 0]`: the stack's base and end.
+                    .bar_radius_all(px(4.0))
+                    .inset_x(px(5.0)),
             )
             .footer(footer(cx)),
     )
@@ -31,11 +35,14 @@ pub fn chart_bar_stacked(_window: &mut Window, cx: &mut App) -> impl IntoElement
 /// The two lines under every chart card: the headline trend and the period.
 fn footer(cx: &App) -> impl IntoElement {
     let theme = cx.theme();
+    // `flex-col items-start gap-2 text-sm`, each line `leading-none`.
     div()
         .flex()
         .flex_col()
+        .items_start()
         .gap(px(8.0))
         .text_sm()
+        .line_height(px(14.0))
         .child(
             div()
                 .flex()
@@ -45,5 +52,5 @@ fn footer(cx: &App) -> impl IntoElement {
                 .child("Trending up by 5.2% this month")
                 .child(svg().data(TRENDING_UP).size(px(16.0)).text_color(theme.foreground)),
         )
-        .child(div().text_color(theme.muted_foreground).child("January - June 2024"))
+        .child(div().text_color(theme.muted_foreground).child("Showing total visitors for the last 6 months"))
 }

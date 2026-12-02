@@ -1,7 +1,7 @@
 //! Line Chart - Dots Colors
 //!
 //! `ChartSeries::colors` gives each dot its own color while the line keeps the series color.
-//! @order 7
+//! @order 8
 
 use gpui::{div, prelude::*, px, svg, App, FontWeight, Window};
 
@@ -29,6 +29,7 @@ pub fn chart_line_dots_colors(_window: &mut Window, cx: &mut App) -> impl IntoEl
                     .dot_size(px(11.0))
                     // shadcn's `margin={{ top: 24, left: 24, right: 24 }}`.
                     .margin_top(px(24.0))
+                    .margin_bottom(px(0.0))
                     .inset_x(px(24.0))
                     .x_axis(false)
                     .y_axis(false)
@@ -47,6 +48,8 @@ fn footer(cx: &App) -> impl IntoElement {
         .flex_col()
         .gap(px(8.0))
         .text_sm()
+        // `leading-none`: 14px lines.
+        .line_height(px(14.0))
         .child(
             div()
                 .flex()
@@ -56,5 +59,5 @@ fn footer(cx: &App) -> impl IntoElement {
                 .child("Trending up by 5.2% this month")
                 .child(svg().data(TRENDING_UP).size(px(16.0)).text_color(theme.foreground)),
         )
-        .child(div().text_color(theme.muted_foreground).child("January - June 2024"))
+        .child(div().text_color(theme.muted_foreground).child("Showing total visitors for the last 6 months"))
 }

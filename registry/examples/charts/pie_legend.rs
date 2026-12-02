@@ -1,16 +1,14 @@
 //! Pie Chart - Legend
 //!
 //! A legend under the pie names each slice.
-//! @order 6
+//! @order 7
 
-use gpui::{div, prelude::*, px, svg, App, FontWeight, Window};
+use gpui::{div, prelude::*, px, App, Window};
 
-use crate::theme::ActiveTheme;
 use crate::ui::card::{Card, CardStyle};
 use crate::ui::chart::{PieChart, Slice};
-use crate::icons::TRENDING_UP;
 
-pub fn chart_pie_legend(_window: &mut Window, cx: &mut App) -> impl IntoElement {
+pub fn chart_pie_legend(_window: &mut Window, _cx: &mut App) -> impl IntoElement {
     // Fills the preview, so cards in a grid row line up at the top.
     div().size_full().child(
         Card::new().style(CardStyle::NewYork)
@@ -18,35 +16,15 @@ pub fn chart_pie_legend(_window: &mut Window, cx: &mut App) -> impl IntoElement 
             .description("January - June 2024")
             .child(
                 div().flex().justify_center().child(
+                    // shadcn's 300px box, with the legend inside it under the pie.
                     PieChart::new("pie-legend")
-                        .size(px(240.0))
+                        .size(px(300.0))
                         .slice(Slice::new("Chrome", 275.0))
                         .slice(Slice::new("Safari", 200.0))
                         .slice(Slice::new("Firefox", 187.0))
                         .slice(Slice::new("Edge", 173.0))
                         .slice(Slice::new("Other", 90.0))
                 ),
-            )
-            .footer(footer(cx)),
+            ),
     )
-}
-
-/// The two lines under every chart card: the headline trend and the period.
-fn footer(cx: &App) -> impl IntoElement {
-    let theme = cx.theme();
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(8.0))
-        .text_sm()
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .font_weight(FontWeight::MEDIUM)
-                .child("Trending up by 5.2% this month")
-                .child(svg().data(TRENDING_UP).size(px(16.0)).text_color(theme.foreground)),
-        )
-        .child(div().text_color(theme.muted_foreground).child("January - June 2024"))
 }

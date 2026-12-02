@@ -1,7 +1,7 @@
 //! Radar Chart - Multiple
 //!
-//! Two series on the same spokes.
-//! @order 10
+//! Two series on the same spokes; the second is drawn solid on top.
+//! @order 11
 
 use gpui::{div, prelude::*, px, svg, App, FontWeight, Window};
 
@@ -17,11 +17,16 @@ pub fn chart_radar_multiple(_window: &mut Window, cx: &mut App) -> impl IntoElem
             .title("Radar Chart - Multiple")
             .description("Showing total visitors for the last 6 months")
             .child(
-                RadarChart::new("radar-multiple")
-                    .categories(["January", "February", "March", "April", "May", "June"])
-                    .series(ChartSeries::new("Desktop", [186.0, 305.0, 237.0, 73.0, 209.0, 214.0]))
-                    .series(ChartSeries::new("Mobile", [80.0, 200.0, 120.0, 190.0, 130.0, 140.0]))
-                    .legend(false),
+                // Room for its header's `pb-4`, which shadcn's card adds around the chart.
+                div()
+                    .pt(px(16.0))
+                    .child(
+                        RadarChart::new("radar-multiple")
+                            .categories(["January", "February", "March", "April", "May", "June"])
+                            .series(ChartSeries::new("Desktop", [186.0, 305.0, 237.0, 73.0, 209.0, 214.0]))
+                            .series(ChartSeries::new("Mobile", [80.0, 200.0, 120.0, 190.0, 130.0, 140.0]))
+                            .legend(false),
+                    ),
             )
             .footer(footer(cx)),
     )
@@ -38,6 +43,8 @@ fn footer(cx: &App) -> impl IntoElement {
         .items_center()
         .gap(px(8.0))
         .text_sm()
+        // Both lines are `leading-none`.
+        .line_height(px(14.0))
         .child(
             div()
                 .flex()

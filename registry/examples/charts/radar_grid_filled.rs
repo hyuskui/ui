@@ -1,7 +1,7 @@
 //! Radar Chart - Grid Filled
 //!
-//! `grid_fill(true)` shades the polygon rings in alternating tints.
-//! @order 9
+//! `grid_fill(true)` tints the polygon rings with the series' colour.
+//! @order 10
 
 use gpui::{div, prelude::*, px, svg, App, FontWeight, Window};
 
@@ -17,11 +17,17 @@ pub fn chart_radar_grid_filled(_window: &mut Window, cx: &mut App) -> impl IntoE
             .title("Radar Chart - Grid Filled")
             .description("Showing total visitors for the last 6 months")
             .child(
-                RadarChart::new("radar-grid-filled")
-                    .categories(["January", "February", "March", "April", "May", "June"])
-                    .series(ChartSeries::new("Desktop", [186.0, 285.0, 237.0, 203.0, 209.0, 264.0]))
-                    .grid_fill(true)
-                    .legend(false),
+                // Room for its header's `pb-4`, which shadcn's card adds around the chart.
+                div()
+                    .pt(px(16.0))
+                    .child(
+                        RadarChart::new("radar-grid-filled")
+                            .categories(["January", "February", "March", "April", "May", "June"])
+                            .series(ChartSeries::new("Desktop", [186.0, 285.0, 237.0, 203.0, 209.0, 264.0]))
+                            .grid_fill(true)
+                            .fill_opacity(0.5)
+                            .legend(false),
+                    ),
             )
             .footer(footer(cx)),
     )
@@ -38,6 +44,8 @@ fn footer(cx: &App) -> impl IntoElement {
         .items_center()
         .gap(px(8.0))
         .text_sm()
+        // Both lines are `leading-none`.
+        .line_height(px(14.0))
         .child(
             div()
                 .flex()

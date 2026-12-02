@@ -20,11 +20,19 @@ pub fn chart_area_axes(_window: &mut Window, cx: &mut App) -> impl IntoElement {
             .description("Showing total visitors for the last 6 months")
             .child(
                 Chart::new("area-axes", ChartKind::Area).recharts_ticks(true)
+                    // shadcn sets `margin={{ left, right }}`, which zeroes Recharts' 5px above and below.
+                    .margin_top(px(0.0))
+                    .margin_bottom(px(0.0))
                     .curve(Curve::Natural)
                     .categories(["Jan", "Feb", "Mar", "Apr", "May", "Jun"])
                     .series(ChartSeries::new("Mobile", [80.0, 200.0, 120.0, 190.0, 130.0, 140.0]).color(colors[1]))
                     .series(ChartSeries::new("Desktop", [186.0, 305.0, 237.0, 73.0, 209.0, 214.0]).color(colors[0]))
                     .stacked(true)
+                    // shadcn's `<YAxis tickCount={3} />` beside `margin={{ left: -20 }}`: a 60px
+                    // axis pulled 20px left, so the plot starts 40px in.
+                    .y_ticks(3)
+                    .y_axis_width(px(40.0))
+                    .inset_left(px(0.0))
                     .legend(false),
             )
             .footer(footer(cx)),
@@ -39,6 +47,8 @@ fn footer(cx: &App) -> impl IntoElement {
         .flex_col()
         .gap(px(8.0))
         .text_sm()
+        // `leading-none`: 14px lines.
+        .line_height(px(14.0))
         .child(
             div()
                 .flex()

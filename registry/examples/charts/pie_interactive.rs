@@ -34,12 +34,19 @@ impl Render for PieInteractive {
         let active = MONTHS.iter().position(|(key, _, _)| *key == self.month.as_ref()).unwrap_or(0);
 
         let picker = MONTHS.iter().fold(
-            Select::new("month", Some(self.month.clone()), self.open).width(px(140.0)),
+            Select::new("month", Some(self.month.clone()), self.open).width(px(130.0)),
             |select, (key, label, _)| select.option(SelectOption::new(*key, *label)),
         );
 
         let pie = MONTHS.iter().fold(
-            PieChart::new("pie-interactive").size(px(260.0)).inner_radius(0.62).caption("Visitors").active(active).legend(false),
+            PieChart::new("pie-interactive")
+                // shadcn's 300px box: a 116px pie with `innerRadius={60}`.
+                .size(px(300.0))
+                .inner_radius(60.0 / 116.0)
+                .caption("Visitors")
+                .active(active)
+                .active_halo(true)
+                .legend(false),
             |pie, (_, label, visitors)| pie.slice(Slice::new(*label, *visitors)),
         );
 
@@ -56,31 +63,39 @@ impl Render for PieInteractive {
                 .border_color(theme.border)
                 .bg(theme.card)
                 .text_color(theme.card_foreground)
+                // shadcn's `CardHeader` is a grid, so the picker falls to its own row under the
+                // description, at the right (title 16px, 4px, description 20px, 8px, picker).
                 .child(
                     div()
                         .flex()
-                        .items_start()
-                        .justify_between()
-                        .gap_4()
+                        .flex_col()
                         .px(px(24.0))
                         .child(
                             div()
-                                .flex()
-                                .flex_col()
-                                .gap(px(6.0))
-                                .child(div().font_weight(FontWeight::SEMIBOLD).child("Pie Chart - Interactive"))
-                                .child(div().text_sm().text_color(theme.muted_foreground).child("January - May 2024")),
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .line_height(px(16.0))
+                                .child("Pie Chart - Interactive"),
                         )
                         .child(
-                            picker
-                                .on_change(cx.listener(|this, value: &SharedString, _, cx| {
-                                    this.month = value.clone();
-                                    cx.notify();
-                                }))
-                                .on_open_change(cx.listener(|this, open: &bool, _, cx| {
-                                    this.open = *open;
-                                    cx.notify();
-                                })),
+                            div()
+                                .mt(px(4.0))
+                                .text_sm()
+                                .line_height(px(20.0))
+                                .text_color(theme.muted_foreground)
+                                .child("January - June 2024"),
+                        )
+                        .child(
+                            div().mt(px(8.0)).flex().justify_end().child(
+                                picker
+                                    .on_change(cx.listener(|this, value: &SharedString, _, cx| {
+                                        this.month = value.clone();
+                                        cx.notify();
+                                    }))
+                                    .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                                        this.open = *open;
+                                        cx.notify();
+                                    })),
+                            ),
                         ),
                 )
                 .child(div().flex().justify_center().child(pie)),

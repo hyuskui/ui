@@ -38,6 +38,8 @@ fn footer(cx: &App) -> impl IntoElement {
         .items_center()
         .gap(px(8.0))
         .text_sm()
+        // Both lines are `leading-none`.
+        .line_height(px(14.0))
         .child(
             div()
                 .flex()

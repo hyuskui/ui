@@ -1,7 +1,7 @@
 //! Line Chart - Custom Label
 //!
 //! `category_labels(true)` writes each point's category, here a browser, instead of its value.
-//! @order 9
+//! @order 10
 
 use gpui::{div, prelude::*, px, svg, App, FontWeight, Window};
 
@@ -21,10 +21,16 @@ pub fn chart_line_custom_label(_window: &mut Window, cx: &mut App) -> impl IntoE
                 Chart::new("line-custom-label", ChartKind::Line).recharts_ticks(true)
                     .curve(Curve::Natural)
                     .categories(["Chrome", "Safari", "Firefox", "Edge", "Other"])
-                    .series(ChartSeries::new("Visitors", [275.0, 200.0, 187.0, 173.0, 90.0]).colors(colors))
+                    // The line and every dot in `--color-visitors` (`--chart-2`).
+                    .series(ChartSeries::new("Visitors", [275.0, 200.0, 187.0, 173.0, 90.0]).color(colors[1]))
                     .dots(true)
                     .labels(true)
                     .category_labels(true)
+                    .active_dot_size(px(14.0))
+                    // shadcn's `margin={{ top: 24, left: 24, right: 24 }}`.
+                    .margin_top(px(24.0))
+                    .margin_bottom(px(0.0))
+                    .inset_x(px(24.0))
                     .x_axis(false)
                     .y_axis(false)
                     .legend(false),
@@ -41,6 +47,8 @@ fn footer(cx: &App) -> impl IntoElement {
         .flex_col()
         .gap(px(8.0))
         .text_sm()
+        // `leading-none`: 14px lines.
+        .line_height(px(14.0))
         .child(
             div()
                 .flex()
@@ -50,5 +58,5 @@ fn footer(cx: &App) -> impl IntoElement {
                 .child("Trending up by 5.2% this month")
                 .child(svg().data(TRENDING_UP).size(px(16.0)).text_color(theme.foreground)),
         )
-        .child(div().text_color(theme.muted_foreground).child("January - June 2024"))
+        .child(div().text_color(theme.muted_foreground).child("Showing total visitors for the last 6 months"))
 }

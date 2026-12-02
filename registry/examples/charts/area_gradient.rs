@@ -20,10 +20,13 @@ pub fn chart_area_gradient(_window: &mut Window, cx: &mut App) -> impl IntoEleme
             .description("Showing total visitors for the last 6 months")
             .child(
                 Chart::new("area-gradient", ChartKind::Area).recharts_ticks(true)
+                    // shadcn sets `margin={{ left, right }}`, which zeroes Recharts' 5px above and below.
+                    .margin_top(px(0.0))
+                    .margin_bottom(px(0.0))
                     .curve(Curve::Natural)
                     .categories(["Jan", "Feb", "Mar", "Apr", "May", "Jun"])
-                    .series(ChartSeries::new("Mobile", [80.0, 200.0, 120.0, 190.0, 130.0, 140.0]).color(colors[1]))
-                    .series(ChartSeries::new("Desktop", [186.0, 305.0, 237.0, 73.0, 209.0, 214.0]).color(colors[0]))
+                    .series(ChartSeries::new("Mobile", [80.0, 200.0, 120.0, 190.0, 130.0, 140.0]).color(colors[1]).fill_opacity(0.4))
+                    .series(ChartSeries::new("Desktop", [186.0, 305.0, 237.0, 73.0, 209.0, 214.0]).color(colors[0]).fill_opacity(0.4))
                     .stacked(true)
                     .gradient(true)
                     .y_axis(false)
@@ -41,6 +44,8 @@ fn footer(cx: &App) -> impl IntoElement {
         .flex_col()
         .gap(px(8.0))
         .text_sm()
+        // `leading-none`: 14px lines.
+        .line_height(px(14.0))
         .child(
             div()
                 .flex()

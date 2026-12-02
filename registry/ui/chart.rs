@@ -24,7 +24,7 @@ use gpui::{
 use crate::theme::{ActiveTheme, Theme};
 
 use self::scale::{BandScale, LinearScale};
-use self::shape::{sector, slice_at, trace};
+use self::shape::{rounded_sector, sector, slice_at, trace};
 pub use self::shape::Curve;
 
 const MONO: &str = "Geist Mono";
@@ -35,12 +35,15 @@ const Y_AXIS_WIDTH: Pixels = px(44.0);
 const CATEGORY_AXIS_WIDTH: Pixels = px(64.0);
 /// About how many y-axis ticks to aim for; the "nice" step decides the exact count.
 const TICKS: usize = 5;
-/// Share of each category's slot left empty on either side of its bars.
-const BAND_GAP: f32 = 0.12;
+/// Share of each category's slot left empty on either side of its bars: Recharts' default
+/// `barCategoryGap="10%"`, taken on each side.
+const BAND_GAP: f32 = 0.10;
 const BAR_GAP: f32 = 4.0;
 const LINE_WIDTH: f32 = 2.0;
 const AREA_OPACITY: f32 = 0.4;
 const DOT_SIZE: f32 = 12.0;
+/// Recharts' default `activeDot`: radius 4 stroked 2px in the background color, 10px across.
+const ACTIVE_DOT: f32 = 10.0;
 /// Recharts' default dot: radius 3 with the line's 2px stroke, 8px across.
 const SMALL_DOT: f32 = 8.0;
 /// Text is 12px on a 16px line; labels are centered on their tick by half of that.
@@ -98,11 +101,19 @@ pub struct ChartSeries {
     color: Option<Hsla>,
     colors: Option<Vec<Hsla>>,
     icon: Option<&'static [u8]>,
+    fill_opacity: Option<f32>,
 }
 
 impl ChartSeries {
     pub fn new(label: impl Into<SharedString>, values: impl IntoIterator<Item = f64>) -> Self {
-        Self { label: label.into(), values: values.into_iter().collect(), color: None, colors: None, icon: None }
+        Self { label: label.into(), values: values.into_iter().collect(), color: None, colors: None, icon: None, fill_opacity: None }
+    }
+
+    /// An area's fill opacity, like Recharts' `fillOpacity`: 0.4 by default, as shadcn sets it.
+    /// With a gradient it scales the gradient's stops, which are otherwise at full strength.
+    pub fn fill_opacity(mut self, opacity: f32) -> Self {
+        self.fill_opacity = Some(opacity.clamp(0.0, 1.0));
+        self
     }
 
     /// An SVG icon shown in the legend in place of the color square.
@@ -181,6 +192,13 @@ pub struct Chart {
     tooltip_label: bool,
     indicator: Indicator,
     bar_radius: Pixels,
+    bar_round_all: bool,
+    label_offset: Option<Pixels>,
+    label_in_bar_color: bool,
+    cursor: bool,
+    tooltip_unit: Option<SharedString>,
+    tooltip_names_foreground: bool,
+    tooltip_loose_rows: bool,
     grid: bool,
     recharts_ticks: bool,
     x_label_every: Option<usize>,
@@ -189,7 +207,14 @@ pub struct Chart {
     tick_margin: Option<Pixels>,
     edge_points: Option<bool>,
     inset_x: Option<Pixels>,
+    inset_left: Option<Pixels>,
+    y_axis_width: Option<Pixels>,
+    y_ticks: Option<usize>,
+    active_dot_size: Option<Pixels>,
+    dot_icon: Option<(&'static [u8], Pixels)>,
     margin_top: Option<Pixels>,
+    margin_bottom: Option<Pixels>,
+    min_tick_gap: Option<Pixels>,
 }
 
 impl Chart {
@@ -221,6 +246,13 @@ impl Chart {
             tooltip_label: true,
             indicator: Indicator::Dot,
             bar_radius: px(4.0),
+            bar_round_all: false,
+            label_offset: None,
+            label_in_bar_color: false,
+            cursor: true,
+            tooltip_unit: None,
+            tooltip_names_foreground: false,
+            tooltip_loose_rows: false,
             grid: true,
             recharts_ticks: false,
             x_label_every: None,
@@ -229,8 +261,23 @@ impl Chart {
             tick_margin: None,
             edge_points: None,
             inset_x: None,
+            inset_left: None,
+            y_axis_width: None,
+            y_ticks: None,
+            active_dot_size: None,
+            dot_icon: None,
             margin_top: None,
+            margin_bottom: None,
+            min_tick_gap: None,
         }
+    }
+
+    /// Thins an area or line chart's x-axis labels the way Recharts' default `preserveEnd`
+    /// does with `minTickGap`: kept from the last label back, each at least `gap` from the next,
+    /// with the last pulled in to fit. shadcn's interactive charts use 32px.
+    pub fn min_tick_gap(mut self, gap: impl Into<Pixels>) -> Self {
+        self.min_tick_gap = Some(gap.into());
+        self
     }
 
     /// Puts the first and last categories at the plot's edges instead of in the middle of equal
@@ -241,15 +288,61 @@ impl Chart {
         self
     }
 
-    /// Space left and right of the plot, like Recharts' `margin={{ left, right }}`. Defaults to
-    /// 12px with edge points, the margin shadcn's area and line charts set, and 0 otherwise.
     /// Space above the plot, like Recharts' `margin.top` (5px by default in a 16:9 chart), so
-    /// large dots or labels at the top aren't clipped.
+    /// large dots or labels at the top aren't clipped. A chart given any `margin` in Recharts
+    /// drops the 5px it doesn't name, so shadcn's `margin={{ left: 12, right: 12 }}` charts are
+    /// `margin_top(0)` and `margin_bottom(0)`.
     pub fn margin_top(mut self, margin: impl Into<Pixels>) -> Self {
         self.margin_top = Some(margin.into());
         self
     }
 
+    /// Space below the x-axis, like Recharts' `margin.bottom` (5px by default in a 16:9 chart).
+    pub fn margin_bottom(mut self, margin: impl Into<Pixels>) -> Self {
+        self.margin_bottom = Some(margin.into());
+        self
+    }
+
+    /// The gap on the plot's left only, overriding `inset_x` there. With a narrower
+    /// `y_axis_width`, it stands in for a negative Recharts left margin, such as shadcn's
+    /// `margin={{ left: -20 }}` beside a 60px value axis.
+    pub fn inset_left(mut self, inset: impl Into<Pixels>) -> Self {
+        self.inset_left = Some(inset.into());
+        self
+    }
+
+    /// The left axis' width: the value axis (44px by default), or a horizontal chart's
+    /// category axis (64px by default; setting it also puts Recharts' 16px between label and
+    /// bar).
+    pub fn y_axis_width(mut self, width: impl Into<Pixels>) -> Self {
+        self.y_axis_width = Some(width.into());
+        self
+    }
+
+    /// How many value ticks to aim for, like Recharts' `tickCount`; 5 by default.
+    pub fn y_ticks(mut self, count: usize) -> Self {
+        self.y_ticks = Some(count.max(2));
+        self
+    }
+
+    /// The hovered point's dot across its ring, like Recharts' `activeDot`, which strokes a
+    /// radius-`r` circle 2px wide: 10px by default (`r: 4`), 14px for the `activeDot={{ r: 6 }}`
+    /// of shadcn's dotted line charts.
+    pub fn active_dot_size(mut self, size: impl Into<Pixels>) -> Self {
+        self.active_dot_size = Some(size.into());
+        self
+    }
+
+    /// Draws an icon at each point instead of a dot, like shadcn's custom-dot line chart (a
+    /// lucide `GitCommitVertical` at 24px). The icon's stroke takes the series color, around a
+    /// black disc, as shadcn's renders.
+    pub fn dot_icon(mut self, svg: &'static [u8], size: impl Into<Pixels>) -> Self {
+        self.dot_icon = Some((svg, size.into()));
+        self
+    }
+
+    /// Space left and right of the plot, like Recharts' `margin={{ left, right }}`. Defaults to
+    /// 12px with edge points, the margin shadcn's area and line charts set, and 0 otherwise.
     pub fn inset_x(mut self, inset: impl Into<Pixels>) -> Self {
         self.inset_x = Some(inset.into());
         self
@@ -433,6 +526,57 @@ impl Chart {
         self
     }
 
+    /// Rounds every corner of a bar, like Recharts' `radius={8}`, rather than only its outer
+    /// end. In a stack the bottom segment rounds its base and the top segment its end, as
+    /// shadcn's `radius={[0, 0, 4, 4]}` and `[4, 4, 0, 0]` pair do.
+    pub fn bar_radius_all(mut self, radius: Pixels) -> Self {
+        self.bar_radius = radius;
+        self.bar_round_all = true;
+        self
+    }
+
+    /// Places a vertical bar's label like Recharts' `LabelList position="top"` with this
+    /// `offset`: always above the bar's top edge (a negative bar's is the zero line). Without
+    /// it, labels sit just past each bar's end.
+    pub fn label_offset(mut self, offset: impl Into<Pixels>) -> Self {
+        self.label_offset = Some(offset.into());
+        self
+    }
+
+    /// Draws each bar's label in that bar's color instead of the foreground, as a `LabelList`
+    /// inside a `<Bar>` with per-cell fills does (shadcn's negative bar chart).
+    pub fn labels_in_bar_color(mut self, on: bool) -> Self {
+        self.label_in_bar_color = on;
+        self
+    }
+
+    /// Whether hovering shades the category (bars) or draws a line (lines and areas), like
+    /// Recharts' tooltip `cursor`. On by default; shadcn's `cursor={false}` turns it off.
+    pub fn cursor(mut self, cursor: bool) -> Self {
+        self.cursor = cursor;
+        self
+    }
+
+    /// A unit after each tooltip value, e.g. "kcal", in the muted color.
+    pub fn tooltip_unit(mut self, unit: impl Into<SharedString>) -> Self {
+        self.tooltip_unit = Some(unit.into());
+        self
+    }
+
+    /// Writes the tooltip's series names in the foreground instead of muted, as a custom
+    /// `formatter` that renders bare labels does.
+    pub fn tooltip_names_foreground(mut self, on: bool) -> Self {
+        self.tooltip_names_foreground = on;
+        self
+    }
+
+    /// Sets the tooltip's rows on 16px lines instead of `leading-none`, as the content of a
+    /// custom `formatter` sits (shadcn's formatter and advanced tooltips).
+    pub fn tooltip_loose_rows(mut self, on: bool) -> Self {
+        self.tooltip_loose_rows = on;
+        self
+    }
+
     /// Formats values on the value axis, in labels and in the tooltip, e.g. as currency.
     pub fn format(mut self, format: impl Fn(f64) -> SharedString + 'static) -> Self {
         self.format = Some(Rc::new(format));
@@ -556,11 +700,17 @@ fn tooltip_shadow() -> Vec<gpui::BoxShadow> {
 
 /// A small mark in a series' color, as the tooltip and legend show it.
 fn swatch(indicator: Indicator, color: Hsla) -> Option<gpui::AnyElement> {
+    swatch_with_height(indicator, color, px(16.0))
+}
+
+/// A line or dashed indicator stretches to its row (`items-stretch`), so it is as tall as the
+/// row's line: 12px in a chart's `leading-none` rows.
+fn swatch_with_height(indicator: Indicator, color: Hsla, height: Pixels) -> Option<gpui::AnyElement> {
     let mark = match indicator {
         Indicator::None => return None,
         Indicator::Dot => div().size(px(10.0)).rounded(px(2.0)).bg(color),
-        Indicator::Line => div().w(px(4.0)).h(px(16.0)).rounded(px(2.0)).bg(color),
-        Indicator::Dashed => div().w(px(0.0)).h(px(16.0)).border_l_1().border_dashed().border_color(color),
+        Indicator::Line => div().w(px(4.0)).h(height).rounded(px(2.0)).bg(color),
+        Indicator::Dashed => div().w(px(0.0)).h(height).border_l_1().border_dashed().border_color(color),
     };
     Some(mark.flex_none().into_any_element())
 }
@@ -680,6 +830,9 @@ impl RenderOnce for Chart {
         let horizontal = self.horizontal && self.kind == ChartKind::Bar;
         let edge_points = self.kind != ChartKind::Bar && self.edge_points.unwrap_or(true);
         let inset = self.inset_x.unwrap_or(if edge_points { px(12.0) } else { px(0.0) });
+        let inset_left = self.inset_left.unwrap_or(inset);
+        let y_axis_width = self.y_axis_width.unwrap_or(Y_AXIS_WIDTH);
+        let y_ticks = self.y_ticks.unwrap_or(TICKS);
         let (hovered, visible) = {
             let state = state.read(cx);
             (
@@ -692,6 +845,7 @@ impl RenderOnce for Chart {
         // given, wins for that category's bar or dot.
         let base_colors: Vec<Hsla> =
             self.series.iter().enumerate().map(|(s, series)| series.color.unwrap_or(palette[s % palette.len()])).collect();
+        let fill_opacities: Vec<Option<f32>> = self.series.iter().map(|series| series.fill_opacity).collect();
         let colors: Vec<Vec<Hsla>> = self
             .series
             .iter()
@@ -717,9 +871,9 @@ impl RenderOnce for Chart {
                 .flatten()
                 .fold((0.0f64, 0.0f64), |(lo, hi), span| (lo.min(span.lo), hi.max(span.hi)));
             if self.recharts_ticks {
-                LinearScale::recharts(lo, hi, TICKS)
+                LinearScale::recharts(lo, hi, y_ticks)
             } else {
-                LinearScale::nice(lo, hi, TICKS)
+                LinearScale::nice(lo, hi, y_ticks)
             }
         };
         let ticks = scale.ticks();
@@ -765,12 +919,18 @@ impl RenderOnce for Chart {
                 curve: self.curve,
                 dots: self.dots,
                 dot_size: self.dot_size.map_or(SMALL_DOT, f32::from),
+                active_dot_size: self.active_dot_size.map_or(ACTIVE_DOT, f32::from),
+                dot_icon: self.dot_icon.map(|(svg, size)| (svg, f32::from(size))),
                 gradient: self.gradient,
                 labels: self.labels,
                 category_labels: self.category_labels,
                 inside_labels: self.inside_labels && horizontal,
                 active: self.active,
                 bar_radius: self.bar_radius,
+                bar_round_all: self.bar_round_all,
+                label_offset: self.label_offset.map(f32::from),
+                label_in_bar_color: self.label_in_bar_color,
+                cursor: self.cursor,
                 grid: self.grid,
                 edge_points,
             };
@@ -803,6 +963,7 @@ impl RenderOnce for Chart {
                             visible: &visible,
                             colors: &colors,
                             base_colors: &base_colors,
+                            fill_opacities: &fill_opacities,
                             ticks: &ticks,
                             categories: &categories,
                         };
@@ -842,7 +1003,18 @@ impl RenderOnce for Chart {
         let tip_target = hovered.and_then(|ix| {
             let now = crate::ui::popover::animation_clock(cx);
             state.update(cx, |state, _| {
-                let (Some(plot), Some(pointer), Some(_)) = (state.plot, state.pointer, state.hover) else {
+                // A tooltip opened from code (Recharts' `defaultIndex`) has no pointer. Recharts
+                // then places it as if the pointer sat over the category, halfway down the chart
+                // below its top margin: in shadcn's gallery, plot plus its 39px axis band, halved.
+                let synthetic = (state.hover.is_none() && !horizontal && self.open_tooltip == Some(ix))
+                    .then_some(state.plot)
+                    .flatten()
+                    .map(|plot| {
+                        let (w, h) = (f32::from(plot.size.width), f32::from(plot.size.height));
+                        plot.origin + point(px(category_at(ix, count, edge_points) * w), px((h + 39.0) / 2.0))
+                    });
+                let pointer = if state.hover.is_some() { state.pointer } else { synthetic };
+                let (Some(plot), Some(pointer)) = (state.plot, pointer) else {
                     state.tip_motion = None;
                     return None;
                 };
@@ -893,21 +1065,37 @@ impl RenderOnce for Chart {
 
         let tooltip = hovered.map(|ix| {
             let center = category_at(ix, count, edge_points);
+            let name_color = if self.tooltip_names_foreground { theme.foreground } else { theme.muted_foreground };
+            let row_line = if self.tooltip_loose_rows { px(16.0) } else { px(12.0) };
+            // A value in medium mono, with its unit after it in the muted normal weight, as
+            // shadcn's tooltip formatters write `{value}<span>kcal</span>`.
+            let unit = self.tooltip_unit.clone();
+            let (fg, muted) = (theme.foreground, theme.muted_foreground);
+            let value_cell = move |text: SharedString| {
+                div()
+                    .pl_4()
+                    .flex()
+                    .items_baseline()
+                    .gap(px(2.0))
+                    .font_family(MONO)
+                    .child(div().font_weight(FontWeight::MEDIUM).text_color(fg).child(text))
+                    .children(unit.clone().map(|unit| div().text_color(muted).child(unit)))
+            };
             let rows = self.series.iter().enumerate().filter(|(s, _)| visible[*s]).filter_map(|(s, series)| {
                 let value = values[s][ix]?;
                 Some(
-                    // `leading-none` rows.
+                    // `leading-none` rows, or a custom formatter's 16px lines.
                     div()
                         .flex()
                         .items_center()
                         .gap_2()
-                        .line_height(px(12.0))
+                        .line_height(row_line)
                         .children(match series.icon {
                             Some(icon) => Some(svg().data(icon).flex_none().size(px(12.0)).text_color(theme.muted_foreground).into_any_element()),
-                            None => swatch(self.indicator, colors[s][ix]),
+                            None => swatch_with_height(self.indicator, colors[s][ix], row_line),
                         })
-                        .child(div().flex_1().text_color(theme.muted_foreground).child(series.label.clone()))
-                        .child(div().pl_4().font_family(MONO).font_weight(FontWeight::MEDIUM).text_color(theme.foreground).child(value_text(value))),
+                        .child(div().flex_1().text_color(name_color).child(series.label.clone()))
+                        .child(value_cell(value_text(value))),
                 )
             });
             // nova's `cn-chart-tooltip`: `min-w-32 gap-1.5 rounded-lg border border-border/50
@@ -938,11 +1126,14 @@ impl RenderOnce for Chart {
                             .flex()
                             .items_center()
                             .gap_2()
+                            // A formatter's total row wraps under the last row's 8px gap and
+                            // adds `mt-1.5`.
+                            .when(self.tooltip_loose_rows, |this| this.mt(px(8.0)).line_height(row_line))
                             .pt(px(6.0))
                             .border_t_1()
                             .border_color(theme.border)
                             .child(div().flex_1().font_weight(FontWeight::MEDIUM).text_color(theme.foreground).child("Total"))
-                            .child(div().pl_4().font_family(MONO).text_color(theme.foreground).child(value_text(total))),
+                            .child(value_cell(value_text(total))),
                     )
                 });
             // Lines never wrap, so the card keeps its full width even near the plot's right
@@ -980,9 +1171,11 @@ impl RenderOnce for Chart {
                     div().absolute().right(px(8.0)).top(relative(center)).h(px(0.0)).child(card.right_0().top(px(-20.0))).into_any_element()
                 }
                 None => {
-                    // A tooltip opened without the pointer sits beside its slot.
-                    let card = card.top(px(8.0));
-                    let card = if center > 0.5 { card.right(px(14.0)) } else { card.left(px(14.0)) };
+                    // A tooltip opened without the pointer sits beside its slot, where Recharts
+                    // puts a `defaultIndex` tooltip in shadcn's gallery: 10px past the category's
+                    // centre and 23.5px below the plot's top.
+                    let card = card.top(px(23.5));
+                    let card = if center > 0.5 { card.right(px(10.0)) } else { card.left(px(10.0)) };
                     div().absolute().top_0().left(relative(center)).w(px(0.0)).child(card).into_any_element()
                 }
             }
@@ -990,33 +1183,69 @@ impl RenderOnce for Chart {
 
         let height = self.height;
         // The axis down the left: values for vertical charts, categories for horizontal bars.
+        // A horizontal chart's category axis: 64px with an 8px gap by default. Given a width
+        // (Recharts' `YAxis width`, less any negative left margin) it leaves Recharts' 16px
+        // between label and bar: the 6px tick size plus shadcn's `tickMargin={10}`.
+        let category_axis_width = self.y_axis_width.unwrap_or(CATEGORY_AXIS_WIDTH);
+        let category_gap = if self.y_axis_width.is_some() { px(16.0) } else { px(8.0) };
         let left_axis = if horizontal {
             (self.y_axis && !self.inside_labels).then(|| {
-                sized(div().flex().flex_col().flex_none().w(CATEGORY_AXIS_WIDTH), height).children(self.categories.iter().map(|category| {
-                    div().flex_1().flex().items_center().justify_end().pr_2().whitespace_nowrap().child(category.clone())
+                sized(div().flex().flex_col().flex_none().w(category_axis_width), height).children(self.categories.iter().map(|category| {
+                    div().flex_1().flex().items_center().justify_end().pr(category_gap).whitespace_nowrap().child(category.clone())
                 }))
             })
         } else {
             self.y_axis.then(|| {
-                sized(div().relative().flex_none().w(Y_AXIS_WIDTH), height).children(ticks.iter().map(|&tick| {
+                // Recharts' tick text takes the page's sans font, not a mono one.
+                sized(div().relative().flex_none().w(y_axis_width), height).children(ticks.iter().map(|&tick| {
                     div()
                         .absolute()
                         .right_0()
                         .pr_2()
                         .whitespace_nowrap()
-                        .font_family(MONO)
                         .top(relative(scale.ratio(tick)))
                         .mt(-LABEL_HALF_HEIGHT)
                         .child(axis_text(tick))
                 }))
             })
         };
-        let left_width = left_axis.as_ref().map(|_| if horizontal { CATEGORY_AXIS_WIDTH } else { Y_AXIS_WIDTH });
+        let left_width = left_axis.as_ref().map(|_| if horizontal { category_axis_width } else { y_axis_width });
 
         // The axis along the bottom: categories for vertical charts, values for horizontal bars.
         // Many categories (a day per point) get every n-th label, so labels never overlap.
         let every = self.x_label_every.unwrap_or_else(|| count.div_ceil(MAX_X_LABELS).max(1));
         let from_end = self.x_label_every.is_some();
+        // With `min_tick_gap`, the labels Recharts' `preserveEnd` keeps: walking back from the
+        // last, each label is shown if it fits in the chart and ends `gap` before the next one
+        // shown, and the last is pulled in so it doesn't overhang the chart. Needs the plot's
+        // width, so the first frame falls back to every n-th label.
+        let preserved: Option<Vec<(usize, Pixels)>> = self.min_tick_gap.filter(|_| edge_points && !horizontal).and_then(|gap| {
+            let width = f32::from(state.read(cx).plot?.size.width);
+            let gap = f32::from(gap);
+            let font = window.text_style().font();
+            let mut kept = Vec::new();
+            // Recharts bounds the labels by the whole chart, margins included, not the plot.
+            let start = -f32::from(inset_left);
+            let mut end = width + f32::from(inset);
+            for ix in (0..count).rev() {
+                let text = self.categories[ix].clone();
+                let run = TextRun { len: text.len(), font: font.clone(), color: theme.muted_foreground, background_color: None, underline: None, strikethrough: None };
+                let size = f32::from(window.text_system().shape_line(text, px(12.0), &[run], None).width);
+                let at = category_at(ix, count, true) * width;
+                let (coord, show) = if ix == count - 1 {
+                    let over = at + size / 2.0 - end;
+                    let coord = if over > 0.0 { at - over } else { at };
+                    (coord, coord - size / 2.0 >= start)
+                } else {
+                    (at, at - size / 2.0 >= start && at + size / 2.0 <= end)
+                };
+                if show {
+                    end = coord - size / 2.0 - gap;
+                    kept.push((ix, px(coord - at)));
+                }
+            }
+            Some(kept)
+        });
         let bottom_axis = self.x_axis.then(|| {
             // A 16:9 chart lays out like a default Recharts one: shadcn's charts give the axis
             // `tickMargin={10}` in its 30px band.
@@ -1028,7 +1257,7 @@ impl RenderOnce for Chart {
                 None => div().pt_2(),
             }
             // Lined up under the plot, past the axis on its left and the inset on both sides.
-            .pl(left_width.unwrap_or_default() + inset)
+            .pl(left_width.unwrap_or_default() + inset_left)
             .pr(inset);
             if horizontal {
                 row.child(div().relative().h(px(16.0)).children(ticks.iter().map(|&tick| {
@@ -1046,13 +1275,19 @@ impl RenderOnce for Chart {
             } else if edge_points {
                 // Each label centered on its point, even past the plot's edge, as Recharts'.
                 row.child(div().relative().h(px(16.0)).children(
-                    self.categories.iter().enumerate().filter(|(ix, _)| {
-                        if from_end { (count - 1 - ix) % every == 0 } else { ix % every == 0 }
-                    }).map(|(ix, category)| {
+                    self.categories.iter().enumerate().filter_map(|(ix, category)| {
+                        let shift = match &preserved {
+                            Some(kept) => kept.iter().find(|(k, _)| *k == ix).map(|(_, shift)| *shift)?,
+                            None if (if from_end { (count - 1 - ix) % every == 0 } else { ix % every == 0 }) => px(0.0),
+                            None => return None,
+                        };
+                        Some((ix, category, shift))
+                    }).map(|(ix, category, shift)| {
                         div()
                             .absolute()
                             .top_0()
                             .left(relative(category_at(ix, count, true)))
+                            .ml(shift)
                             .w(px(0.0))
                             .flex()
                             .justify_center()
@@ -1132,6 +1367,7 @@ impl RenderOnce for Chart {
             // can't do this: shadcn's gallery charts are 16:9 boxes only ~205px tall.
             .when(height.is_none(), |this| this.min_w(px(200.0)).aspect_ratio(16.0 / 9.0).py(px(5.0)))
             .when_some(self.margin_top, |this, margin| this.pt(margin))
+            .when_some(self.margin_bottom, |this, margin| this.pb(margin))
             .text_xs()
             .line_height(px(16.0))
             .text_color(theme.muted_foreground)
@@ -1145,7 +1381,8 @@ impl RenderOnce for Chart {
                             .id("chart-plot")
                             .relative()
                             .flex_1()
-                            .mx(inset), height)
+                            .ml(inset_left)
+                            .mr(inset), height)
                             .on_mouse_move({
                                 let state = state.clone();
                                 move |event, _, cx| {
@@ -1186,12 +1423,18 @@ struct PlotStyle {
     curve: Curve,
     dots: bool,
     dot_size: f32,
+    active_dot_size: f32,
+    dot_icon: Option<(&'static [u8], f32)>,
     gradient: bool,
     labels: bool,
     category_labels: bool,
     inside_labels: bool,
     active: Option<usize>,
     bar_radius: Pixels,
+    bar_round_all: bool,
+    label_offset: Option<f32>,
+    label_in_bar_color: bool,
+    cursor: bool,
     grid: bool,
     edge_points: bool,
 }
@@ -1218,6 +1461,7 @@ struct PlotData<'a> {
     visible: &'a [bool],
     colors: &'a [Vec<Hsla>],
     base_colors: &'a [Hsla],
+    fill_opacities: &'a [Option<f32>],
     ticks: &'a [f64],
     categories: &'a [SharedString],
 }
@@ -1279,6 +1523,31 @@ fn paint_label(window: &mut Window, cx: &mut App, text: SharedString, x: f32, to
     line.paint(point(px(left), px(top)), px(16.0), TextAlign::Left, None, window, cx).ok();
 }
 
+/// "186/80": each value in 13px medium text, joined by muted slashes, with its 16px box's top
+/// at `top`, lined up on `x` by `anchor`, as shadcn's custom radar tick writes them.
+#[allow(clippy::too_many_arguments)]
+fn paint_value_pair(window: &mut Window, cx: &mut App, values: &[SharedString], x: f32, top: f32, anchor: Anchor, color: Hsla, slash: Hsla) {
+    let mut text = String::new();
+    let mut runs = Vec::new();
+    let font = gpui::Font { weight: FontWeight::MEDIUM, ..window.text_style().font() };
+    for (ix, value) in values.iter().enumerate() {
+        if ix > 0 {
+            text.push('/');
+            runs.push(TextRun { len: 1, font: font.clone(), color: slash, background_color: None, underline: None, strikethrough: None });
+        }
+        text.push_str(value);
+        runs.push(TextRun { len: value.len(), font: font.clone(), color, background_color: None, underline: None, strikethrough: None });
+    }
+    let line = window.text_system().shape_line(SharedString::from(text), px(13.0), &runs, None);
+    let width = f32::from(line.width);
+    let left = match anchor {
+        Anchor::Right => x,
+        Anchor::Left => x - width,
+        Anchor::Above | Anchor::Below => x - width / 2.0,
+    };
+    line.paint(point(px(left), px(top)), px(16.0), TextAlign::Left, None, window, cx).ok();
+}
+
 #[allow(clippy::too_many_arguments)]
 fn paint_plot(
     window: &mut Window,
@@ -1292,8 +1561,8 @@ fn paint_plot(
     value_text: &dyn Fn(f64) -> SharedString,
     theme: &Theme,
 ) {
-    let PlotStyle { kind, stacked, horizontal, curve, dots, dot_size, gradient, labels, category_labels, inside_labels, active, bar_radius, grid, edge_points } = style;
-    let PlotData { spans, visible, colors, base_colors, ticks, categories } = data;
+    let PlotStyle { kind, stacked, horizontal, curve, dots, dot_size, active_dot_size, dot_icon, gradient, labels, category_labels, inside_labels, active, bar_radius, bar_round_all, label_offset, label_in_bar_color, cursor, grid, edge_points } = style;
+    let PlotData { spans, visible, colors, base_colors, fill_opacities, ticks, categories } = data;
     let count = spans.first().map_or(0, Vec::len);
     let ox = f32::from(bounds.origin.x);
     let oy = f32::from(bounds.origin.y);
@@ -1312,7 +1581,7 @@ fn paint_plot(
             let left = x(tick).round().min(ox + width - 1.0);
             window.paint_quad(fill(rect(left, oy, left + 1.0, oy + height), theme.border));
         }
-        if let Some(ix) = hovered {
+        if let Some(ix) = hovered.filter(|_| cursor) {
             let y0 = oy + bands.start(ix);
             window.paint_quad(fill(rect(ox, y0, ox + width, y0 + bands.band()), theme.muted));
         }
@@ -1332,7 +1601,9 @@ fn paint_plot(
                 }
                 if labels {
                     let end = if span.at < 0.0 { x0 } else { x1 };
-                    let (at, anchor) = if span.at < 0.0 { (end - 6.0, Anchor::Left) } else { (end + 6.0, Anchor::Right) };
+                    // `LabelList position="right"`'s `offset`, 6px by default.
+                    let gap = label_offset.unwrap_or(6.0);
+                    let (at, anchor) = if span.at < 0.0 { (end - gap, Anchor::Left) } else { (end + gap, Anchor::Right) };
                     paint_text(window, cx, value_text(span.at), at, y0 + bar / 2.0, anchor, theme.foreground);
                 }
             }
@@ -1350,7 +1621,7 @@ fn paint_plot(
         window.paint_quad(fill(rect(ox, top, ox + width, top + 1.0), theme.border));
     }
 
-    if let Some(ix) = hovered {
+    if let Some(ix) = hovered.filter(|_| cursor) {
         if kind == ChartKind::Bar {
             let x0 = ox + bands.start(ix);
             window.paint_quad(fill(rect(x0, oy, x0 + bands.band(), oy + height), theme.muted));
@@ -1376,8 +1647,20 @@ fn paint_plot(
                     let slot = if stacked { 0 } else { slot };
                     let x0 = ox + bands.start(ix) + bands.band() * BAND_GAP + (bar + BAR_GAP) * slot as f32;
                     let corners = match (stacked, span.hi > 0.0) {
+                        (false, _) if bar_round_all => Corners::all(bar_radius),
                         (false, true) => top_round,
                         (false, false) => bottom_round,
+                        // Recharts rounds a stacked bar's own corners: the top segment its end,
+                        // the bottom segment its base.
+                        (true, _) if bar_round_all => {
+                            let base = shown.iter().find(|&&s| spans[s][ix].is_some_and(|span| span.hi > 0.0)).copied();
+                            match (top == Some(s), base == Some(s)) {
+                                (true, true) => Corners::all(bar_radius),
+                                (true, false) => top_round,
+                                (false, true) => bottom_round,
+                                (false, false) => Corners::default(),
+                            }
+                        }
                         (true, _) if top == Some(s) && span.hi > 0.0 => top_round,
                         (true, _) if bottom == Some(s) && span.lo < 0.0 => bottom_round,
                         _ => Corners::default(),
@@ -1391,8 +1674,17 @@ fn paint_plot(
                     });
                     // In a stack only the top segment is labeled, with the category's total.
                     if labels && (!stacked || top == Some(s)) {
-                        let (at, anchor) = if span.at < 0.0 { (y(span.lo), Anchor::Below) } else { (y(span.hi), Anchor::Above) };
-                        paint_text(window, cx, value_text(span.at), x0 + bar / 2.0, at, anchor, theme.foreground);
+                        let text = if category_labels { categories[ix].clone() } else { value_text(span.at) };
+                        let (at, anchor) = match label_offset {
+                            // Recharts' `LabelList position="top"`: the text's bottom `offset`
+                            // above the bar's top edge, which for a negative bar is the zero
+                            // line. A centred 12px label sits about 6px above its bottom.
+                            Some(offset) => (y(span.hi) - offset + 6.0, Anchor::Above),
+                            None if span.at < 0.0 => (y(span.lo), Anchor::Below),
+                            None => (y(span.hi), Anchor::Above),
+                        };
+                        let ink = if label_in_bar_color { color } else { theme.foreground };
+                        paint_text(window, cx, text, x0 + bar / 2.0, at, anchor, ink);
                     }
                 }
             }
@@ -1482,10 +1774,13 @@ fn paint_plot(
                         builder.close();
                         if let Ok(path) = builder.build() {
                             let color = base_colors[*s];
+                            let opacity = fill_opacities.get(*s).copied().flatten();
                             let background: Background = if gradient {
-                                linear_gradient(180.0, linear_color_stop(color.opacity(0.8), 0.0), linear_color_stop(color.opacity(0.1), 1.0))
+                                // shadcn's stops (0.8 at 5%, 0.1 at 95%), times any `fillOpacity`.
+                                let k = opacity.unwrap_or(1.0);
+                                linear_gradient(180.0, linear_color_stop(color.opacity(0.8 * k), 0.05), linear_color_stop(color.opacity(0.1 * k), 0.95))
                             } else {
-                                color.opacity(AREA_OPACITY).into()
+                                color.opacity(opacity.unwrap_or(AREA_OPACITY)).into()
                             };
                             clipped(window, *clip, &mut |window| window.paint_path(path.clone(), background));
                         }
@@ -1498,7 +1793,8 @@ fn paint_plot(
                     let upper: Vec<(f32, f32)> = run.iter().map(|(_, at, _)| *at).collect();
                     let Some(first) = upper.first() else { continue };
                     let mut builder = PathBuilder::fill().with_style(PathStyle::Stroke(StrokeOptions {
-                        line_width: LINE_WIDTH,
+                        // Recharts strokes an area's edge 1px; shadcn's lines set 2px.
+                        line_width: if kind == ChartKind::Area { 1.0 } else { LINE_WIDTH },
                         line_cap: LineCap::Round,
                         line_join: LineJoin::Round,
                         ..Default::default()
@@ -1511,7 +1807,22 @@ fn paint_plot(
                     // Recharts clips an area's dots with its fill but shows a line's at once.
                     let dot_clip = if kind == ChartKind::Area { *clip } else { None };
                     for &(ix, (cx_, cy), _) in run {
-                        if dots {
+                        if let Some((icon, size)) = dot_icon {
+                            // shadcn fills the icon with `hsl(var(--background))`, which isn't a
+                            // valid color once the theme is in oklch, so SVG falls back to black:
+                            // its ring holds a black disc, drawn here under the stroke.
+                            let color = colors[*s][ix];
+                            clipped(window, dot_clip, &mut |window| {
+                                paint_dot(window, cx_, cy, size / 4.0, gpui::black(), None);
+                                let half = size / 2.0;
+                                let bounds = Bounds::from_corners(point(px(cx_ - half), px(cy - half)), point(px(cx_ + half), px(cy + half)));
+                                // Keyed like `svg().data(..)`, so the rasterized mask is cached per icon.
+                                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                                std::hash::Hash::hash(icon, &mut hasher);
+                                let key = SharedString::from(format!("__binary_svg__{}", std::hash::Hasher::finish(&hasher)));
+                                window.paint_svg(bounds, key, Some(icon), gpui::TransformationMatrix::unit(), color, cx).ok();
+                            });
+                        } else if dots {
                             clipped(window, dot_clip, &mut |window| paint_dot(window, cx_, cy, dot_size, colors[*s][ix], None));
                         }
                         if labels {
@@ -1529,7 +1840,7 @@ fn paint_plot(
             if let Some(ix) = hovered {
                 for &s in &shown {
                     let Some(span) = spans[s][ix] else { continue };
-                    paint_dot(window, x(ix), y(span.at), DOT_SIZE, colors[s][ix], Some(theme.background));
+                    paint_dot(window, x(ix), y(span.at), active_dot_size, colors[s][ix], Some(theme.background));
                 }
             }
         }
@@ -1566,12 +1877,13 @@ fn paint_dot(window: &mut Window, cx: f32, cy: f32, size: f32, color: Hsla, ring
     });
 }
 
-/// Room left around a pie so the hovered slice can grow outward.
-const HOVER_GROW: f32 = 6.0;
+/// How far the hovered or active slice grows outward: shadcn's `activeShape` draws it at
+/// `outerRadius + 10`.
+const HOVER_GROW: f32 = 10.0;
+/// Recharts' default label line: 20px out from the slice's edge.
+const LABEL_LINE: f32 = 20.0;
 /// Gap between slices, in radians at the outer edge.
 const PIE_PAD: f32 = 0.012;
-/// Extra room around a pie whose values are written outside it.
-const LABEL_ROOM: f32 = 22.0;
 
 pub struct Slice {
     label: SharedString,
@@ -1640,6 +1952,11 @@ pub struct PieChart {
     inside_labels: bool,
     active: Option<usize>,
     format: Option<Formatter>,
+    label_lines: bool,
+    active_halo: bool,
+    pie_radius: Option<f32>,
+    ring_radii: Option<(f32, f32)>,
+    center_text: bool,
 }
 
 impl PieChart {
@@ -1657,6 +1974,11 @@ impl PieChart {
             inside_labels: false,
             active: None,
             format: None,
+            label_lines: true,
+            active_halo: false,
+            pie_radius: None,
+            ring_radii: None,
+            center_text: false,
         }
     }
 
@@ -1683,9 +2005,11 @@ impl PieChart {
         self
     }
 
-    /// The word under the total in a donut's center.
+    /// Writes the total (or the active slice's value) in a donut's centre, over this word, like
+    /// shadcn's donut with text. A donut has an empty centre without it.
     pub fn caption(mut self, caption: impl Into<SharedString>) -> Self {
         self.caption = caption.into();
+        self.center_text = true;
         self
     }
 
@@ -1719,6 +2043,34 @@ impl PieChart {
         self
     }
 
+    /// Whether outside labels hang off a line in their slice's color, like Recharts' default
+    /// `labelLine`. On by default; shadcn's custom label turns it off.
+    pub fn label_lines(mut self, lines: bool) -> Self {
+        self.label_lines = lines;
+        self
+    }
+
+    /// Rings the active slice with a thin band of its color 12–25px outside the pie, like
+    /// shadcn's interactive pie.
+    pub fn active_halo(mut self, halo: bool) -> Self {
+        self.active_halo = halo;
+        self
+    }
+
+    /// The pie's outer radius in pixels, like Recharts' `outerRadius`. Defaults to Recharts'
+    /// 80% of the room.
+    pub fn pie_radius(mut self, radius: impl Into<Pixels>) -> Self {
+        self.pie_radius = Some(f32::from(radius.into()));
+        self
+    }
+
+    /// Where the outer rings go, in pixels: inside `inner`, out to `outer`, split evenly
+    /// between them. Defaults to the room left outside the pie.
+    pub fn ring_radii(mut self, inner: impl Into<Pixels>, outer: impl Into<Pixels>) -> Self {
+        self.ring_radii = Some((f32::from(inner.into()), f32::from(outer.into())));
+        self
+    }
+
     pub fn format(mut self, format: impl Fn(f64) -> SharedString + 'static) -> Self {
         self.format = Some(Rc::new(format));
         self
@@ -1732,7 +2084,6 @@ impl RenderOnce for PieChart {
         let palette = palette(cx);
         let pie = Ring::new(&self.slices, &palette);
         let rings: Vec<Ring> = self.rings.iter().map(|slices| Ring::new(slices, &palette)).collect();
-        let highlighted = hover.read(cx).or(self.active).filter(|&ix| ix < self.slices.len());
         let value_text: Rc<dyn Fn(f64) -> SharedString> = {
             let format = self.format.clone();
             Rc::new(move |value: f64| format.as_ref().map_or_else(|| default_value_text(value), |format| format(value)))
@@ -1740,16 +2091,19 @@ impl RenderOnce for PieChart {
 
         // The pie keeps room outside for value labels, and a stacked pie shares its radius with
         // its rings: the pie takes the inner half, each ring an equal band outside it.
-        let room = HOVER_GROW + if self.labels { LABEL_ROOM } else { 0.0 };
         let ring_count = rings.len();
         let inner_ratio = self.inner_radius;
+        let (pie_radius, ring_radii) = (self.pie_radius, self.ring_radii);
+        // The rings' span, the pie's outer radius and the pie's hole.
         let radii = move |b: Bounds<Pixels>| {
             // Recharts' default: 80% of the radius left inside its 5px margin (96px in a 250px
-            // box), or less if hover growth and outside labels need the room.
+            // box). Labels and the active slice may reach past it, as in Recharts.
             let half = f32::from(b.size.width.min(b.size.height)) / 2.0;
-            let outer = ((half - 5.0) * 0.8).min(half - room);
-            let pie_outer = if ring_count == 0 { outer } else { outer * 0.55 };
-            (outer, pie_outer, pie_outer * inner_ratio)
+            let outer = (half - 5.0) * 0.8;
+            let pie_outer = pie_radius.unwrap_or(if ring_count == 0 || ring_radii.is_some() { outer } else { outer * 0.55 });
+            // Without explicit radii, the rings share the room outside the pie, 6px apart.
+            let rings = ring_radii.map_or((pie_outer, outer, 6.0), |(inner, outer)| (inner, outer, 0.0));
+            (rings, pie_outer, pie_outer * inner_ratio)
         };
 
         // The canvas reports where it was laid out, so pointer positions can become angles.
@@ -1763,15 +2117,16 @@ impl RenderOnce for PieChart {
             let (bounds, pie, progress) = (bounds.clone(), pie.clone(), progress.clone());
             let value_text = value_text.clone();
             let (separator, labels, inside_labels) = (self.separator, self.labels, self.inside_labels);
+            let (label_lines, active, active_halo) = (self.label_lines, self.active, self.active_halo);
             // Names inside slices are white: chart colors are mid-tone in both themes, so the
             // page background (near-black in dark mode) would vanish on them.
-            let on_slice = hsla(0.0, 0.0, 1.0, 0.95);
+            let on_slice = hsla(0.0, 0.0, 1.0, 1.0);
             let foreground = theme.foreground;
             canvas(
                 move |b, _, _| bounds.set(Some(b)),
                 move |b, _, window, cx| {
                     let center = (f32::from(b.center().x), f32::from(b.center().y));
-                    let (outer, pie_outer, pie_inner) = radii(b);
+                    let ((ring_inner, ring_outer, ring_gap), pie_outer, pie_inner) = radii(b);
                     let pad = |ring: &Ring| if separator && ring.ends.len() > 1 { PIE_PAD } else { 0.0 };
                     // Slices sweep in counterclockwise from 3 o'clock, like Recharts'; labels wait
                     // for the end. Ring positions run 0..TAU; `sector` takes clockwise angles
@@ -1782,32 +2137,53 @@ impl RenderOnce for PieChart {
 
                     let mut start = 0.0;
                     for (ix, end) in pie.ends.iter().map(|end| end * t).enumerate() {
-                        let grow = if highlighted == Some(ix) { HOVER_GROW } else { 0.0 };
-                        if let Some(path) = sector(center, pie_inner, pie_outer + grow, turn(end - pad(&pie)), turn(start + pad(&pie))) {
+                        // Only the active slice grows, as shadcn's `activeShape` draws it; hover
+                        // alone doesn't change the pie, as in Recharts.
+                        let is_active = active == Some(ix);
+                        let grow = if is_active { HOVER_GROW } else { 0.0 };
+                        let (from, to) = (turn(end - pad(&pie)), turn(start + pad(&pie)));
+                        if let Some(path) = sector(center, pie_inner, pie_outer + grow, from, to) {
                             window.paint_path(path, pie.colors[ix]);
+                        }
+                        if is_active && active_halo {
+                            if let Some(path) = sector(center, pie_outer + 12.0, pie_outer + 25.0, from, to) {
+                                window.paint_path(path, pie.colors[ix]);
+                            }
                         }
                         let mid = turn((start + end) / 2.0);
                         let at = |r: f32| (center.0 + r * mid.sin(), center.1 - r * mid.cos());
                         if inside_labels && end > start {
+                            // Recharts' LabelList: centred on the slice's middle radius.
                             let (x, y) = at((pie_inner + pie_outer) / 2.0);
-                            paint_text(window, cx, pie.labels[ix].clone(), x, y + 8.0, Anchor::Above, on_slice);
+                            paint_label(window, cx, pie.labels[ix].clone(), x, y - 8.0, Anchor::Above, on_slice);
                         }
                         if labels && end > start {
-                            // Outside the slice, on the side the slice points to.
-                            let (x, y) = at(pie_outer + grow + 8.0);
-                            let anchor = if mid.sin() >= 0.0 { Anchor::Right } else { Anchor::Left };
-                            paint_text(window, cx, value_text(pie.values[ix]), x, y, anchor, foreground);
+                            // Recharts' default label: a 20px line out from the slice's edge in
+                            // its color, and the value at the line's end, on the side it points
+                            // to, with its baseline on the end.
+                            let (x0, y0) = at(pie_outer + grow);
+                            let (x1, y1) = at(pie_outer + grow + LABEL_LINE);
+                            if label_lines {
+                                let mut builder = PathBuilder::fill().with_style(PathStyle::Stroke(StrokeOptions { line_width: 1.0, ..Default::default() }));
+                                builder.move_to(point(px(x0), px(y0)));
+                                builder.line_to(point(px(x1), px(y1)));
+                                if let Ok(path) = builder.build() {
+                                    window.paint_path(path, pie.colors[ix]);
+                                }
+                            }
+                            let anchor = if x1 >= center.0 { Anchor::Right } else { Anchor::Left };
+                            paint_label(window, cx, value_text(pie.values[ix]), x1, y1 - 12.0, anchor, foreground);
                         }
                         start = end;
                     }
 
-                    // Each ring sits in an equal band between the pie and the outer edge.
-                    let band = if ring_count == 0 { 0.0 } else { (outer - pie_outer) / ring_count as f32 };
+                    // Each ring sits in an equal band of the rings' span.
+                    let band = if ring_count == 0 { 0.0 } else { (ring_outer - ring_inner) / ring_count as f32 };
                     for (k, ring) in rings.iter().enumerate() {
-                        let inner = pie_outer + band * k as f32 + 6.0;
+                        let inner = ring_inner + band * k as f32 + ring_gap;
                         let mut start = 0.0;
                         for (ix, end) in ring.ends.iter().map(|end| end * t).enumerate() {
-                            if let Some(path) = sector(center, inner, inner + band - 6.0, turn(end - pad(ring)), turn(start + pad(ring))) {
+                            if let Some(path) = sector(center, inner, inner + band - ring_gap, turn(end - pad(ring)), turn(start + pad(ring))) {
                                 window.paint_path(path, ring.colors[ix]);
                             }
                             start = end;
@@ -1818,27 +2194,44 @@ impl RenderOnce for PieChart {
             .size_full()
         };
 
-        let center = (self.inner_radius > 0.0).then(|| {
-            let (value, caption) = match highlighted {
-                Some(ix) => (pie.values[ix], pie.labels[ix].clone()),
-                None => (pie.total(), self.caption.clone()),
+        // shadcn's donut Label: a 30px bold value on the centre and its caption 24px below,
+        // placed by the boxes Recharts' tspans measure.
+        let center = (self.inner_radius > 0.0 && self.center_text).then(|| {
+            let (value, caption) = match self.active {
+                Some(ix) if ix < pie.values.len() => (pie.values[ix], self.caption.clone()),
+                _ => (pie.total(), self.caption.clone()),
             };
+            let mid = f32::from(self.size) / 2.0;
             div()
                 .absolute()
                 .inset_0()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
                 .child(
                     div()
-                        .text_size(px(24.0))
-                        .line_height(px(30.0))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .top(px(mid - 22.0))
+                        .flex()
+                        .justify_center()
+                        .text_size(px(30.0))
+                        .line_height(px(39.0))
+                        .font_weight(FontWeight::BOLD)
                         .text_color(theme.foreground)
                         .child(value_text(value)),
                 )
-                .child(div().text_xs().text_color(theme.muted_foreground).child(caption))
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .top(px(mid + 15.2))
+                        .flex()
+                        .justify_center()
+                        .text_xs()
+                        .line_height(px(16.0))
+                        .text_color(theme.muted_foreground)
+                        .child(caption),
+                )
         });
 
         let pointer = {
@@ -1864,15 +2257,23 @@ impl RenderOnce for PieChart {
         };
         let clear = hover.clone();
 
+        // shadcn's pie legend: inside the chart's square box, under a pie that gives up the
+        // room (`flex-wrap gap-2 *:basis-1/4 *:justify-center`, nudged up 8px). Each item takes
+        // a quarter of the width, so three fit on a row.
+        let size = f32::from(self.size);
+        let per_row = (((size + 8.0) / (size / 4.0 + 8.0)).floor() as usize).max(1);
+        let legend_rows = if self.legend { self.slices.len().div_ceil(per_row) } else { 0 };
+        let legend_height = if legend_rows == 0 { 0.0 } else { 12.0 + legend_rows as f32 * 16.0 + (legend_rows - 1) as f32 * 8.0 };
         let legend = self.legend.then(|| {
-            div().flex().flex_wrap().justify_center().gap_x_4().gap_y_1().pt_3().children(
+            div().w(self.size).mt(px(-8.0)).flex().flex_wrap().justify_center().gap_2().pt_3().children(
                 self.slices.iter().enumerate().map(|(ix, slice)| {
                     div()
+                        .w(px(size / 4.0))
                         .flex()
+                        .justify_center()
                         .items_center()
                         .gap(px(6.0))
                         .text_color(theme.foreground)
-                        .when(highlighted.is_some_and(|h| h != ix), |this| this.opacity(0.5))
                         .child(div().size(px(8.0)).flex_none().rounded(px(2.0)).bg(pie.colors[ix]))
                         .child(slice.label.clone())
                 }),
@@ -1891,7 +2292,8 @@ impl RenderOnce for PieChart {
                 div()
                     .id("pie-plot")
                     .relative()
-                    .size(self.size)
+                    .w(self.size)
+                    .h(px(size - legend_height))
                     .on_mouse_move(move |event, _, cx| pointer(event.position, cx))
                     .on_hover(move |hovered, _, cx| {
                         if !*hovered {
@@ -1931,10 +2333,15 @@ pub struct RadarChart {
     size: Pixels,
     grid: RadarGrid,
     grid_fill: bool,
+    grid_radii: Option<Vec<f32>>,
     spokes: bool,
     fill: bool,
+    fill_opacity: f32,
     dots: bool,
     labels: bool,
+    angle_axis: bool,
+    radius_axis: bool,
+    margin: f32,
     legend: bool,
     format: Option<Formatter>,
 }
@@ -1949,13 +2356,52 @@ impl RadarChart {
             size: px(250.0),
             grid: RadarGrid::Polygon,
             grid_fill: false,
+            grid_radii: None,
             spokes: true,
             fill: true,
+            fill_opacity: 0.6,
             dots: false,
             labels: false,
+            angle_axis: true,
+            radius_axis: false,
+            margin: RADAR_MARGIN,
             legend: true,
             format: None,
         }
+    }
+
+    /// How opaque the first series' fill is, like shadcn's `fillOpacity` on its first `Radar`
+    /// (0.6 by default). Later series are drawn solid on top, as shadcn's are.
+    pub fn fill_opacity(mut self, opacity: f32) -> Self {
+        self.fill_opacity = opacity.clamp(0.0, 1.0);
+        self
+    }
+
+    /// Rings at these radii in pixels instead of one per tick, like `PolarGrid`'s
+    /// `polarRadius={[90]}`.
+    pub fn grid_radii(mut self, radii: impl IntoIterator<Item = f32>) -> Self {
+        self.grid_radii = Some(radii.into_iter().collect());
+        self
+    }
+
+    /// Whether the category names sit around the outside (`PolarAngleAxis`). On by default.
+    pub fn angle_axis(mut self, angle_axis: bool) -> Self {
+        self.angle_axis = angle_axis;
+        self
+    }
+
+    /// Writes the radius ticks along a spoke 60° anticlockwise from 3 o'clock, like
+    /// `PolarRadiusAxis angle={60} orientation="middle"`.
+    pub fn radius_axis(mut self, radius_axis: bool) -> Self {
+        self.radius_axis = radius_axis;
+        self
+    }
+
+    /// Recharts' chart margin on every side, which the radius is measured inside (5px by
+    /// default).
+    pub fn margin(mut self, margin: f32) -> Self {
+        self.margin = margin;
+        self
     }
 
     pub fn categories<S: Into<SharedString>>(mut self, categories: impl IntoIterator<Item = S>) -> Self {
@@ -1978,7 +2424,9 @@ impl RadarChart {
         self
     }
 
-    /// Shades the grid's rings in alternating tints.
+    /// Tints the grid with the first series' colour, like shadcn's
+    /// `fill-(--color-desktop) opacity-20`: every ring is filled at 20%, so the tint deepens
+    /// toward the centre where they overlap, and the grid lines fade to 20% with it.
     pub fn grid_fill(mut self, grid_fill: bool) -> Self {
         self.grid_fill = grid_fill;
         self
@@ -2002,7 +2450,8 @@ impl RadarChart {
         self
     }
 
-    /// Writes each category's values beside its spoke label.
+    /// Writes each category's values over its name, as shadcn's custom-label radar does:
+    /// "186/80" in 13px medium text with a muted slash, and the name in 12px muted text under it.
     pub fn labels(mut self, labels: bool) -> Self {
         self.labels = labels;
         self
@@ -2057,8 +2506,10 @@ impl RenderOnce for RadarChart {
             let (categories, values, colors, value_text) = (self.categories.clone(), values.clone(), colors.clone(), value_text.clone());
             let (grid, grid_fill, spokes, fill_shapes, dots, labels) =
                 (self.grid, self.grid_fill, self.spokes, self.fill, self.dots, self.labels);
-            let (border, muted, foreground, muted_foreground, background) =
-                (theme.border, theme.muted, theme.foreground, theme.muted_foreground, theme.background);
+            let (grid_radii, fill_opacity, angle_axis, radius_axis, margin) =
+                (self.grid_radii.clone(), self.fill_opacity, self.angle_axis, self.radius_axis, self.margin);
+            let (border, foreground, muted_foreground, background) =
+                (theme.border, theme.foreground, theme.muted_foreground, theme.background);
             canvas(
                 move |b, _, _| bounds.set(Some(b)),
                 move |b, _, window, cx| {
@@ -2066,9 +2517,9 @@ impl RenderOnce for RadarChart {
                         return;
                     }
                     let (cx_, cy) = (f32::from(b.center().x), f32::from(b.center().y));
-                    // Recharts' default `outerRadius="80%"` of the box inside its 5px margin: 96px in
+                    // Recharts' default `outerRadius="80%"` of the box inside its margin: 96px in
                     // shadcn's 250px square, with the spoke labels in the room left around it.
-                    let radius = (f32::from(b.size.width.min(b.size.height)) - 2.0 * RADAR_MARGIN) / 2.0 * 0.8;
+                    let radius = (f32::from(b.size.width.min(b.size.height)) - 2.0 * margin) / 2.0 * 0.8;
                     let at = |r: f32, ix: usize| (cx_ + r * angle(ix).sin(), cy - r * angle(ix).cos());
                     let ring = |r: f32| -> Vec<(f32, f32)> { (0..count).map(|ix| at(r, ix)).collect() };
                     let polygon = |points: &[(f32, f32)], filled: bool| {
@@ -2097,15 +2548,26 @@ impl RenderOnce for RadarChart {
                         builder.build().ok()
                     };
 
-                    // Rings from the outside in, so inner fills sit on top of outer ones.
-                    let ticks: Vec<f64> = scale.ticks().into_iter().filter(|&t| t > 0.0).collect();
-                    for (k, &tick) in ticks.iter().enumerate().rev() {
-                        let r = radius * (1.0 - scale.ratio(tick));
+                    // A filled grid draws every element at 20% (`opacity-20`), its rings filled
+                    // with the first series' colour, so the tint deepens where they overlap.
+                    let grid_opacity = if grid_fill { 0.2 } else { 1.0 };
+                    let grid_line = border.opacity(border.a * grid_opacity);
+                    let tint = colors.first().copied().unwrap_or(foreground);
+                    // Rings from the outside in.
+                    let radii: Vec<f32> = match &grid_radii {
+                        Some(radii) => radii.clone(),
+                        None => scale
+                            .ticks()
+                            .into_iter()
+                            .filter(|&t| t > 0.0)
+                            .map(|tick| radius * (1.0 - scale.ratio(tick)))
+                            .collect(),
+                    };
+                    for &r in radii.iter().rev() {
                         if grid_fill && grid != RadarGrid::None {
-                            let tint = if k % 2 == 0 { muted } else { background };
                             let path = if grid == RadarGrid::Circle { circle(r, true) } else { polygon(&ring(r), true) };
                             if let Some(path) = path {
-                                window.paint_path(path, tint);
+                                window.paint_path(path, tint.opacity(grid_opacity));
                             }
                         }
                         let outline = match grid {
@@ -2114,44 +2576,49 @@ impl RenderOnce for RadarChart {
                             RadarGrid::Spokes | RadarGrid::None => None,
                         };
                         if let Some(path) = outline {
-                            window.paint_path(path, border);
+                            window.paint_path(path, grid_line);
                         }
                     }
                     if grid != RadarGrid::None && (spokes || grid == RadarGrid::Spokes) {
+                        // Spokes reach the outermost ring.
+                        let reach = radii.iter().copied().fold(0.0f32, f32::max).max(if grid_radii.is_some() { 0.0 } else { radius });
                         for ix in 0..count {
-                            let (x, y) = at(radius, ix);
+                            let (x, y) = at(reach, ix);
                             let mut builder =
                                 PathBuilder::fill().with_style(PathStyle::Stroke(StrokeOptions { line_width: 1.0, ..Default::default() }));
                             builder.move_to(point(px(cx_), px(cy)));
                             builder.line_to(point(px(x), px(y)));
                             if let Ok(path) = builder.build() {
-                                window.paint_path(path, border);
+                                window.paint_path(path, grid_line);
                             }
                         }
                     }
 
-                    // Each shape spreads out from the center to its values.
+                    // Each shape spreads out from the center to its values. Filled shapes have no
+                    // outline, as shadcn's `Radar`s set none; the first is translucent and later
+                    // ones solid. Outline-only shapes get a 2px stroke.
                     let t = progress.get();
                     for (s, series) in values.iter().enumerate() {
                         let points: Vec<(f32, f32)> =
                             series.iter().enumerate().map(|(ix, &v)| at(radius * (1.0 - scale.ratio(v)) * t, ix)).collect();
                         if fill_shapes {
                             if let Some(path) = polygon(&points, true) {
-                                window.paint_path(path, colors[s].opacity(0.6));
+                                window.paint_path(path, colors[s].opacity(if s == 0 { fill_opacity } else { 1.0 }));
                             }
-                        }
-                        let mut builder = PathBuilder::fill().with_style(PathStyle::Stroke(StrokeOptions {
-                            line_width: LINE_WIDTH,
-                            line_join: LineJoin::Round,
-                            ..Default::default()
-                        }));
-                        builder.move_to(point(px(points[0].0), px(points[0].1)));
-                        for p in &points[1..] {
-                            builder.line_to(point(px(p.0), px(p.1)));
-                        }
-                        builder.close();
-                        if let Ok(path) = builder.build() {
-                            window.paint_path(path, colors[s]);
+                        } else {
+                            let mut builder = PathBuilder::fill().with_style(PathStyle::Stroke(StrokeOptions {
+                                line_width: LINE_WIDTH,
+                                line_join: LineJoin::Round,
+                                ..Default::default()
+                            }));
+                            builder.move_to(point(px(points[0].0), px(points[0].1)));
+                            for p in &points[1..] {
+                                builder.line_to(point(px(p.0), px(p.1)));
+                            }
+                            builder.close();
+                            if let Ok(path) = builder.build() {
+                                window.paint_path(path, colors[s]);
+                            }
                         }
                         for (ix, &(x, y)) in points.iter().enumerate() {
                             if dots || hovered == Some(ix) {
@@ -2161,7 +2628,22 @@ impl RenderOnce for RadarChart {
                         }
                     }
 
-                    // Spoke labels: the category, and with `labels`, its values under it.
+                    // `PolarRadiusAxis angle={60} orientation="middle"`: each tick's value centred on
+                    // its point along the spoke 60° anticlockwise from 3 o'clock. Recharts also turns
+                    // them 30° to follow the spoke; GPUI can't rotate text, so these stay level.
+                    if radius_axis {
+                        let (dx, dy) = (60f32.to_radians().cos(), -60f32.to_radians().sin());
+                        for tick in scale.ticks() {
+                            let r = radius * (1.0 - scale.ratio(tick));
+                            let (x, y) = (cx_ + r * dx, cy + r * dy);
+                            paint_label(window, cx, value_text(tick), x, y - 8.0, Anchor::Above, foreground);
+                        }
+                    }
+
+                    // Spoke labels: the category, and with `labels`, its values over it.
+                    if !angle_axis {
+                        return;
+                    }
                     for ix in 0..count {
                         let a = angle(ix);
                         let (x, y) = at(radius + SPOKE_LABEL_OFFSET, ix);
@@ -2174,12 +2656,15 @@ impl RenderOnce for RadarChart {
                             Anchor::Left
                         };
                         let color = if hovered == Some(ix) { foreground } else { muted_foreground };
-                        let text = if labels {
-                            let numbers: Vec<String> = values.iter().map(|series| value_text(series[ix]).to_string()).collect();
-                            SharedString::from(format!("{} {}", categories[ix], numbers.join(" / ")))
-                        } else {
-                            categories[ix].clone()
-                        };
+                        if labels {
+                            // shadcn's custom tick: a <text> whose first line's baseline sits on the
+                            // tick point (10px higher on the first spoke), and the name 16px below.
+                            let baseline = y + if ix == 0 { -10.0 } else { 0.0 };
+                            let numbers: Vec<SharedString> = values.iter().map(|series| value_text(series[ix])).collect();
+                            paint_value_pair(window, cx, &numbers, x, baseline - 13.0, anchor, foreground, muted_foreground);
+                            paint_label(window, cx, categories[ix].clone(), x, baseline + 16.0 - 12.5, anchor, muted_foreground);
+                            continue;
+                        }
                         // Where Recharts' 16px label box sits against its tick point, as measured on
                         // shadcn's radars: its bottom 4px below the point at the top spoke, centred
                         // on the side spokes, its top 3.5px above the point at the bottom one.
@@ -2188,7 +2673,7 @@ impl RenderOnce for RadarChart {
                         } else {
                             y - 8.0
                         };
-                        paint_label(window, cx, text, x, top, anchor, color);
+                        paint_label(window, cx, categories[ix].clone(), x, top, anchor, color);
                     }
                 },
             )
@@ -2243,16 +2728,33 @@ impl RenderOnce for RadarChart {
                 }))
         });
 
-        let legend = self.legend.then(|| {
-            div().flex().flex_wrap().justify_center().gap_4().pt_3().children(self.series.iter().enumerate().map(|(s, series)| {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.0))
-                    .text_color(theme.foreground)
-                    .child(div().size(px(8.0)).flex_none().rounded(px(2.0)).bg(colors[s]))
-                    .child(series.label.clone())
-            }))
+        // shadcn's radar legends (`ChartLegend className="mt-8"` with the chart's -40/-10 margins)
+        // sit over the bottom of the 250px square: the row's top 232px down, its text at 244px,
+        // and 10px of it hanging below the square without taking room, as Recharts' absolutely
+        // placed legend does. An icon replaces the colour square.
+        let legend_row = self.legend.then(|| {
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .top(self.size - px(18.0))
+                .flex()
+                .flex_wrap()
+                .justify_center()
+                .gap_4()
+                .pt_3()
+                .children(self.series.iter().enumerate().map(|(s, series)| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0))
+                        .text_color(theme.foreground)
+                        .child(match series.icon {
+                            Some(icon) => svg().data(icon).flex_none().size(px(12.0)).text_color(theme.muted_foreground).into_any_element(),
+                            None => div().size(px(8.0)).flex_none().rounded(px(2.0)).bg(colors[s]).into_any_element(),
+                        })
+                        .child(series.label.clone())
+                }))
         });
 
         div()
@@ -2284,11 +2786,11 @@ impl RenderOnce for RadarChart {
                                     });
                                 }
                             })
-                            .child(grow_in(div().size_full(), plot, progress, grow_key, GROW)),
+                            .child(grow_in(div().size_full(), plot, progress, grow_key, GROW))
+                            .children(legend_row),
                     )
                     .children(tooltip),
             )
-            .children(legend)
     }
 }
 
@@ -2306,7 +2808,23 @@ pub struct RadialChart {
     track: bool,
     labels: bool,
     center: Option<(SharedString, SharedString)>,
+    center_layout: RadialCenter,
     format: Option<Formatter>,
+    radii: Option<(f32, f32)>,
+    corner_radius: f32,
+    backdrop: Option<(f32, f32)>,
+    grid_step: Option<f64>,
+}
+
+/// How a radial chart's centre text is set, after shadcn's two Label layouts.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum RadialCenter {
+    /// A 36px bold value on the centre with its caption 24px below (Radial Text and Shape).
+    #[default]
+    Large,
+    /// A 24px bold value above the centre with its caption just under it, for a half-circle
+    /// chart (Radial Stacked).
+    Above,
 }
 
 impl RadialChart {
@@ -2323,8 +2841,47 @@ impl RadialChart {
             track: false,
             labels: false,
             center: None,
+            center_layout: RadialCenter::Large,
             format: None,
+            radii: None,
+            corner_radius: 0.0,
+            backdrop: None,
+            grid_step: None,
         }
+    }
+
+    /// The bars' inner and outer radius in pixels, like Recharts' `innerRadius` and
+    /// `outerRadius`. Overrides [`Self::inner_radius`]. The span is split into one band per bar
+    /// (one band when stacked), and each bar fills its band less 10% on either side.
+    pub fn radii(mut self, inner: impl Into<Pixels>, outer: impl Into<Pixels>) -> Self {
+        self.radii = Some((f32::from(inner.into()), f32::from(outer.into())));
+        self
+    }
+
+    /// Rounds each bar's corners, like Recharts' `cornerRadius`. Capped at half the bar's
+    /// thickness.
+    pub fn corner_radius(mut self, radius: impl Into<Pixels>) -> Self {
+        self.corner_radius = f32::from(radius.into());
+        self
+    }
+
+    /// A muted ring between two radii behind the bars, like shadcn's `PolarGrid` with
+    /// `polarRadius={[outer, inner]}` filled muted and background.
+    pub fn backdrop(mut self, inner: impl Into<Pixels>, outer: impl Into<Pixels>) -> Self {
+        self.backdrop = Some((f32::from(inner.into()), f32::from(outer.into())));
+        self
+    }
+
+    /// Recharts' circular `PolarGrid`: a circle through each bar's band and a line from the
+    /// inner to the outer radius every `step` of value along the arc.
+    pub fn grid(mut self, step: f64) -> Self {
+        self.grid_step = Some(step);
+        self
+    }
+
+    pub fn center_layout(mut self, layout: RadialCenter) -> Self {
+        self.center_layout = layout;
+        self
     }
 
     pub fn bar(mut self, bar: Slice) -> Self {
@@ -2356,7 +2913,8 @@ impl RadialChart {
         self
     }
 
-    /// The value a full arc stands for. Defaults to the largest bar, or the total when stacked.
+    /// The value a full arc stands for. Defaults to the largest bar, stacked or not, as in
+    /// Recharts; a stack that runs past the arc's end is clipped there.
     pub fn max(mut self, max: f64) -> Self {
         self.max = Some(max);
         self
@@ -2402,20 +2960,24 @@ impl RenderOnce for RadialChart {
             .enumerate()
             .map(|(ix, bar)| (bar.label.clone(), if bar.value.is_finite() { bar.value.max(0.0) } else { 0.0 }, bar.color.unwrap_or(palette[ix % palette.len()])))
             .collect();
-        let total: f64 = bars.iter().map(|bar| bar.1).sum();
         let largest = bars.iter().fold(0.0f64, |max, bar| max.max(bar.1));
-        let max = self.max.unwrap_or(if self.stacked { total } else { largest }).max(f64::MIN_POSITIVE);
+        // Recharts scales a radial bar chart's angle axis to the largest single value even when
+        // the bars stack, and clips the stack at the end angle; shadcn's stacked radial shows
+        // exactly that (mobile 570 takes 81° of 180°, desktop fills the rest).
+        let max = self.max.unwrap_or(largest).max(f64::MIN_POSITIVE);
         let (start, sweep) = (self.start.to_radians(), self.sweep.to_radians());
         let (stacked, track, labels, inner_ratio) = (self.stacked, self.track, self.labels, self.inner_radius);
+        let (radii, corner, backdrop, grid_step) = (self.radii, self.corner_radius, self.backdrop, self.grid_step);
         // Recharts measures angles counterclockwise from 3 o'clock; `sector` takes them clockwise
         // from 12. A bar from `a` to `b` in Recharts' terms covers `90° - b` to `90° - a` here.
         // A clockwise arc (negative sweep) runs from `b` back to `a`, so the pair is ordered.
-        let arc = |center: (f32, f32), inner: f32, outer: f32, a: f32, b: f32| {
+        let arc = move |center: (f32, f32), inner: f32, outer: f32, a: f32, b: f32| {
             let (a, b) = if a <= b { (a, b) } else { (b, a) };
-            sector(center, inner, outer, std::f32::consts::FRAC_PI_2 - b, std::f32::consts::FRAC_PI_2 - a)
+            let (from, to) = (std::f32::consts::FRAC_PI_2 - b, std::f32::consts::FRAC_PI_2 - a);
+            if corner > 0.0 { rounded_sector(center, inner, outer, from, to, corner) } else { sector(center, inner, outer, from, to) }
         };
-        let muted = theme.muted;
-        let on_bar = hsla(0.0, 0.0, 1.0, 0.95);
+        let (muted, border) = (theme.muted, theme.border);
+        let on_bar = hsla(0.0, 0.0, 1.0, 1.0);
 
         let progress = Rc::new(Cell::new(1.0f32));
         let grow_key = data_key(bars.iter().map(|bar| &bar.1), (stacked, bars.len()));
@@ -2427,32 +2989,76 @@ impl RenderOnce for RadialChart {
                 let t = plot_progress.get();
                 let labels = labels && t >= 1.0;
                 let center = (f32::from(b.center().x), f32::from(b.center().y));
-                let outer = f32::from(b.size.width.min(b.size.height)) / 2.0 - 4.0;
-                let inner = outer * inner_ratio;
+                let (inner, outer) = radii.unwrap_or_else(|| {
+                    let outer = f32::from(b.size.width.min(b.size.height)) / 2.0 - 4.0;
+                    (outer * inner_ratio, outer)
+                });
+                if let Some((r_in, r_out)) = backdrop {
+                    if let Some(path) = sector(center, r_in, r_out, 0.0, TAU) {
+                        window.paint_path(path, muted);
+                    }
+                }
+                // Recharts' radius band per bar (one band when stacked), with its default 10%
+                // category gap on either side and the bar size rounded down to whole pixels.
+                let n = if stacked { 1.0 } else { bars.len().max(1) as f32 };
+                let band = (outer - inner) / n;
+                let gap = band * 0.1;
+                let thickness = (band - 2.0 * gap).floor().max(1.0);
+                let ring_at = |ix: usize| {
+                    let r_in = inner + band * ix as f32 + gap;
+                    (r_in, r_in + thickness)
+                };
+                let stroke = |builder: PathBuilder| builder.with_style(PathStyle::Stroke(StrokeOptions { line_width: 1.0, ..Default::default() }));
+                if let Some(step) = grid_step {
+                    // A circle through the middle of each band, then a line from the inner to the
+                    // outer radius at every `step` of value.
+                    for ix in 0..n as usize {
+                        let r = inner + band * (ix as f32 + 0.5);
+                        let mut builder = stroke(PathBuilder::fill());
+                        builder.move_to(point(px(center.0), px(center.1 - r)));
+                        builder.arc_to(point(px(r), px(r)), px(0.0), false, true, point(px(center.0), px(center.1 + r)));
+                        builder.arc_to(point(px(r), px(r)), px(0.0), false, true, point(px(center.0), px(center.1 - r)));
+                        if let Ok(path) = builder.build() {
+                            window.paint_path(path, border);
+                        }
+                    }
+                    let mut value = 0.0;
+                    while value <= max + 1e-9 && step > 0.0 {
+                        let a = std::f32::consts::FRAC_PI_2 - (start + sweep * (value / max) as f32);
+                        let at = |r: f32| point(px(center.0 + r * a.sin()), px(center.1 - r * a.cos()));
+                        let mut builder = stroke(PathBuilder::fill());
+                        builder.move_to(at(inner));
+                        builder.line_to(at(outer));
+                        if let Ok(path) = builder.build() {
+                            window.paint_path(path, border);
+                        }
+                        value += step;
+                    }
+                }
                 if stacked {
                     // One band; each bar picks up where the previous one ended.
+                    let (r_in, r_out) = ring_at(0);
                     let mut at = start;
                     if track {
-                        if let Some(path) = arc(center, inner, outer, start, start + sweep) {
+                        if let Some(path) = arc(center, r_in, r_out, start, start + sweep) {
                             window.paint_path(path, muted);
                         }
                     }
+                    let limit = start + sweep;
                     for (_, value, color) in &bars {
                         let end = at + sweep * (*value / max) as f32 * t;
-                        if let Some(path) = arc(center, inner, outer, at, end) {
+                        // Clipped at the end angle, as Recharts does.
+                        let end = if sweep >= 0.0 { end.min(limit) } else { end.max(limit) };
+                        if let Some(path) = arc(center, r_in, r_out, at, end) {
                             window.paint_path(path, *color);
                         }
                         at = end;
                     }
                     return;
                 }
-                // One ring per bar, the first on the inside, as Recharts stacks them. Each bar
-                // fills three quarters of its band (Recharts' 12px bars in 16px bands).
-                let n = bars.len().max(1) as f32;
-                let band = (outer - inner) / n;
+                // One ring per bar, the first on the inside, as Recharts stacks them.
                 for (ix, (label, value, color)) in bars.iter().enumerate() {
-                    let r_in = inner + band * ix as f32 + band * 0.125;
-                    let r_out = r_in + band * 0.75;
+                    let (r_in, r_out) = ring_at(ix);
                     if track {
                         if let Some(path) = arc(center, r_in, r_out, start, start + sweep) {
                             window.paint_path(path, muted);
@@ -2463,34 +3069,50 @@ impl RenderOnce for RadialChart {
                         window.paint_path(path, *color);
                     }
                     if labels {
-                        // Just past the bar's start, along the middle of its ring.
-                        let a = std::f32::consts::FRAC_PI_2 - (start + 0.08 * sweep.signum());
-                        let r = (r_in + r_out) / 2.0;
-                        let (x, y) = (center.0 + r * a.sin(), center.1 - r * a.cos());
-                        paint_text(window, cx, label.clone(), x, y, Anchor::Right, on_bar);
+                        paint_along_arc(window, cx, label, center, (r_in + r_out) / 2.0, start, sweep.signum(), on_bar);
                     }
                 }
             },
         )
         .size_full();
 
+        // shadcn's Label layouts, placed by the boxes Recharts' tspans measure on its page.
         let center = self.center.map(|(value, caption)| {
+            let mid = f32::from(self.size) / 2.0;
+            let (value_size, value_top, value_h, caption_top) = match self.center_layout {
+                RadialCenter::Large => (36.0, -26.4, 47.0, 15.2),
+                RadialCenter::Above => (24.0, -40.0, 31.0, -8.0),
+            };
             div()
                 .absolute()
                 .inset_0()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
                 .child(
                     div()
-                        .text_size(px(28.0))
-                        .line_height(px(34.0))
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .top(px(mid + value_top))
+                        .flex()
+                        .justify_center()
+                        .text_size(px(value_size))
+                        .line_height(px(value_h))
                         .font_weight(FontWeight::BOLD)
                         .text_color(theme.foreground)
                         .child(value),
                 )
-                .child(div().text_xs().text_color(theme.muted_foreground).child(caption))
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .top(px(mid + caption_top))
+                        .flex()
+                        .justify_center()
+                        .text_xs()
+                        .line_height(px(16.0))
+                        .text_color(theme.muted_foreground)
+                        .child(caption),
+                )
         });
 
         div()
@@ -2499,6 +3121,31 @@ impl RenderOnce for RadialChart {
             .flex()
             .justify_center()
             .child(div().relative().size(self.size).child(grow_in(div().size_full(), plot, progress, grow_key, GROW)).children(center))
+    }
+}
+
+/// Recharts' `LabelList position="insideStart"` on a radial bar: 11px text that follows the
+/// bar's ring from 5° past its start. GPUI can't rotate glyphs, so each one stands upright at
+/// its place along the arc.
+#[allow(clippy::too_many_arguments)]
+fn paint_along_arc(window: &mut Window, cx: &mut App, text: &str, center: (f32, f32), r: f32, start: f32, direction: f32, color: Hsla) {
+    let font = window.text_style().font();
+    let font_size = px(11.0);
+    let mut distance = 0.0f32;
+    let first = start + direction * 5f32.to_radians();
+    // Labels read in title case, like shadcn's `capitalize`.
+    let mut chars = text.chars();
+    let text: String = chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default();
+    for (ix, c) in text.char_indices() {
+        let glyph: SharedString = text[ix..ix + c.len_utf8()].to_string().into();
+        let run = TextRun { len: glyph.len(), font: font.clone(), color, background_color: None, underline: None, strikethrough: None };
+        let line = window.text_system().shape_line(glyph, font_size, &[run], None);
+        let width = f32::from(line.width);
+        // The glyph's middle sits on the ring, `distance + width / 2` along it.
+        let a = std::f32::consts::FRAC_PI_2 - (first + direction * (distance + width / 2.0) / r);
+        let (x, y) = (center.0 + r * a.sin(), center.1 - r * a.cos());
+        line.paint(point(px(x - width / 2.0), px(y - 7.0)), px(14.0), TextAlign::Left, None, window, cx).ok();
+        distance += width;
     }
 }
 
@@ -2783,6 +3430,49 @@ pub mod shape {
         if inner > 0.0 {
             builder.line_to(at(inner, end));
             builder.arc_to(pt(inner, inner), px(0.0), large, false, at(inner, start));
+        } else {
+            builder.line_to(pt(center.0, center.1));
+        }
+        builder.close();
+        builder.build().ok()
+    }
+
+    /// A ring segment whose four corners are rounded by `corner`, like Recharts' `cornerRadius`
+    /// on a radial bar. Angles as in [`sector`]. The radius is capped at half the bar's
+    /// thickness, and shrinks further on a segment too short to hold both ends' corners.
+    pub fn rounded_sector(center: (f32, f32), inner: f32, outer: f32, start: f32, end: f32, corner: f32) -> Option<Path> {
+        let sweep = end - start;
+        let mut cr = corner.min((outer - inner) / 2.0).max(0.0);
+        if cr <= 0.0 || sweep <= 0.0 || sweep >= TAU - 1e-4 {
+            return sector(center, inner, outer, start, end);
+        }
+        // Each end's corners take an angle of asin(cr / r) at their circles' radius, so a short
+        // segment shrinks its corners until both ends fit.
+        let fits = |cr: f32| 2.0 * (cr / (outer - cr)).asin() <= sweep;
+        while cr > 0.5 && !fits(cr) {
+            cr *= 0.9;
+        }
+        if !fits(cr) {
+            return sector(center, inner, outer, start, end);
+        }
+        let at = |r: f32, a: f32| pt(center.0 + r * a.sin(), center.1 - r * a.cos());
+        let (co, ci) = (outer - cr, inner + cr);
+        let (dout, din) = ((cr / co).asin(), if ci > 0.0 { (cr / ci).min(1.0).asin() } else { 0.0 });
+        // Where each corner circle touches the bar's straight ends.
+        let (rad_out, rad_in) = ((co * co - cr * cr).max(0.0).sqrt(), (ci * ci - cr * cr).max(0.0).sqrt());
+        let large = sweep - 2.0 * dout > std::f32::consts::PI;
+        let large_in = sweep - 2.0 * din > std::f32::consts::PI;
+        let corner_r = pt(cr, cr);
+        let mut builder = PathBuilder::fill();
+        builder.move_to(at(rad_out, start));
+        builder.arc_to(corner_r, px(0.0), false, true, at(outer, start + dout));
+        builder.arc_to(pt(outer, outer), px(0.0), large, true, at(outer, end - dout));
+        builder.arc_to(corner_r, px(0.0), false, true, at(rad_out, end));
+        builder.line_to(at(rad_in, end));
+        if inner > 0.0 {
+            builder.arc_to(corner_r, px(0.0), false, true, at(inner, end - din));
+            builder.arc_to(pt(inner, inner), px(0.0), large_in, false, at(inner, start + din));
+            builder.arc_to(corner_r, px(0.0), false, true, at(rad_in, start));
         } else {
             builder.line_to(pt(center.0, center.1));
         }

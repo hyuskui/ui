@@ -17,12 +17,17 @@ pub fn chart_radar_grid_none(_window: &mut Window, cx: &mut App) -> impl IntoEle
             .title("Radar Chart - Grid None")
             .description("Showing total visitors for the last 6 months")
             .child(
-                RadarChart::new("radar-grid-none")
-                    .categories(["January", "February", "March", "April", "May", "June"])
-                    .series(ChartSeries::new("Desktop", [186.0, 305.0, 237.0, 273.0, 209.0, 214.0]))
-                    .grid(RadarGrid::None)
-                    .dots(true)
-                    .legend(false),
+                // Room for its header's `pb-4`, which shadcn's card adds around the chart.
+                div()
+                    .pt(px(16.0))
+                    .child(
+                        RadarChart::new("radar-grid-none")
+                            .categories(["January", "February", "March", "April", "May", "June"])
+                            .series(ChartSeries::new("Desktop", [186.0, 305.0, 237.0, 273.0, 209.0, 214.0]))
+                            .grid(RadarGrid::None)
+                            .dots(true)
+                            .legend(false),
+                    ),
             )
             .footer(footer(cx)),
     )
@@ -39,6 +44,8 @@ fn footer(cx: &App) -> impl IntoElement {
         .items_center()
         .gap(px(8.0))
         .text_sm()
+        // Both lines are `leading-none`.
+        .line_height(px(14.0))
         .child(
             div()
                 .flex()

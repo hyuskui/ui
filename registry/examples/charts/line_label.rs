@@ -1,7 +1,7 @@
 //! Line Chart - Label
 //!
 //! `labels(true)` writes each value above its point.
-//! @order 8
+//! @order 9
 
 use gpui::{div, prelude::*, px, svg, App, FontWeight, Window};
 
@@ -23,9 +23,12 @@ pub fn chart_line_label(_window: &mut Window, cx: &mut App) -> impl IntoElement 
                     .series(ChartSeries::new("Desktop", [186.0, 305.0, 237.0, 73.0, 209.0, 214.0]))
                     .labels(true)
                     .dots(true)
+                    .active_dot_size(px(14.0))
                     .y_axis(false)
                     .legend(false)
-                    .height(px(240.0)),
+                    // shadcn's `margin={{ top: 20 }}` makes room for the labels.
+                    .margin_top(px(20.0))
+                    .margin_bottom(px(0.0)),
             )
             .footer(footer(cx)),
     )
@@ -39,6 +42,8 @@ fn footer(cx: &App) -> impl IntoElement {
         .flex_col()
         .gap(px(8.0))
         .text_sm()
+        // `leading-none`: 14px lines.
+        .line_height(px(14.0))
         .child(
             div()
                 .flex()
@@ -48,5 +53,5 @@ fn footer(cx: &App) -> impl IntoElement {
                 .child("Trending up by 5.2% this month")
                 .child(svg().data(TRENDING_UP).size(px(16.0)).text_color(theme.foreground)),
         )
-        .child(div().text_color(theme.muted_foreground).child("January - June 2024"))
+        .child(div().text_color(theme.muted_foreground).child("Showing total visitors for the last 6 months"))
 }

@@ -20,6 +20,9 @@ pub fn chart_area_legend(_window: &mut Window, cx: &mut App) -> impl IntoElement
             .description("Showing total visitors for the last 6 months")
             .child(
                 Chart::new("area-legend", ChartKind::Area).recharts_ticks(true)
+                    // shadcn sets `margin={{ left, right }}`, which zeroes Recharts' 5px above and below.
+                    .margin_top(px(0.0))
+                    .margin_bottom(px(0.0))
                     .curve(Curve::Natural)
                     .categories(["Jan", "Feb", "Mar", "Apr", "May", "Jun"])
                     .series(ChartSeries::new("Mobile", [80.0, 200.0, 120.0, 190.0, 130.0, 140.0]).color(colors[1]))
@@ -40,6 +43,8 @@ fn footer(cx: &App) -> impl IntoElement {
         .flex_col()
         .gap(px(8.0))
         .text_sm()
+        // `leading-none`: 14px lines.
+        .line_height(px(14.0))
         .child(
             div()
                 .flex()

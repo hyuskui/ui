@@ -1,7 +1,7 @@
 //! Radar Chart - Legend
 //!
-//! Two series with a legend underneath.
-//! @order 11
+//! Two series with a legend under the chart.
+//! @order 12
 
 use gpui::{div, prelude::*, px, svg, App, FontWeight, Window};
 
@@ -17,10 +17,15 @@ pub fn chart_radar_legend(_window: &mut Window, cx: &mut App) -> impl IntoElemen
             .title("Radar Chart - Legend")
             .description("Showing total visitors for the last 6 months")
             .child(
-                RadarChart::new("radar-legend")
-                    .categories(["January", "February", "March", "April", "May", "June"])
-                    .series(ChartSeries::new("Desktop", [186.0, 305.0, 237.0, 73.0, 209.0, 214.0]))
-                    .series(ChartSeries::new("Mobile", [80.0, 200.0, 120.0, 190.0, 130.0, 140.0])),
+                // Room for its footer's `pt-4`, which shadcn's card adds around the chart.
+                div()
+                    .pb(px(16.0))
+                    .child(
+                        RadarChart::new("radar-legend")
+                            .categories(["January", "February", "March", "April", "May", "June"])
+                            .series(ChartSeries::new("Desktop", [186.0, 305.0, 237.0, 73.0, 209.0, 214.0]))
+                            .series(ChartSeries::new("Mobile", [80.0, 200.0, 120.0, 190.0, 130.0, 140.0])),
+                    ),
             )
             .footer(footer(cx)),
     )
@@ -37,6 +42,8 @@ fn footer(cx: &App) -> impl IntoElement {
         .items_center()
         .gap(px(8.0))
         .text_sm()
+        // Both lines are `leading-none`.
+        .line_height(px(14.0))
         .child(
             div()
                 .flex()

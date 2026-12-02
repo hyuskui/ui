@@ -1,7 +1,7 @@
 //! Pie Chart - Donut with Text
 //!
 //! `caption` names the total in the middle of the donut.
-//! @order 9
+//! @order 10
 
 use gpui::{div, prelude::*, px, svg, App, FontWeight, Window};
 
@@ -19,14 +19,26 @@ pub fn chart_pie_donut_text(_window: &mut Window, cx: &mut App) -> impl IntoElem
             .child(
                 div().flex().justify_center().child(
                     PieChart::new("pie-donut-text")
-                        .size(px(240.0))
+                        .size(px(250.0))
                         .slice(Slice::new("Chrome", 275.0))
                         .slice(Slice::new("Safari", 200.0))
-                        .slice(Slice::new("Firefox", 187.0))
+                        .slice(Slice::new("Firefox", 287.0))
                         .slice(Slice::new("Edge", 173.0))
-                        .slice(Slice::new("Other", 90.0))
-                        .inner_radius(0.62)
+                        .slice(Slice::new("Other", 190.0))
+                        .inner_radius(0.625)
                         .caption("Visitors")
+                        // `toLocaleString()`: 1,125.
+                        .format(|value| {
+                            let digits = format!("{value:.0}");
+                            let mut out = String::new();
+                            for (ix, c) in digits.chars().enumerate() {
+                                if ix > 0 && (digits.len() - ix) % 3 == 0 {
+                                    out.push(',');
+                                }
+                                out.push(c);
+                            }
+                            out.into()
+                        })
                         .legend(false)
                 ),
             )
@@ -40,6 +52,9 @@ fn footer(cx: &App) -> impl IntoElement {
     div()
         .flex()
         .flex_col()
+        // `CardFooter` is `items-center`, so its column centres.
+        .w_full()
+        .items_center()
         .gap(px(8.0))
         .text_sm()
         .child(
@@ -51,5 +66,5 @@ fn footer(cx: &App) -> impl IntoElement {
                 .child("Trending up by 5.2% this month")
                 .child(svg().data(TRENDING_UP).size(px(16.0)).text_color(theme.foreground)),
         )
-        .child(div().text_color(theme.muted_foreground).child("January - June 2024"))
+        .child(div().text_color(theme.muted_foreground).child("Showing total visitors for the last 6 months"))
 }

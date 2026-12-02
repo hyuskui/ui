@@ -10,27 +10,36 @@ use crate::theme::ActiveTheme;
 use crate::ui::chart::{Curve, chart_colors, Chart, ChartKind, ChartSeries, Indicator};
 use crate::ui::select::{Select, SelectOption};
 
-const MONTHS: [&str; 3] = ["Apr", "May", "Jun"];
-const DAYS_IN: [usize; 3] = [30, 31, 30];
+/// shadcn's 91 days of visits, April 1 to June 30, 2024: month, day, desktop, mobile.
+const VISITS: [(&str, u32, f64, f64); 91] = [
+    ("Apr", 1, 222.0, 150.0), ("Apr", 2, 97.0, 180.0), ("Apr", 3, 167.0, 120.0), ("Apr", 4, 242.0, 260.0),
+    ("Apr", 5, 373.0, 290.0), ("Apr", 6, 301.0, 340.0), ("Apr", 7, 245.0, 180.0), ("Apr", 8, 409.0, 320.0),
+    ("Apr", 9, 59.0, 110.0), ("Apr", 10, 261.0, 190.0), ("Apr", 11, 327.0, 350.0), ("Apr", 12, 292.0, 210.0),
+    ("Apr", 13, 342.0, 380.0), ("Apr", 14, 137.0, 220.0), ("Apr", 15, 120.0, 170.0), ("Apr", 16, 138.0, 190.0),
+    ("Apr", 17, 446.0, 360.0), ("Apr", 18, 364.0, 410.0), ("Apr", 19, 243.0, 180.0), ("Apr", 20, 89.0, 150.0),
+    ("Apr", 21, 137.0, 200.0), ("Apr", 22, 224.0, 170.0), ("Apr", 23, 138.0, 230.0), ("Apr", 24, 387.0, 290.0),
+    ("Apr", 25, 215.0, 250.0), ("Apr", 26, 75.0, 130.0), ("Apr", 27, 383.0, 420.0), ("Apr", 28, 122.0, 180.0),
+    ("Apr", 29, 315.0, 240.0), ("Apr", 30, 454.0, 380.0), ("May", 1, 165.0, 220.0), ("May", 2, 293.0, 310.0),
+    ("May", 3, 247.0, 190.0), ("May", 4, 385.0, 420.0), ("May", 5, 481.0, 390.0), ("May", 6, 498.0, 520.0),
+    ("May", 7, 388.0, 300.0), ("May", 8, 149.0, 210.0), ("May", 9, 227.0, 180.0), ("May", 10, 293.0, 330.0),
+    ("May", 11, 335.0, 270.0), ("May", 12, 197.0, 240.0), ("May", 13, 197.0, 160.0), ("May", 14, 448.0, 490.0),
+    ("May", 15, 473.0, 380.0), ("May", 16, 338.0, 400.0), ("May", 17, 499.0, 420.0), ("May", 18, 315.0, 350.0),
+    ("May", 19, 235.0, 180.0), ("May", 20, 177.0, 230.0), ("May", 21, 82.0, 140.0), ("May", 22, 81.0, 120.0),
+    ("May", 23, 252.0, 290.0), ("May", 24, 294.0, 220.0), ("May", 25, 201.0, 250.0), ("May", 26, 213.0, 170.0),
+    ("May", 27, 420.0, 460.0), ("May", 28, 233.0, 190.0), ("May", 29, 78.0, 130.0), ("May", 30, 340.0, 280.0),
+    ("May", 31, 178.0, 230.0), ("Jun", 1, 178.0, 200.0), ("Jun", 2, 470.0, 410.0), ("Jun", 3, 103.0, 160.0),
+    ("Jun", 4, 439.0, 380.0), ("Jun", 5, 88.0, 140.0), ("Jun", 6, 294.0, 250.0), ("Jun", 7, 323.0, 370.0),
+    ("Jun", 8, 385.0, 320.0), ("Jun", 9, 438.0, 480.0), ("Jun", 10, 155.0, 200.0), ("Jun", 11, 92.0, 150.0),
+    ("Jun", 12, 492.0, 420.0), ("Jun", 13, 81.0, 130.0), ("Jun", 14, 426.0, 380.0), ("Jun", 15, 307.0, 350.0),
+    ("Jun", 16, 371.0, 310.0), ("Jun", 17, 475.0, 520.0), ("Jun", 18, 107.0, 170.0), ("Jun", 19, 341.0, 290.0),
+    ("Jun", 20, 408.0, 450.0), ("Jun", 21, 169.0, 210.0), ("Jun", 22, 317.0, 270.0), ("Jun", 23, 480.0, 530.0),
+    ("Jun", 24, 132.0, 180.0), ("Jun", 25, 141.0, 190.0), ("Jun", 26, 434.0, 380.0), ("Jun", 27, 448.0, 490.0),
+    ("Jun", 28, 149.0, 200.0), ("Jun", 29, 103.0, 160.0), ("Jun", 30, 446.0, 400.0),
+];
 
-/// One row per day from April 1 to June 30: the date label and the desktop and mobile visits.
+/// One row per day: the date label ("Apr 1") and the desktop and mobile visits.
 fn visits() -> Vec<(SharedString, f64, f64)> {
-    // A fixed pseudo-random walk, so the chart looks the same on every load.
-    let mut seed: u32 = 7;
-    let mut next = move || {
-        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-        f64::from((seed >> 16) & 0x7fff) / 32_767.0
-    };
-    let mut rows = Vec::new();
-    for (month, days) in MONTHS.iter().zip(DAYS_IN) {
-        for day in 1..=days {
-            let t = rows.len() as f64;
-            let desktop = 220.0 + 120.0 * (t / 5.0).sin() + 140.0 * next();
-            let mobile = 140.0 + 90.0 * (t / 4.0 + 1.0).sin() + 110.0 * next();
-            rows.push((SharedString::from(format!("{month} {day}")), desktop.round(), mobile.round()));
-        }
-    }
-    rows
+    VISITS.iter().map(|(month, day, desktop, mobile)| (SharedString::from(format!("{month} {day}")), *desktop, *mobile)).collect()
 }
 
 pub struct AreaInteractive {
@@ -55,23 +64,27 @@ impl Render for AreaInteractive {
             _ => 90,
         };
         let rows = visits();
-        let rows = &rows[rows.len() - days..];
+        // shadcn keeps every day from June 30 minus the range onward, both ends included.
+        let rows = &rows[rows.len().saturating_sub(days + 1)..];
 
+        // shadcn's header: `py-5` with the card's 24px below, a rule under it, and the select
+        // centred beside a 16px `leading-none` title.
         let header = div()
             .flex()
-            .items_start()
+            .items_center()
             .justify_between()
             .gap_4()
             .px(px(24.0))
-            .pb(px(20.0))
+            .pt(px(20.0))
+            .pb(px(24.0))
             .border_b_1()
             .border_color(theme.border)
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(6.0))
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child("Area Chart - Interactive"))
+                    .gap(px(4.0))
+                    .child(div().text_base().line_height(px(16.0)).font_weight(FontWeight::SEMIBOLD).child("Area Chart - Interactive"))
                     .child(
                         div()
                             .text_sm()
@@ -102,7 +115,7 @@ impl Render for AreaInteractive {
             .flex()
             .flex_col()
             .gap(px(24.0))
-            .py(px(24.0))
+            .pb(px(24.0))
             .rounded(theme.radius * 1.5)
             .border_1()
             .border_color(theme.border)
@@ -110,7 +123,7 @@ impl Render for AreaInteractive {
             .text_color(theme.card_foreground)
             .child(header)
             .child(
-                div().px(px(24.0)).child(
+                div().px(px(24.0)).pt(px(24.0)).child(
                     Chart::new("area-interactive", ChartKind::Area).recharts_ticks(true)
                     .curve(Curve::Natural)
                         .categories(rows.iter().map(|row| row.0.clone()))
@@ -120,7 +133,14 @@ impl Render for AreaInteractive {
                         .gradient(true)
                         .y_axis(false)
                         .indicator(Indicator::Dot)
-                        .height(px(250.0)),
+                        // `h-[250px]` with Recharts' default 5px margins, its 30px axis band
+                        // (`tickMargin={8}`) and the legend inside: a 182px plot.
+                        .margin_top(px(5.0))
+                        .margin_bottom(px(5.0))
+                        .inset_x(px(5.0))
+                        .tick_margin(px(8.0))
+                        .min_tick_gap(px(32.0))
+                        .height(px(182.0)),
                 ),
             ),
         )

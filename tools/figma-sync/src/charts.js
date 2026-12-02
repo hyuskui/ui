@@ -455,6 +455,8 @@ const CHARTS = (() => {
     entry("Line Chart - Dots Colors", "line_dots_colors", "ChartSeries::colors gives each dot its own color while the line keeps the series color.",
       cart("Line Chart - Dots Colors", "January - June 2024", { kind: "line", curve: "natural", categories: BROWSERS, series: [{ label: "Visitors", values: VISITORS, token: chart(1), colors: PALETTE }],
         dots: true, dotSize: 11, marginTop: 24, inset: 24, xAxis: false, yAxis: false, legend: false })),
+    entry("Line Chart - Dots Custom", "line_dots_custom", "dot_icon draws a git-commit icon at every point.",
+      cart("Line Chart - Dots Custom", "January - June 2024", months([desktop()], { kind: "line", curve: "natural", dots: true, yAxis: false, legend: false }))),
     entry("Line Chart - Label", "line_label", "labels(true) writes each value above its point.",
       cart("Line Chart - Label", "January - June 2024", months([desktop()], { kind: "line", curve: "natural", labels: true, dots: true, yAxis: false, legend: false, h: 240 }))),
     entry("Line Chart - Custom Label", "line_custom_label", "category_labels(true) writes each point's category, here a browser, instead of its value.",
@@ -473,6 +475,7 @@ const CHARTS = (() => {
     entry("Pie Chart - Separator None", "pie_separator_none", "separator(false) closes the gaps between slices.", pieCard("Pie Chart - Separator None", {})),
     entry("Pie Chart - Label", "pie_label", "labels(true) writes each value just outside its slice.", pieCard("Pie Chart - Label", { labels: true })),
     entry("Pie Chart - Label List", "pie_label_list", "inside_labels(true) writes each browser inside its slice.", pieCard("Pie Chart - Label List", { insideLabels: true })),
+    entry("Pie Chart - Custom Label", "pie_label_custom", "Each slice is labelled with its value just outside the pie.", pieCard("Pie Chart - Custom Label", { labels: true })),
     entry("Pie Chart - Legend", "pie_legend", "A legend under the pie names each slice.", pieCard("Pie Chart - Legend", { legend: true })),
     entry("Pie Chart - Donut", "pie_donut", "inner_radius cuts a hole in the middle. The total shows there.", pieCard("Pie Chart - Donut", { inner: 0.6 })),
     entry("Pie Chart - Donut Active", "pie_donut_active", "active(0) pulls one slice out and shows it in the middle.", pieCard("Pie Chart - Donut Active", { inner: 0.6, active: 0 })),
@@ -486,17 +489,20 @@ const CHARTS = (() => {
     entry("Radar Chart - Lines Only", "radar_lines_only", "fill(false) draws only each series' outline, and spokes(false) leaves only the rings.", radarCard("Radar Chart - Lines Only", {
       series: [{ label: "Desktop", values: [186, 185, 207, 173, 160, 174] }, { label: "Mobile", values: [160, 170, 180, 160, 190, 204] }], fill: false, spokes: false })),
     entry("Radar Chart - Custom Label", "radar_custom_label", "labels(true) writes the values next to each month.", radarCard("Radar Chart - Custom Label", { series: [desktop(), mobile()], labels: true })),
-    entry("Radar Chart - Spokes Only", "radar_spokes_only", "RadarGrid::Spokes keeps the spokes and drops the rings.", radarCard("Radar Chart - Spokes Only", { series: [desktop()], grid: "spokes" })),
     entry("Radar Chart - Grid None", "radar_grid_none", "RadarGrid::None leaves only the data.", radarCard("Radar Chart - Grid None", { series: [{ label: "Desktop", values: [186, 305, 237, 273, 209, 214] }], grid: "none", dots: true })),
     entry("Radar Chart - Grid Circle", "radar_grid_circle", "RadarGrid::Circle draws round rings instead of polygons.", radarCard("Radar Chart - Grid Circle", { series: [{ label: "Desktop", values: [186, 305, 237, 273, 209, 214] }], grid: "circle", dots: true })),
-    entry("Radar Chart - Grid Circle Filled", "radar_grid_circle_filled", "grid_fill(true) shades the round rings in alternating tints.", radarCard("Radar Chart - Grid Circle Filled", {
+    entry("Radar Chart - Grid Circle - No lines", "radar_grid_circle_no_lines", "Round rings without spokes.", radarCard("Radar Chart - Grid Circle - No lines", { series: [desktop()], grid: "circle", spokes: false, dots: true })),
+    entry("Radar Chart - Grid Circle Filled", "radar_grid_circle_filled", "grid_fill(true) tints each round ring with the series colour at 20%.", radarCard("Radar Chart - Grid Circle Filled", {
       series: [{ label: "Desktop", values: [186, 285, 237, 203, 209, 264] }], grid: "circle", gridFill: true })),
-    entry("Radar Chart - Grid Filled", "radar_grid_filled", "grid_fill(true) shades the polygon rings in alternating tints.", radarCard("Radar Chart - Grid Filled", {
+    entry("Radar Chart - Grid Filled", "radar_grid_filled", "grid_fill(true) tints each polygon ring with the series colour at 20%.", radarCard("Radar Chart - Grid Filled", {
       series: [{ label: "Desktop", values: [186, 285, 237, 203, 209, 264] }], gridFill: true })),
+    entry("Radar Chart - Grid Custom", "radar_grid_custom", "grid_radii sets custom ring radii.", radarCard("Radar Chart - Grid Custom", { series: [desktop()] })),
     entry("Radar Chart - Multiple", "radar_multiple", "Two series on the same spokes.", radarCard("Radar Chart - Multiple", { series: [desktop(), mobile()] })),
     entry("Radar Chart - Legend", "radar_legend", "Two series with a legend underneath.", radarCard("Radar Chart - Legend", { series: [desktop(), mobile()], legend: true })),
 
     // Radial
+    entry("Radar Chart - Icons", "radar_icons", "The legend shows an icon beside each series.", radarCard("Radar Chart - Icons", { series: [desktop(), mobile()], legend: true })),
+    entry("Radar Chart - Radius Axis", "radar_radius", "radius_axis(true) writes the scale along one spoke.", radarCard("Radar Chart - Radius Axis", { series: [desktop(), mobile()] })),
     entry("Radial Chart", "radial_default", "One ring per browser. The longest ring is the full circle.", radialCard("Radial Chart", { track: true })),
     entry("Radial Chart - Label", "radial_label", "labels(true) names each ring at its start.", radialCard("Radial Chart - Label", { start: -90, end: 380, inner: 0.1, track: true, labels: true })),
     entry("Radial Chart - Grid", "radial_grid", "track(true) shows each ring's full length behind its bar.", radialCard("Radial Chart - Grid", { track: true })),
