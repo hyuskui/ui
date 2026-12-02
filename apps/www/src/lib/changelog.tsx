@@ -41,6 +41,26 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-02",
+    title: "Figma Plugin: Custom Colors and a How-To",
+    summary:
+      "hyuskui create can now use any color for the base, theme and chart colors, and the Figma page explains how to use the file and the plugin.",
+    body: (
+      <>
+        <P>
+          <A href="https://github.com/hyuskui/figma-create">hyuskui create</A> has a color picker on Base color, Theme and
+          Chart color. A custom theme color becomes the primary color as picked, with a lighter shade in dark mode when
+          it would be hard to see. A custom base color tints the grays with its hue, and a custom chart color becomes
+          five shades.
+        </P>
+        <P>
+          The <A href="/docs/figma">Figma page</A> now walks through getting the file, running the plugin, switching
+          light and dark, and moving a theme between Figma and Create.
+        </P>
+      </>
+    ),
+  },
+  {
+    date: "2026-12-02",
     title: "Figma: /create's Preview in the Design File",
     summary:
       "The Figma design file has a Create page with /create's dashboard preview, and the hyuskui create plugin opens it after Apply, so a new base color shows the way it does on /create.",
