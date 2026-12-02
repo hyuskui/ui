@@ -364,8 +364,27 @@ pub fn listen_for_drag(
     });
 }
 
-/// Listens for a long press that begins inside `bounds`: a held finger on iOS, a right-click or
-/// a held button with the mouse. Call it from a `canvas` paint callback.
+/// Listens for a held finger that begins inside `bounds` (iOS's long press), and claims it.
+/// Call it from a `canvas` paint callback.
+pub fn listen_for_touch_long_press(
+    bounds: Bounds<Pixels>,
+    handler: impl Fn(Point<Pixels>, &mut Window, &mut App) + 'static,
+    window: &mut Window,
+) {
+    window.on_mouse_event(move |event: &LongPressEvent, phase, window, cx| {
+        if phase != DispatchPhase::Bubble
+            || event.phase != TouchPhase::Started
+            || !bounds.contains(&event.start_position)
+        {
+            return;
+        }
+        window.prevent_default();
+        handler(event.start_position, window, cx);
+    });
+}
+
+/// Listens for a long press that begins inside `bounds`: a held finger on iOS, or a right-click
+/// with the mouse. Call it from a `canvas` paint callback.
 pub fn listen_for_long_press(
     bounds: Bounds<Pixels>,
     handler: impl Fn(Point<Pixels>, &mut Window, &mut App) + 'static,
@@ -374,16 +393,7 @@ pub fn listen_for_long_press(
     let handler = Rc::new(handler);
     {
         let handler = handler.clone();
-        window.on_mouse_event(move |event: &LongPressEvent, phase, window, cx| {
-            if phase != DispatchPhase::Bubble
-                || event.phase != TouchPhase::Started
-                || !bounds.contains(&event.start_position)
-            {
-                return;
-            }
-            window.prevent_default();
-            handler(event.start_position, window, cx);
-        });
+        listen_for_touch_long_press(bounds, move |position, window, cx| handler(position, window, cx), window);
     }
     window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
         if phase == DispatchPhase::Bubble
@@ -395,4 +405,3 @@ pub fn listen_for_long_press(
         }
     });
 }
-
