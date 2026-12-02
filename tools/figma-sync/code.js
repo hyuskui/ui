@@ -3691,7 +3691,8 @@ const CREATE_DASHBOARD = (() => {
   const label = (t) => text(t, { s: 14, wt: "Medium" });
   const fieldOf = (name, control) => col({ name: `Field / ${name}`, w: "fill", gap: 8 }, [label(name), control]);
   const select = (value) => field(value, { name: "Select", trail: icon("CHEVRON_DOWN", 16, "muted_foreground") });
-  const usd = (v) => "$" + Math.round(v).toLocaleString("en-US");
+  // dashboard.rs's usd(): whole dollars with thousands separators. Figma's sandbox has no Intl.
+  const usd = (v) => "$" + String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 
   function contributionHistory() {
     const values = [620, 840, 710, 1120, 960, 1000];
@@ -3747,7 +3748,7 @@ const CREATE_DASHBOARD = (() => {
         sw(false, "Auto-invest round-ups", "Round purchases up to the next dollar."),
         hr(),
         col({ name: "Statement frequency", w: "fill", gap: 12 }, [
-          row({ w: "fill" }, [label("Statement frequency"), spacer(), muted("Weekly")]),
+          row({ w: "fill", justify: "between" }, [label("Statement frequency"), muted("Weekly")]),
           group,
         ]),
       ]),
@@ -3770,9 +3771,9 @@ const CREATE_DASHBOARD = (() => {
     }, [
       fieldOf("Currency", select("USD - US Dollar")),
       col({ name: "Amount", w: "fill", gap: 12 }, [
-        row({ w: "fill", align: "end" }, [label("Minimum Payout Amount"), spacer(), text(usd(value), { s: 24, wt: "SemiBold" })]),
+        row({ w: "fill", align: "end", justify: "between" }, [label("Minimum Payout Amount"), text(usd(value), { s: 24, wt: "SemiBold" })]),
         slider,
-        row({ w: "fill" }, [muted(usd(0), 12), spacer(), muted(usd(max), 12)]),
+        row({ w: "fill", justify: "between" }, [muted(usd(0), 12), muted(usd(max), 12)]),
       ]),
       fieldOf("Notes", notes),
       button("Save Threshold", { w: "fill" }),
@@ -3797,7 +3798,7 @@ const CREATE_DASHBOARD = (() => {
       text(l, { s: 12, wt: "Medium", c: "muted_foreground" }),
       text(usd(saved), { s: 24, wt: "SemiBold" }),
       progress(saved / goal, CONTENT_W - 32),
-      row({ w: "fill" }, [muted(`${Math.round((saved / goal) * 100)}% achieved`, 12), spacer(), muted(`Target ${usd(goal)}`, 12)]),
+      row({ w: "fill", justify: "between" }, [muted(`${Math.round((saved / goal) * 100)}% achieved`, 12), muted(`Target ${usd(goal)}`, 12)]),
     ]);
     return card("Savings Targets", {
       gap: 24,
@@ -3812,9 +3813,9 @@ const CREATE_DASHBOARD = (() => {
     // dashboard.rs draws the "pending" dot in a fixed amber, the one color not from the theme.
     const amber = dot(6, "pending");
     const pending = row({ name: "Badge / Pending Setup", stroke: "border", r: "radius-full", p: [2, 8], gap: 6 }, [amber, text("Pending Setup", { s: 12, wt: "Medium" })]);
-    const lineOf = (l, v, o = {}) => row({ name: l, w: "fill" }, [text(l, { s: 14, c: o.strong ? "foreground" : "muted_foreground", wt: o.strong ? "Medium" : "Regular" }), spacer(), text(v, { s: 14, wt: o.strong ? "Medium" : "Regular" })]);
+    const lineOf = (l, v, o = {}) => row({ name: l, w: "fill", justify: "between" }, [text(l, { s: 14, c: o.strong ? "foreground" : "muted_foreground", wt: o.strong ? "Medium" : "Regular" }), text(v, { s: 14, wt: o.strong ? "Medium" : "Regular" })]);
     return card("Claimable Balance", { title: "Claimable Balance", desc: "Royalties ready to withdraw." }, [
-      row({ name: "Balance", w: "fill" }, [text("$0.00", { s: 30, wt: "SemiBold" }), spacer(), pending]),
+      row({ name: "Balance", w: "fill", justify: "between" }, [text("$0.00", { s: 30, wt: "SemiBold" }), pending]),
       col({ name: "Breakdown", w: "fill", gap: 8, p: 16, r: "radius", fill: "muted" }, [
         lineOf("Net Royalties", "$0.00"), lineOf("Processing Fee", "-$0.00"), hr(), lineOf("Total", "$0.00", { strong: true }),
       ]),
