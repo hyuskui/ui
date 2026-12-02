@@ -59,6 +59,34 @@ jobs:
         working-directory: apps/previews
         run: trunk build --release
 
+  # The previews build above targets wasm, which skips every cfg(unix) and cfg(windows) branch in
+  # registry/ (e.g. calendar.rs reading the local date). Compile them natively too.
+  registry-native:
+    name: Registry (native, ${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        working-directory: apps/previews
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/previews
+          key: native
+      - name: Install GPUI's Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev libvulkan-dev libasound2-dev
+      - name: Check the registry
+        working-directory: apps/previews
+        run: cargo check --locked
+
   www:
     name: Site (lint, typecheck, build)
     runs-on: ubuntu-latest
