@@ -70,3 +70,9 @@ per-page checks to one page.
   per pattern, demo, block or chart. The build joins all of `src/` into one scope, so each of
   these files keeps its helpers inside one `const NAME = (() => { … })()`.
 - An entry with `variants` becomes a component set, e.g. `"State=Open"`.
+
+## Pages the plugin owns
+
+AI Elements, Crypto Elements, Forms, Blocks and Charts are drawn whole by the plugin. A run removes
+anything on them that it didn't draw, so don't add hand-made work to those pages; put it on
+Cover, Foundations or Components instead.

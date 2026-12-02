@@ -3410,8 +3410,14 @@ async function buildSection(page, entries, dir, startY, boxed = false) {
   let y = startY;
   const failed = [];
   for (const entry of entries) {
+    // Figma keeps every node made on the open page; a build that throws halfway would leave its
+    // parts there, untagged, for good.
+    const before = new Set([...figma.currentPage.children, ...page.children]);
     try { y += place(page, entry, dir, y, boxed) + GAP; }
-    catch (e) { failed.push(`${entry.name}: ${e.message}`); }
+    catch (e) {
+      failed.push(`${entry.name}: ${e.message}`);
+      for (const p of new Set([figma.currentPage, page])) for (const n of [...p.children]) if (!before.has(n) && n.getPluginData(TAG) !== "1") n.remove();
+    }
   }
   return { count: entries.length - failed.length, failed };
 }
@@ -3420,12 +3426,16 @@ async function buildSection(page, entries, dir, startY, boxed = false) {
 // 0,0 on whatever page was open, untagged, so re-runs never removed them. Only these exact
 // frames, still at 0,0 and untagged, are removed: nothing anyone drew by hand.
 const LEFTOVERS = new Set(["Toast", "Badge / 1 of 3", "Badge / Confirmed", "Badge / Failed"]);
+// The plugin draws these pages whole, so anything on them it didn't tag is a leftover: older runs
+// left half-built entries there when a build failed. Don't draw on these pages by hand.
+const OWNED = new Set(["AI Elements", "Crypto Elements", "Forms", "Blocks", "Charts"]);
 async function removeLeftovers() {
   let n = 0;
   for (const page of figma.root.children) {
     await page.loadAsync();
     for (const node of [...page.children]) {
-      if (node.type === "FRAME" && LEFTOVERS.has(node.name) && node.x === 0 && node.y === 0 && node.getPluginData(TAG) !== "1") { node.remove(); n++; }
+      if (node.getPluginData(TAG) === "1") continue;
+      if (OWNED.has(page.name) || (node.type === "FRAME" && LEFTOVERS.has(node.name) && node.x === 0 && node.y === 0)) { node.remove(); n++; }
     }
   }
   return n;
@@ -3434,6 +3444,10 @@ async function removeLeftovers() {
 async function run() {
   await loadTokens();
   const leftovers = await removeLeftovers();
+  // Work from a page the plugin owns, so anything a build leaves behind lands where the next run
+  // clears it, never on the hand-made Cover, Foundations or Components.
+  const home = figma.root.children.find((p) => p.name === "AI Elements");
+  if (home) await figma.setCurrentPageAsync(home);
   const components = figma.root.children.find((p) => p.name === "Components");
   if (!components) throw new Error('No "Components" page. Run this in the hyuskui design file.');
   await components.loadAsync();
