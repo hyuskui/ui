@@ -1674,16 +1674,17 @@ const CRYPTO = (() => {
         const build = (state) => {
           const failed = state === "failed", pending = state === "pending";
           const label = failed ? "Swap 2 ETH for USDC" : "Swap 1 ETH for USDC";
+          // Functions, so only this state's nodes are made: Figma leaves an unused node on the page.
           const head = {
-            pending: [spinner(20), "Confirming", badge("1 of 3", "outline")],
-            confirmed: [icon("CIRCLE_CHECK", 20), "Confirmed in block 1,048,576", badge("Confirmed", "secondary")],
-            failed: [icon("CIRCLE_X", 20, "destructive"), "Reverted: price moved beyond your slippage", badge("Failed", "destructive")],
-          }[state];
+            pending: () => [spinner(20), "Confirming", badge("1 of 3", "outline")],
+            confirmed: () => [icon("CIRCLE_CHECK", 20), "Confirmed in block 1,048,576", badge("Confirmed", "secondary")],
+            failed: () => [icon("CIRCLE_X", 20, "destructive"), "Reverted: price moved beyond your slippage", badge("Failed", "destructive")],
+          }[state]();
           const toast = {
-            pending: toastCard({ title: "Transaction pending", desc: label, lead: spinner(16) }),
-            confirmed: toastCard({ title: "Transaction confirmed", desc: label, lead: icon("CIRCLE_CHECK", 16), action: button("View", { size: "xs" }) }),
-            failed: toastCard({ title: "Transaction failed", desc: "Reverted: price moved beyond your slippage.", lead: icon("CIRCLE_X", 16, "destructive"), c: "destructive" }),
-          }[state];
+            pending: () => toastCard({ title: "Transaction pending", desc: label, lead: spinner(16) }),
+            confirmed: () => toastCard({ title: "Transaction confirmed", desc: label, lead: icon("CIRCLE_CHECK", 16), action: button("View", { size: "xs" }) }),
+            failed: () => toastCard({ title: "Transaction failed", desc: "Reverted: price moved beyond your slippage.", lead: icon("CIRCLE_X", 16, "destructive"), c: "destructive" }),
+          }[state]();
           return col({ w: 420, gap: 16, align: "center" }, [
             col({ w: "fill", p: 16, gap: 12, fill: "card", stroke: "border", r: "radius-card" }, [
               row({ w: "fill", gap: 12 }, [row({ w: 20, h: 20, justify: "center" }, [head[0]]), col({ grow: true }, [text(label, { s: 14, wt: "Medium" }), xs(head[1])]), head[2]]),
@@ -3415,8 +3416,24 @@ async function buildSection(page, entries, dir, startY, boxed = false) {
   return { count: entries.length - failed.length, failed };
 }
 
+// Earlier runs (up to 2 Dec 2026) built Transaction Status's unused states too. Figma left those nodes at
+// 0,0 on whatever page was open, untagged, so re-runs never removed them. Only these exact
+// frames, still at 0,0 and untagged, are removed: nothing anyone drew by hand.
+const LEFTOVERS = new Set(["Toast", "Badge / 1 of 3", "Badge / Confirmed", "Badge / Failed"]);
+async function removeLeftovers() {
+  let n = 0;
+  for (const page of figma.root.children) {
+    await page.loadAsync();
+    for (const node of [...page.children]) {
+      if (node.type === "FRAME" && LEFTOVERS.has(node.name) && node.x === 0 && node.y === 0 && node.getPluginData(TAG) !== "1") { node.remove(); n++; }
+    }
+  }
+  return n;
+}
+
 async function run() {
   await loadTokens();
+  const leftovers = await removeLeftovers();
   const components = figma.root.children.find((p) => p.name === "Components");
   if (!components) throw new Error('No "Components" page. Run this in the hyuskui design file.');
   await components.loadAsync();
@@ -3450,7 +3467,7 @@ async function run() {
 
   const msg = `hyuskui: ${icons.made} new icons, ${counts.ui} components, ${counts.ai} AI elements, ${counts.crypto} crypto elements, ` +
     `${counts.forms} forms, ${counts.blocks} blocks, ${counts.charts} charts` +
-    (CREATED_TOKENS.length ? `; added variables ${CREATED_TOKENS.join(", ")}` : "") + (failed.length ? `, ${failed.length} failed` : "");
+    (CREATED_TOKENS.length ? `; added variables ${CREATED_TOKENS.join(", ")}` : "") + (leftovers ? `; removed ${leftovers} stray nodes` : "") + (failed.length ? `, ${failed.length} failed` : "");
   if (failed.length) console.error(failed.join("\n"));
   figma.notify(msg, { timeout: 8000 });
   await figma.setCurrentPageAsync(aiPage);

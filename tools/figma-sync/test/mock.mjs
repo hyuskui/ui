@@ -136,6 +136,9 @@ function simulate({ extraVars }) {
   const pages = ["Cover", "Foundations", "Components"].map((n) => { const p = new Node("PAGE"); p.name = n; return p; });
   // The hand-made components already on the page.
   const handMade = new Node("COMPONENT_SET"); handMade.name = "Alert"; handMade.y = 1498; handMade.height = 116; pages[2].appendChild(handMade);
+  // A leftover from an older run at 0,0, and a hand-made frame with the same name elsewhere.
+  const stray = new Node("FRAME"); stray.name = "Toast"; stray.x = 0; stray.y = 0; pages[0].appendChild(stray);
+  const kept = new Node("FRAME"); kept.name = "Toast"; kept.x = 400; kept.y = 80; pages[0].appendChild(kept);
   const root = new Node("DOCUMENT"); for (const p of pages) root.appendChild(p);
   root.insertChild = (i, c) => { root.children.splice(root.children.indexOf(c), 1); root.children.splice(i, 0, c); };
 
@@ -192,6 +195,13 @@ for (const extraVars of [true, false]) {
   created.splice(0, created.length, ...created.filter((n) => !n.includes("/tint/")));
   if (!extraVars) check(created.length === 16, `${tag} expected 8 variables added to both theme collections, got ${created.join(", ")}`);
   if (extraVars) check(created.length === 0, `${tag} added variables the file already had: ${created.join(", ")}`);
+
+  // Nothing left behind: Figma puts every new node on the current page, so a node a builder
+  // makes but never places stays there, untagged, and piles up on every run.
+  const orphans = root.children.flatMap((p) => p.children.filter((n) => n.getPluginData("hyuskui-sync") !== "1" && !(p.name === "Components" && n.name === "Alert") && !(p.name === "Cover" && n.name === "Toast" && n.x === 400) && !(p.name === "Icons" && (n.name.startsWith("Icon/") || n.name === "Icons" || n.name === "icons.rs"))).map((n) => `${p.name}: ${n.type} "${n.name}"`));
+  const cover = root.children.find((p) => p.name === "Cover");
+  check(cover.children.filter((n) => n.name === "Toast").map((n) => n.x).join() === "400", `${tag} leftover cleanup: Cover has Toast at x = ${cover.children.filter((n) => n.name === "Toast").map((n) => n.x).join()}, want only the hand-made one at 400`);
+  check(orphans.length === 0, `${tag} ${orphans.length} stray nodes left on pages:\n  ${[...new Set(orphans)].slice(0, 40).join("\n  ")}`);
 
   // Page order: each new page right after the previous one.
   const order = root.children.map((p) => p.name);

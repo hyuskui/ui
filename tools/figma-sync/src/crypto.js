@@ -207,16 +207,17 @@ const CRYPTO = (() => {
         const build = (state) => {
           const failed = state === "failed", pending = state === "pending";
           const label = failed ? "Swap 2 ETH for USDC" : "Swap 1 ETH for USDC";
+          // Functions, so only this state's nodes are made: Figma leaves an unused node on the page.
           const head = {
-            pending: [spinner(20), "Confirming", badge("1 of 3", "outline")],
-            confirmed: [icon("CIRCLE_CHECK", 20), "Confirmed in block 1,048,576", badge("Confirmed", "secondary")],
-            failed: [icon("CIRCLE_X", 20, "destructive"), "Reverted: price moved beyond your slippage", badge("Failed", "destructive")],
-          }[state];
+            pending: () => [spinner(20), "Confirming", badge("1 of 3", "outline")],
+            confirmed: () => [icon("CIRCLE_CHECK", 20), "Confirmed in block 1,048,576", badge("Confirmed", "secondary")],
+            failed: () => [icon("CIRCLE_X", 20, "destructive"), "Reverted: price moved beyond your slippage", badge("Failed", "destructive")],
+          }[state]();
           const toast = {
-            pending: toastCard({ title: "Transaction pending", desc: label, lead: spinner(16) }),
-            confirmed: toastCard({ title: "Transaction confirmed", desc: label, lead: icon("CIRCLE_CHECK", 16), action: button("View", { size: "xs" }) }),
-            failed: toastCard({ title: "Transaction failed", desc: "Reverted: price moved beyond your slippage.", lead: icon("CIRCLE_X", 16, "destructive"), c: "destructive" }),
-          }[state];
+            pending: () => toastCard({ title: "Transaction pending", desc: label, lead: spinner(16) }),
+            confirmed: () => toastCard({ title: "Transaction confirmed", desc: label, lead: icon("CIRCLE_CHECK", 16), action: button("View", { size: "xs" }) }),
+            failed: () => toastCard({ title: "Transaction failed", desc: "Reverted: price moved beyond your slippage.", lead: icon("CIRCLE_X", 16, "destructive"), c: "destructive" }),
+          }[state]();
           return col({ w: 420, gap: 16, align: "center" }, [
             col({ w: "fill", p: 16, gap: 12, fill: "card", stroke: "border", r: "radius-card" }, [
               row({ w: "fill", gap: 12 }, [row({ w: 20, h: 20, justify: "center" }, [head[0]]), col({ grow: true }, [text(label, { s: 14, wt: "Medium" }), xs(head[1])]), head[2]]),
