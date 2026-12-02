@@ -101,18 +101,23 @@ export function Creator() {
     void send();
   }, [send]);
 
-  // Close an open picker on Escape or a click outside it.
+  // Close an open picker on Escape or a click outside it. A click on the GPUI preview lands in
+  // its iframe, where this page never sees the mousedown; the page loses focus to the iframe
+  // instead, so blur closes it too.
   useEffect(() => {
     if (!open) return;
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && setOpen(null);
+    const close = () => setOpen(null);
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && close();
     const onDown = (event: MouseEvent) => {
-      if (!(event.target as HTMLElement).closest("[data-picker]")) setOpen(null);
+      if (!(event.target as HTMLElement).closest("[data-picker]")) close();
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("mousedown", onDown);
+    window.addEventListener("blur", close);
     return () => {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("blur", close);
     };
   }, [open]);
 

@@ -14,8 +14,8 @@ export const docsNav: NavSection[] = [
     title: "Getting Started",
     items: [
       { title: "Introduction", href: "/docs" },
-      { title: "Components", href: "/docs/components" },
       { title: "Installation", href: "/docs/installation" },
+      { title: "Components", href: "/docs/components" },
       { title: "Theming", href: "/docs/theming" },
       { title: "Icons", href: "/docs/icons" },
       { title: "CLI", href: "/docs/cli" },
