@@ -12,8 +12,21 @@ const FONT = "Geist";
 const MONO = "Geist Mono";
 const sizing = new WeakMap(); // node -> {w, h} to apply once the node has a parent
 
+// Each theme collection with its variables by name, for tint().
+const THEMES = [];
+
 async function loadTokens() {
   const cols = await figma.variables.getLocalVariableCollectionsAsync();
+  for (const name of ["Theme / Light", "Theme / Dark"]) {
+    const col = cols.find((c) => c.name === name);
+    if (!col) continue;
+    const vars = {};
+    for (const id of col.variableIds) {
+      const v = await figma.variables.getVariableByIdAsync(id);
+      if (v) vars[v.name] = v;
+    }
+    THEMES.push({ col, vars });
+  }
   for (const name of ["Theme / Light", "Radius"]) {
     const col = cols.find((c) => c.name === name);
     if (!col) throw new Error(`Missing variable collection "${name}". Open the hyuskui design file.`);
@@ -53,15 +66,44 @@ async function ensureTokens(cols) {
       if (colName === "Theme / Light") V[name] = v;
     }
     CREATED_TOKENS.push(name);
+    for (const t of THEMES) {
+      const v = (await Promise.all(t.col.variableIds.map((id) => figma.variables.getVariableByIdAsync(id)))).find((x) => x && x.name === name);
+      if (v) t.vars[name] = v;
+    }
   }
 }
 
+const TINTS = [];
+/**
+ * A variable for `token` at `opacity`, e.g. tint/primary/5, in every theme collection. Figma ignores
+ * a paint's own opacity once its colour is bound to a variable, so a 5% tint has to carry its
+ * alpha in the variable's value. Each mode copies the token's colour in that mode.
+ */
+function tint(token, opacity) {
+  const name = `tint/${token}/${+(opacity * 100).toFixed(1)}`;
+  if (V[name]) return name;
+  for (const t of THEMES) {
+    const src = t.vars[token];
+    if (!src) continue;
+    const v = t.vars[name] || figma.variables.createVariable(name, t.col, "COLOR");
+    for (const m of t.col.modes) {
+      const c = (src.valuesByMode || {})[m.modeId];
+      const base = c && "r" in c ? c : { r: 0, g: 0, b: 0, a: 1 };
+      v.setValueForMode(m.modeId, { r: base.r, g: base.g, b: base.b, a: (base.a ?? 1) * opacity });
+    }
+    t.vars[name] = v;
+    if (t.col.name === "Theme / Light") V[name] = v;
+  }
+  if (!V[name]) throw new Error(`Unknown token "${token}"`);
+  TINTS.push(name);
+  return name;
+}
+
 function paint(token, opacity) {
+  if (opacity != null && opacity < 1) token = tint(token, opacity);
   const v = V[token];
   if (!v) throw new Error(`Unknown token "${token}"`);
-  const bound = figma.variables.setBoundVariableForPaint({ type: "SOLID", color: { r: 0, g: 0, b: 0 } }, "color", v);
-  // Binding resets the paint's opacity, so a 5% tint drawn before it came out solid.
-  return opacity != null ? { ...bound, opacity } : bound;
+  return figma.variables.setBoundVariableForPaint({ type: "SOLID", color: { r: 0, g: 0, b: 0 } }, "color", v);
 }
 
 /** Radius: a number of px, or a Radius variable name such as "radius-md". */

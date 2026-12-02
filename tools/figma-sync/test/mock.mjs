@@ -124,7 +124,7 @@ function simulate({ extraVars }) {
   const radiusNames = ["radius", "radius-card", "radius-md", "radius-sm", "radius-full"];
   const mkVar = (name) => {
     const id = `VariableID:${nextId++}`;
-    const v = { id, name, values: {}, setValueForMode(mode, val) { for (const k of ["r", "g", "b", "a"]) if (!(val[k] >= 0 && val[k] <= 1)) fail(`setValueForMode ${name}: ${k}`); this.values[mode] = val; } };
+    const v = { id, name, values: {}, get valuesByMode() { return this.values; }, setValueForMode(mode, val) { for (const k of ["r", "g", "b", "a"]) if (!(val[k] >= 0 && val[k] <= 1)) fail(`setValueForMode ${name}: ${k}`); this.values[mode] = val; } };
     vars[id] = v;
     return v;
   };
@@ -186,6 +186,9 @@ for (const extraVars of [true, false]) {
   const comps = (name) => (page(name)?.children ?? []).flatMap((n) => isComp(n) ? [n] : n.name?.startsWith("Preview / ") ? n.children.filter(isComp) : []);
 
   check(closed === "ok", `${tag} closePlugin: ${closed}\n  ${errors.join("\n  ")}`);
+  const tints = created.filter((n) => n.includes("/tint/"));
+  check(tints.length > 0 && tints.length % 2 === 0, `${tag} expected tint variables in both theme collections, got ${tints.length}`);
+  created.splice(0, created.length, ...created.filter((n) => !n.includes("/tint/")));
   if (!extraVars) check(created.length === 16, `${tag} expected 8 variables added to both theme collections, got ${created.join(", ")}`);
   if (extraVars) check(created.length === 0, `${tag} added variables the file already had: ${created.join(", ")}`);
 
