@@ -13,18 +13,16 @@ use gpui::{
 
 use crate::icons::{
     icon, ARROW_UP, CHECK, CIRCLE_CHECK, COPY, GLOBE, LOADER_CIRCLE, MESSAGE_CIRCLE_DASHED,
-    PAPERCLIP, PLUS, ROTATE_CW, TELESCOPE, TERMINAL,
+    PAPERCLIP, PLUS, TELESCOPE, TERMINAL,
 };
 use crate::theme::{ActiveTheme, Theme};
 use crate::ui::bubble::{Bubble, BubbleAlign, BubbleVariant};
-use crate::ui::button::{Button, ButtonSize, ButtonVariant};
 use crate::ui::dropdown_menu::{DropdownMenu, MenuItem};
 use crate::ui::input::{InputEvent, TextInput};
 use crate::ui::message::{Message, MessageAlign};
 use crate::ui::message_scroller::MessageScroller;
 use crate::ui::popover::{Align, Side};
 use crate::ui::textarea::Textarea;
-use crate::ui::tooltip::Tooltip;
 use crate::ui::trace::{Trace, TraceCollapsible, TraceLine, TraceStatus};
 
 const MONO: &str = "Geist Mono";
@@ -314,15 +312,6 @@ impl ChatPattern {
         }
     }
 
-    fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.stream = None;
-        self.exchanges.clear();
-        self.draft = None;
-        self.generation += 1;
-        self.sync_composer(window, cx);
-        cx.notify();
-    }
-
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.composer_text();
         if self.busy() || text.trim().is_empty() {
@@ -464,18 +453,6 @@ impl Render for ChatPattern {
                             .child("New Thread"),
                     )
                     .child(div().text_sm().text_color(muted_fg).child("Ask the agent to change your code.")),
-            )
-            .child(
-                Tooltip::new("reset-tip", "Reset").trigger(
-                    Button::new("reset", "")
-                        .variant(ButtonVariant::Outline)
-                        .size(ButtonSize::Md)
-                        .icon_only()
-                        .rounded_full()
-                        .disabled(busy)
-                        .leading(icon(ROTATE_CW).size(px(16.0)).text_color(fg))
-                        .on_click(cx.listener(|this, _, window, cx| this.reset(window, cx))),
-                ),
             );
 
         let body = if self.exchanges.is_empty() {

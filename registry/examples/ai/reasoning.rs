@@ -10,7 +10,6 @@ use gpui::{div, prelude::*, px, relative, Context, Task, Window};
 
 use crate::theme::ActiveTheme;
 use crate::ui::bubble::{Bubble, BubbleAlign, BubbleVariant};
-use crate::ui::button::{Button, ButtonSize, ButtonVariant};
 use crate::ui::message::{Message, MessageAlign};
 use crate::ui::trace::{Trace, TraceCollapsible, TraceLine, TraceStatus};
 
@@ -99,6 +98,10 @@ impl ReasoningPattern {
 
 impl Render for ReasoningPattern {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Plays on load; the preview's corner button reloads it to play again.
+        if self.stream.is_none() {
+            self.replay(cx);
+        }
         let fg = cx.theme().foreground;
         let reasoning: String = words(REASONING)[..self.reasoning_words].concat();
         let answer: String = words(ANSWER)[..self.answer_words].concat();
@@ -149,16 +152,5 @@ impl Render for ReasoningPattern {
                         }),
                 ),
             )
-            .when(!self.busy, |this| {
-                this.child(
-                    div().mt_auto().flex().child(
-                        Button::new("replay", "Replay")
-                            .variant(ButtonVariant::Outline)
-                            .size(ButtonSize::Compact)
-                            .rounded_full()
-                            .on_click(cx.listener(|this, _, _, cx| this.replay(cx))),
-                    ),
-                )
-            })
     }
 }

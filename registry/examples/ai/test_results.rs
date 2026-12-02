@@ -11,7 +11,6 @@ use gpui::{div, prelude::*, px, AnyElement, Context, Pixels, SharedString, Task,
 
 use crate::icons::{CHECK, CIRCLE_DASHED, FILE_CODE, FLASK_CONICAL, X};
 use crate::theme::ActiveTheme;
-use crate::ui::button::{Button, ButtonSize, ButtonVariant};
 use crate::ui::bubble::{Bubble, BubbleAlign, BubbleVariant};
 use crate::ui::message::{Message, MessageAlign};
 use crate::ui::trace::{Trace, TraceCollapsible, TraceLine, TraceStatus};
@@ -216,6 +215,10 @@ impl TestResultsPattern {
 
 impl Render for TestResultsPattern {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Plays on load; the preview's corner button reloads it to play again.
+        if self.stream.is_none() {
+            self.replay(cx);
+        }
         let answer: String = ANSWER.split_inclusive(' ').take(self.words).collect();
         let results = self.replied.then(|| self.results(cx));
         let theme = cx.theme();
@@ -247,13 +250,6 @@ impl Render for TestResultsPattern {
                             .when(!answer.is_empty(), |this| this.child(paragraph(&answer, window))),
                     ),
                 )
-            })
-            .when(!self.busy, |this| {
-                this.child(div().mt_auto().flex().child(Button::new("replay", "Replay")
-                        .variant(ButtonVariant::Outline)
-                        .size(ButtonSize::Compact)
-                        .rounded_full()
-                        .on_click(cx.listener(|this, _, _, cx| this.replay(cx)))))
             })
     }
 }

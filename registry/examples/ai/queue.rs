@@ -10,7 +10,6 @@ use gpui::{div, prelude::*, px, Context, Task, Window};
 use crate::icons::{CIRCLE, CIRCLE_CHECK, CIRCLE_DOT, LIST_CHECKS, LIST_TODO};
 use crate::theme::ActiveTheme;
 use crate::ui::bubble::{Bubble, BubbleAlign, BubbleVariant};
-use crate::ui::button::{Button, ButtonSize, ButtonVariant};
 use crate::ui::message::{Message, MessageAlign};
 use crate::ui::trace::{Trace, TraceCollapsible, TraceLine, TraceStatus};
 
@@ -111,6 +110,10 @@ impl QueuePattern {
 
 impl Render for QueuePattern {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Plays on load; the preview's corner button reloads it to play again.
+        if self.stream.is_none() {
+            self.replay(cx);
+        }
         let theme = cx.theme();
         let fg = theme.foreground;
         let streaming = self.stream.is_some();
@@ -179,17 +182,6 @@ impl Render for QueuePattern {
                         .gap(px(16.0))
                         .child(queue)
                         .when(!text.is_empty(), |this| this.child(div().w_full().text_color(fg).child(text))),
-                )
-            })
-            .when(!streaming, |this| {
-                this.child(
-                    div().mt_auto().flex().child(
-                        Button::new("replay", "Replay")
-                            .variant(ButtonVariant::Outline)
-                            .size(ButtonSize::Compact)
-                            .rounded_full()
-                            .on_click(cx.listener(|this, _, _, cx| this.replay(cx))),
-                    ),
                 )
             })
     }

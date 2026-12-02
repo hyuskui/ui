@@ -533,22 +533,17 @@ impl RenderOnce for Toaster {
                         SpringAnimation::new(STACK_SPRING).to(expanded || depth == 0),
                         |this, phase| this.opacity(phase.interpolate_clamped(0.0, 1.0)),
                     );
+                // The card's border and fill are on the clip around it (below), so a card cut
+                // down to peek out of the stack keeps its rounded top.
                 let card = div()
                     .id(("toast", id))
                     .flex_none()
                     .w_full()
                     .flex()
-                    .p_4()
-                    .rounded(radius)
-                    .border_1()
-                    .border_color(theme.border)
-                    .bg(theme.card)
+                    .p(px(15.0))
                     .text_color(theme.card_foreground)
                     .text_sm()
-                    .line_height(px(20.0))
-                    // Toasts past the limit fade where they are; new and dismissed ones slide,
-                    // and a new one is always in front.
-                    .when(!leaving && depth > 0, |this| this.opacity(shown));
+                    .line_height(px(20.0));
 
                 let depth_f = depth as f32;
                 let target_scale = if expanded { 1.0 } else { (1.0 - STEP_SCALE * depth_f).max(0.0) };
@@ -586,11 +581,18 @@ impl RenderOnce for Toaster {
                                     .justify_end()
                                     .overflow_hidden()
                                     .rounded(radius)
+                                    .border_1()
+                                    .border_color(theme.border)
+                                    .bg(theme.card)
                                     // On the clip rather than the card, which it would cut off.
                                     .shadow_lg()
+                                    // Toasts past the limit fade where they are; new and dismissed
+                                    // ones slide, and a new one is always in front.
+                                    .when(!leaving && depth > 0, |this| this.opacity(shown))
                                     .on_children_prepainted(move |bounds, window, cx| {
+                                        // The card plus the clip's 1px border, top and bottom.
                                         let Some(measured) =
-                                            bounds.first().map(|bounds| bounds.size.height)
+                                            bounds.first().map(|bounds| bounds.size.height + px(2.0))
                                         else {
                                             return;
                                         };

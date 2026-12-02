@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use gpui::{div, prelude::*, px, AnyElement, App, Context, FontWeight, Window};
+use gpui::{div, prelude::*, px, AnyElement, App, Context, FontWeight, Task, Window};
 
 use crate::theme::ActiveTheme;
 use crate::ui::hover_card::{HoverCard, HoverCardVariant};
@@ -14,6 +14,9 @@ use crate::ui::hover_card::{HoverCard, HoverCardVariant};
 /// shadcn's trigger delays: the card opens almost at once and survives a brief exit.
 const OPEN_DELAY: Duration = Duration::from_millis(10);
 const CLOSE_DELAY: Duration = Duration::from_millis(100);
+/// The reply streams in a word (or pill) every 30ms, 400ms after the preview opens.
+const START: Duration = Duration::from_millis(400);
+const CHUNK: Duration = Duration::from_millis(30);
 /// Tailwind's `leading-relaxed` on 14px text.
 const LINE: f32 = 22.75;
 /// The advance of a space in 14px Geist.
@@ -79,12 +82,47 @@ const PARAGRAPHS: [&[Part]; 3] = [
     ],
 ];
 
+/// Words and pills in the whole reply.
+fn item_count() -> usize {
+    PARAGRAPHS
+        .iter()
+        .flat_map(|parts| parts.iter())
+        .map(|part| match part {
+            Part::Text(text) => text.split_whitespace().count(),
+            Part::Cite(_) => 1,
+        })
+        .sum()
+}
+
+/// Streams the reply in like a chat answer, each source's pill arriving right after its claim.
 #[derive(Default)]
-pub struct InlineCitationPattern;
+pub struct InlineCitationPattern {
+    /// Words and pills shown so far.
+    shown: usize,
+    stream: Option<Task<()>>,
+}
+
+impl InlineCitationPattern {
+    fn start(&mut self, cx: &mut Context<Self>) {
+        self.stream = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(START).await;
+            for _ in 0..item_count() {
+                cx.background_executor().timer(CHUNK).await;
+                if this.update(cx, |this, cx| { this.shown += 1; cx.notify(); }).is_err() {
+                    return;
+                }
+            }
+        }));
+    }
+}
 
 impl Render for InlineCitationPattern {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.stream.is_none() {
+            self.start(cx);
+        }
         let mut cite = 0;
+        let mut left = self.shown;
         let paragraphs = PARAGRAPHS.iter().map(|parts| {
             // GPUI has no inline layout, so a paragraph is a wrapping row with one item per word
             // and pill, a space apart. A gap, unlike a trailing space, costs nothing at a line's
@@ -104,6 +142,13 @@ impl Render for InlineCitationPattern {
                     }
                 })
                 .collect();
+            let take = left.min(items.len());
+            left -= take;
+            // Words still to come are laid out but invisible, so the text never reflows or
+            // moves as the reply arrives.
+            let items = items.into_iter().enumerate().map(|(ix, item)| {
+                if ix < take { item } else { div().opacity(0.0).child(item).into_any_element() }
+            });
             div().flex().flex_wrap().items_start().gap_x(px(SPACE)).children(items)
         });
 

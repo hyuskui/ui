@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use gpui::{div, prelude::*, px, relative, Context, Task, Window};
 
-use crate::icons::{icon, CIRCLE_CHECK, LOADER_CIRCLE, TERMINAL};
+use crate::icons::{icon, CIRCLE_CHECK, TERMINAL};
 use crate::theme::ActiveTheme;
 use crate::ui::bubble::{Bubble, BubbleAlign, BubbleVariant};
 use crate::ui::button::{Button, ButtonSize, ButtonVariant};
@@ -16,11 +16,8 @@ use crate::ui::item::{Item, ItemSize, ItemVariant};
 use crate::ui::message::{Message, MessageAlign};
 use crate::ui::trace::{Trace, TraceCollapsible, TraceLine, TraceStatus};
 
-/// The mock chat waits 600ms before the first turn, streams a word every 20ms, pauses 400ms
-/// before asking, and 600ms after the decision before it answers.
-const START: Duration = Duration::from_millis(600);
+/// After the decision the mock agent streams a word every 20ms, 600ms later.
 const CHUNK: Duration = Duration::from_millis(20);
-const ASK: Duration = Duration::from_millis(400);
 const ANSWER_DELAY: Duration = Duration::from_millis(600);
 
 const QUESTION: &str = "Clean up the build folder.";
@@ -39,63 +36,31 @@ enum Approval {
     Denied,
 }
 
-#[derive(Default)]
+/// Opens on the request already waiting, so Deny and Approve are the first thing to try.
 pub struct ConfirmationPattern {
-    sent: bool,
-    /// Whether the assistant's turn has started, and how many reasoning words have streamed.
-    answering: bool,
-    reasoning_words: usize,
-    thinking: bool,
-    /// The reader's choice for the reasoning row. `None` keeps it open only while thinking.
-    reasoning_open: Option<bool>,
-    approval: Option<Approval>,
+    /// The reader's choice for the reasoning row, closed until opened.
+    reasoning_open: bool,
+    approval: Approval,
     /// Words of the reply shown so far.
     words: usize,
-    busy: bool,
     stream: Option<Task<()>>,
 }
 
-impl ConfirmationPattern {
-    /// The first turn: the agent reasons, then asks before running the command.
-    fn send(&mut self, cx: &mut Context<Self>) {
-        self.sent = true;
-        self.busy = true;
-        self.stream = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(START).await;
-            let started = this.update(cx, |this, cx| {
-                this.answering = true;
-                this.thinking = true;
-                cx.notify();
-            });
-            if started.is_err() {
-                return;
-            }
-            for _ in 0..REASONING.split_inclusive(' ').count() {
-                cx.background_executor().timer(CHUNK).await;
-                if this.update(cx, |this, cx| { this.reasoning_words += 1; cx.notify(); }).is_err() {
-                    return;
-                }
-            }
-            let _ = this.update(cx, |this, cx| { this.thinking = false; cx.notify(); });
-            cx.background_executor().timer(ASK).await;
-            let _ = this.update(cx, |this, cx| {
-                this.approval = Some(Approval::Requested);
-                this.busy = false;
-                cx.notify();
-            });
-        }));
-        cx.notify();
+impl Default for ConfirmationPattern {
+    fn default() -> Self {
+        Self { reasoning_open: false, approval: Approval::Requested, words: 0, stream: None }
     }
+}
 
+impl ConfirmationPattern {
     /// The second turn, sent automatically once the user decides.
     fn decide(&mut self, approved: bool, cx: &mut Context<Self>) {
-        self.approval = Some(if approved { Approval::Running } else { Approval::Denied });
-        self.busy = true;
+        self.approval = if approved { Approval::Running } else { Approval::Denied };
         let reply = if approved { APPROVED } else { DENIED };
         self.stream = Some(cx.spawn(async move |this, cx| {
             if approved {
                 cx.background_executor().timer(CHUNK).await;
-                if this.update(cx, |this, cx| { this.approval = Some(Approval::Ran); cx.notify(); }).is_err() {
+                if this.update(cx, |this, cx| { this.approval = Approval::Ran; cx.notify(); }).is_err() {
                     return;
                 }
             }
@@ -106,7 +71,6 @@ impl ConfirmationPattern {
                     return;
                 }
             }
-            let _ = this.update(cx, |this, cx| { this.busy = false; cx.notify(); });
         }));
         cx.notify();
     }
@@ -117,20 +81,18 @@ impl Render for ConfirmationPattern {
         let theme = cx.theme();
         let fg = theme.foreground;
 
-        let reasoning: String = REASONING.split_inclusive(' ').take(self.reasoning_words).collect();
-        let reasoning_line = if self.thinking {
-            TraceLine::new("reasoning", "Thinking").icon(LOADER_CIRCLE).spin(true).status(TraceStatus::Running)
-        } else {
-            TraceLine::new("reasoning", "Thought").icon(CIRCLE_CHECK)
-        };
-        let reasoning_row = TraceCollapsible::new("thought", self.reasoning_open.unwrap_or(self.thinking), reasoning_line)
-            .on_open_change(cx.listener(|this, open: &bool, _, cx| {
-                this.reasoning_open = Some(*open);
-                cx.notify();
-            }))
-            .child(reasoning);
+        let reasoning_row = TraceCollapsible::new(
+            "thought",
+            self.reasoning_open,
+            TraceLine::new("reasoning", "Thought").icon(CIRCLE_CHECK),
+        )
+        .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+            this.reasoning_open = *open;
+            cx.notify();
+        }))
+        .child(REASONING);
 
-        let tool = self.approval.map(|approval| match approval {
+        let tool = match self.approval {
             // A pending approval is a prompt, not activity, so it is a card rather than a trace row.
             Approval::Requested => Item::new(format!("Run {COMMAND}?"))
                 .description("The command runs in this project.")
@@ -167,8 +129,8 @@ impl Render for ConfirmationPattern {
                     .child(TraceLine::new("command", format!("{verb} {COMMAND}")).icon(TERMINAL).status(status))
                     .into_any_element()
             }
-        });
-        let reply = if self.approval == Some(Approval::Denied) { DENIED } else { APPROVED };
+        };
+        let reply = if self.approval == Approval::Denied { DENIED } else { APPROVED };
         let reply: String = reply.split_inclusive(' ').take(self.words).collect();
 
         div()
@@ -179,48 +141,24 @@ impl Render for ConfirmationPattern {
             .gap_4()
             .py_6()
             .text_sm()
-            .when(self.sent, |this| {
-                this.child(
-                    Message::new()
-                        .align(MessageAlign::End)
-                        .child(Bubble::new("question").align(BubbleAlign::End).variant(BubbleVariant::Muted).child(QUESTION)),
-                )
-            })
-            .when(self.answering, |this| {
-                this.child(
-                    Message::new().child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_4()
-                            .w_full()
-                            .child(Trace::new().child(reasoning_row))
-                            .children(tool)
-                            .when(!reply.is_empty(), |this| {
-                                this.child(div().line_height(relative(1.4286)).text_color(fg).child(reply))
-                            }),
-                    ),
-                )
-            })
-            .when(!self.busy, |this| {
-                // Before the first message the button sends it; after that it starts over.
-                let label = if self.sent { "Reset" } else { "Send message" };
-                this.child(
-                    div().mt_auto().flex().child(
-                        Button::new("next", label)
-                            .variant(ButtonVariant::Outline)
-                            .size(ButtonSize::Compact)
-                            .rounded_full()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if this.sent {
-                                    *this = Self::default();
-                                    cx.notify();
-                                } else {
-                                    this.send(cx);
-                                }
-                            })),
-                    ),
-                )
-            })
+            .child(
+                Message::new()
+                    .align(MessageAlign::End)
+                    .child(Bubble::new("question").align(BubbleAlign::End).variant(BubbleVariant::Muted).child(QUESTION)),
+            )
+            .child(
+                Message::new().child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_4()
+                        .w_full()
+                        .child(Trace::new().child(reasoning_row))
+                        .child(tool)
+                        .when(!reply.is_empty(), |this| {
+                            this.child(div().line_height(relative(1.4286)).text_color(fg).child(reply))
+                        }),
+                ),
+            )
     }
 }

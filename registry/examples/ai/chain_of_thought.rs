@@ -13,7 +13,6 @@ use crate::theme::ActiveTheme;
 use crate::ui::code_block::{CodeBlock, CodeBlockSize};
 use crate::ui::badge::{Badge, BadgeVariant};
 use crate::ui::bubble::{Bubble, BubbleAlign, BubbleVariant};
-use crate::ui::button::{Button, ButtonSize, ButtonVariant};
 use crate::ui::message::{Message, MessageAlign};
 use crate::ui::trace::{Trace, TraceCollapsible, TraceLine, TraceStatus};
 
@@ -108,6 +107,10 @@ impl ChainOfThoughtPattern {
 
 impl Render for ChainOfThoughtPattern {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Plays on load; the preview's corner button reloads it to play again.
+        if self.stream.is_none() {
+            self.replay(cx);
+        }
         let theme = cx.theme();
         let fg = theme.foreground;
         let answer: String = ANSWER.split_inclusive(' ').take(self.words).collect();
@@ -195,17 +198,6 @@ impl Render for ChainOfThoughtPattern {
                             .when(!answer.is_empty(), |this| {
                                 this.child(div().line_height(relative(1.4286)).text_color(fg).child(answer))
                             }),
-                    ),
-                )
-            })
-            .when(!self.busy, |this| {
-                this.child(
-                    div().mt_auto().flex().child(
-                        Button::new("replay", "Replay")
-                            .variant(ButtonVariant::Outline)
-                            .size(ButtonSize::Compact)
-                            .rounded_full()
-                            .on_click(cx.listener(|this, _, _, cx| this.replay(cx))),
                     ),
                 )
             })

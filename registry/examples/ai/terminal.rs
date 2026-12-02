@@ -11,7 +11,6 @@ use gpui::{div, prelude::*, px, relative, Context, Task, Window};
 use crate::icons::{icon, CHECK, TERMINAL};
 use crate::theme::ActiveTheme;
 use crate::ui::bubble::{Bubble, BubbleAlign, BubbleVariant};
-use crate::ui::button::{Button, ButtonSize, ButtonVariant};
 use crate::ui::message::{Message, MessageAlign};
 use crate::ui::trace::{Trace, TraceCollapsible, TraceLine, TraceStatus};
 
@@ -140,6 +139,10 @@ impl TerminalPattern {
 
 impl Render for TerminalPattern {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Plays on load; the preview's corner button reloads it to play again.
+        if self.stream.is_none() {
+            self.replay(cx);
+        }
         let theme = cx.theme();
         let (muted, fg) = (theme.muted, theme.foreground);
 
@@ -215,17 +218,6 @@ impl Render for TerminalPattern {
                             .when(!answer.is_empty(), |this| {
                                 this.child(div().line_height(relative(1.4286)).text_color(fg).child(answer))
                             }),
-                    ),
-                )
-            })
-            .when(!self.busy, |this| {
-                this.child(
-                    div().mt_auto().flex().child(
-                        Button::new("replay", "Replay")
-                            .variant(ButtonVariant::Outline)
-                            .size(ButtonSize::Compact)
-                            .rounded_full()
-                            .on_click(cx.listener(|this, _, _, cx| this.replay(cx))),
                     ),
                 )
             })

@@ -12,7 +12,7 @@ use gpui::{div, prelude::*, px, AnyElement, Context, FontWeight, SharedString, T
 
 use crate::icons::{icon, CHECK, TRIANGLE_ALERT};
 use crate::theme::ActiveTheme;
-use crate::ui::button::{Button, ButtonStyle, ButtonVariant};
+use crate::ui::button::{Button, ButtonStyle};
 use crate::ui::onchain::{format_amount, Address};
 use crate::ui::spinner::{Spinner, SpinnerSize};
 use crate::ui::switch::Switch;
@@ -238,23 +238,7 @@ impl Render for ApproveSwapPattern {
             .border_1()
             .border_color(theme.border)
             .bg(theme.card)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(div().text_base().font_weight(FontWeight::SEMIBOLD).child("Swap in two steps"))
-                    .when(self.swap == Step::Done, |this| {
-                        this.child(
-                            Button::new("reset", "Start over").style(ButtonStyle::NewYork)
-                                .variant(ButtonVariant::Ghost)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    *this = Self::default();
-                                    cx.notify();
-                                })),
-                        )
-                    }),
-            )
+            .child(div().text_base().font_weight(FontWeight::SEMIBOLD).child("Swap in two steps"))
             .child(step_one)
             .child(div().ml(px(13.5)).w_px().h(px(12.0)).bg(theme.border))
             .child(step_two)

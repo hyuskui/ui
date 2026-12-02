@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use gpui::{
-    div, prelude::*, px, AnyElement, App, ClipboardItem, Context, Font, FontWeight, Hsla, Pixels, SharedString, Task,
+    div, ease_out_quint, prelude::*, px, Animation, AnimationExt, AnyElement, App, ClipboardItem, Context, Font, FontWeight, Hsla, Pixels, SharedString, Task,
     TextRun, Window,
 };
 
@@ -19,6 +19,31 @@ use crate::ui::tooltip::Tooltip;
 const MONO: &str = "Geist Mono";
 /// How long Copy shows its check, like the demo's 2000ms timeout.
 const COPIED: Duration = Duration::from_millis(2000);
+
+/// The turn arrives like chat's: the question rises in, and the reply follows 350ms later.
+const RISE: Duration = Duration::from_millis(260);
+const REPLY_DELAY: Duration = Duration::from_millis(350);
+const RISE_BY: f32 = 10.0;
+
+/// Fades and lifts `element` into place once, after `delay`. The lift moves an inner box, so
+/// the layout around it holds still.
+fn rise_in(id: &'static str, delay: Duration, element: impl IntoElement) -> AnyElement {
+    let total = delay + RISE;
+    let start = delay.as_secs_f32() / total.as_secs_f32();
+    let ease = ease_out_quint();
+    div()
+        .w_full()
+        .child(
+            div()
+                .relative()
+                .w_full()
+                .child(element)
+                .with_animation(id, Animation::new(total).with_easing(move |t| {
+                    ease(((t - start) / (1.0 - start)).clamp(0.0, 1.0))
+                }), |this, t| this.opacity(t).top(px(RISE_BY * (1.0 - t)))),
+        )
+        .into_any_element()
+}
 
 const QUESTION: &str = "How do I add a settings dialog? It should open from the gear icon in the header.";
 
@@ -335,7 +360,9 @@ impl Render for MessagePattern {
             .text_sm()
             // shadcn's text-sm: 14px on a 20px line.
             .line_height(px(20.0))
-            .child(
+            .child(rise_in(
+                "question-in",
+                Duration::ZERO,
                 Message::new()
                     .align(MessageAlign::End)
                     .gap(px(8.0))
@@ -346,8 +373,10 @@ impl Render for MessagePattern {
                             .child(tip("ask-copy", "Copy", action("ask-copy", COPY)))
                             .child(tip("edit", "Edit", action("edit", PENCIL))),
                     ),
-            )
-            .child(
+            ))
+            .child(rise_in(
+                "reply-in",
+                REPLY_DELAY,
                 // The reply has no bubble, so its actions line up with the text (`px-0`).
                 Message::new()
                     .gap(px(8.0))
@@ -363,6 +392,6 @@ impl Render for MessagePattern {
                             .child(paragraph(WRAP, window, cx)),
                     )
                     .footer(reply_actions),
-            )
+            ))
     }
 }

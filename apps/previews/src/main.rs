@@ -22,7 +22,9 @@ const STAGE_PADDING: f32 = 24.0;
 fn stage_padding(name: &str) -> f32 {
     // Measured on ui.shadcn.com: blocks, the /charts gallery and the chart page's main demo fill
     // their frame; the chart page's step examples sit 40px in, as wide demos do there.
-    if name.starts_with("blocks/") || name.starts_with("charts/") || name == "chart" {
+    // The chat fills its frame too. With padding it measured the padded frame and asked for
+    // 80px more each frame, so it grew without end.
+    if name.starts_with("blocks/") || name.starts_with("charts/") || name == "chart" || name == "ai/chat" {
         0.0
     } else if name.starts_with("chart/") {
         40.0
