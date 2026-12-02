@@ -1,0 +1,5 @@
+[toolchain]
+# Matches the Zed commit GPUI is pinned to.
+channel = "1.100.0"
+profile = "minimal"
+targets = ["aarch64-apple-ios-sim"]

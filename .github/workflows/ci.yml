@@ -87,6 +87,29 @@ jobs:
         working-directory: apps/previews
         run: cargo check --locked
 
+  # GPUI's iOS backend (gpui_ios) behaves differently from desktop, so build the whole registry
+  # for it too, through the apps/ios gallery. runtime_shaders means no Metal Toolchain is needed.
+  registry-ios:
+    name: Registry (iOS Simulator)
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: apps/ios
+    steps:
+      - uses: actions/checkout@v7
+      # apps/ios/rust-toolchain.toml pins the Rust version GPUI needs, plus the simulator target.
+      - name: Install Rust
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/ios
+      - name: Check formatting
+        run: rustup component add rustfmt && cargo fmt --check
+      - name: Check the registry for iOS
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+        run: cargo check --locked --target aarch64-apple-ios-sim
+
   www:
     name: Site (lint, typecheck, build)
     runs-on: ubuntu-latest
