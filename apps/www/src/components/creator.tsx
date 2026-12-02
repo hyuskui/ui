@@ -138,7 +138,7 @@ export function Creator() {
         label: "Chart Color",
         group: 0,
         options: [
-          { value: "default", label: "Default", swatch: "conic-gradient(#e76e50 0 20%, #2a9d90 0 40%, #274754 0 60%, #e8c468 0 80%, #f4a462 0)" },
+          { value: "default", label: "Default", swatch: "conic-gradient(#8ec5ff 0 20%, #2b7fff 0 40%, #155dfc 0 60%, #1447e6 0 80%, #193cb8 0)" },
           { value: "base", label: title(config.base), swatch: swatch(config.base), hint: "Base color" },
           ...chartColors.slice(2).map((name) => ({ value: name, label: title(name), swatch: swatch(name) })),
         ],

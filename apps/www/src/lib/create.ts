@@ -221,11 +221,12 @@ function legacyTokens(config: CreateConfig, dark: boolean): Tokens {
   };
 }
 
-/** chart.rs's built-in palette, so "Default" can be sent back after another pick. */
-const DEFAULT_CHART: Record<"light" | "dark", Hsl[]> = {
-  light: [[12, 76, 61], [173, 58, 39], [197, 37, 24], [43, 74, 66], [27, 87, 67]],
-  dark: [[220, 70, 50], [160, 60, 45], [30, 80, 55], [280, 65, 60], [340, 75, 55]],
-};
+/**
+ * chart.rs's built-in palette, `chart_colors()`: Tailwind blue 300, 500, 600, 700 and 800, the same
+ * in both modes. Kept so "Default" can be sent back after another pick.
+ */
+const CHART_RS = [0x8ec5ff, 0x2b7fff, 0x155dfc, 0x1447e6, 0x193cb8].map(hexToHsl);
+const DEFAULT_CHART: Record<"light" | "dark", Hsl[]> = { light: CHART_RS, dark: CHART_RS };
 
 /** Five chart colors: chart.rs's defaults, or five shades of one hue as shadcn/ui's color themes use. */
 export function chart(config: CreateConfig, dark: boolean): Hsl[] {
