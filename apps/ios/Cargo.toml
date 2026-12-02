@@ -1,0 +1,30 @@
+[package]
+name = "hyuskui-ios"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+# The previews' build script mounts registry/ as crate::ui::*, crate::examples::* and builds demo().
+build = "../previews/build.rs"
+
+# A gallery of every registry demo on GPUI's native iOS backend. CI checks it for the iOS
+# Simulator; run it locally with ./run-simulator.sh.
+[[bin]]
+name = "hyuskui_ios"
+path = "src/main.rs"
+
+[dependencies]
+gpui = { git = "https://github.com/zed-industries/zed", rev = "a36d4850f3c087bfef8a3552e2e15d72d97efdf4" }
+# runtime_shaders: compile the Metal shaders at launch, so building needs no Metal Toolchain.
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "a36d4850f3c087bfef8a3552e2e15d72d97efdf4", features = ["runtime_shaders"] }
+# Keccak-256 for registry/ui/onchain.rs.
+sha3 = "0.10"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+gpui_ios = { git = "https://github.com/zed-industries/zed", rev = "a36d4850f3c087bfef8a3552e2e15d72d97efdf4" }
+
+# Mirrors Zed's workspace patches so git dependents resolve the same crates.
+[patch.crates-io]
+async-task = { git = "https://github.com/smol-rs/async-task", rev = "41fd3359c75e221bd8b187a8ee361aa309c1714c" }
+async-process = { git = "https://github.com/zed-industries/async-process.git", rev = "0b6d6713570af61806e1e5cb40e0f757cb93fd9d" }
+calloop = { git = "https://github.com/zed-industries/calloop", rev = "3759371fee14c40066d64777e2a36b6ffcc22590" }
