@@ -1,6 +1,6 @@
 ---
 name: hyuskui
-description: Build GPUI (Zed's Rust UI framework) interfaces with hyuskui components. Use when adding, using, styling or theming hyuskui components in a Rust GPUI app, when running the hyuskui CLI (init, add, list, diff), or when a project has src/theme.rs and src/ui/mod.rs from hyuskui.
+description: Build GPUI (Zed's Rust UI framework) interfaces with hyuskui components. Use when adding, using, styling or theming hyuskui components in a Rust GPUI app, when running the hyuskui CLI (init, add, list, diff), when the user shares a ui.hyuskui.com/create theme or link, wants an AI Elements, Crypto Elements, Forms or Blocks pattern, or works from the hyuskui Figma file, or when a project has src/theme.rs and src/ui/mod.rs from hyuskui.
 ---
 
 # hyuskui
@@ -79,6 +79,39 @@ Colors and radius come from `cx.theme()`, which returns `&Theme`. These tokens m
 - To restyle everything, edit `src/theme.rs`. Make component-specific changes in that component's file under `src/ui/`.
 - If you need to clone the theme so `cx` can be borrowed mutably (for example to build listeners), use `let theme = cx.theme().clone();`.
 
+## Themes from Create
+
+https://ui.hyuskui.com/create builds a theme the way shadcn's Create does: a **base color** (Neutral, Stone, Zinc, Mauve, Olive, Mist, Taupe, Gray, Slate), a **theme** (the base color itself or one of 17 accents for `primary` and `secondary`), **chart colors**, a **radius** and a **font**, with a live preview. Its settings live in the link, for example `https://ui.hyuskui.com/create?base=stone&theme=blue&radius=medium`.
+
+- **Get Code** gives a complete `src/theme.rs` (light and dark tokens and the radius). Replace the project's `src/theme.rs` with it; every component re-themes, since they all read `cx.theme()`.
+- When the font or chart colors differ from the defaults, Get Code also gives a startup snippet: load the font with `cx.text_system().add_fonts(...)` and set `div().font_family(...)` on the root element, and set chart colors with `cx.set_global(ChartColors([...]))` (`crate::ui::chart::ChartColors`; set the dark set when switching to `Theme::dark()`).
+- When the user asks for a look by name ("stone with a blue accent"), send them the matching Create link and have them paste Get Code's `theme.rs`. Don't hand-edit token values to approximate a Create theme: Create's values are exact.
+- In light mode a base color only tints the grays (muted surfaces, gray text, borders); the background stays white. It changes the background and cards in dark mode.
+
+## Patterns: AI Elements, Crypto Elements, Forms and Blocks
+
+Beyond components, the site has larger patterns built from them. Each is one GPUI view to copy into the project; it isn't installed by the CLI. Open the page, copy the view's code into `src/`, and first `cargo hyuskui add` the components the page lists.
+
+| Pattern | Where | Install first, for example |
+|---|---|---|
+| AI Elements: chat, prompt input, reasoning, tool calls, plans, queues, test results and more | https://ui.hyuskui.com/docs/ai-elements | `cargo hyuskui add trace code-block` |
+| Crypto Elements: wallet connect, token picker, swap, bridge, positions, transaction status | https://ui.hyuskui.com/docs/crypto-elements | `cargo hyuskui add onchain button card` |
+| Forms: form state, validation and async actions (what React Hook Form, Zod and server actions do in React) | https://ui.hyuskui.com/docs/forms | `cargo hyuskui add form` |
+| Blocks: whole screens (sidebars, login and signup pages, crypto screens) | https://ui.hyuskui.com/blocks | the components each block's code imports |
+
+Prefer adapting a pattern over composing the same screen from scratch: they already handle state, focus and the dark theme.
+
+## Figma
+
+The hyuskui Design System file on Figma Community (https://ui.hyuskui.com/docs/figma) has the same tokens as `src/theme.rs`: the `Theme / Light` and `Theme / Dark` variable collections hold the same names (`background`, `muted_foreground`, ...), and the `Radius` collection holds the radius scale. The **hyuskui create** plugin re-themes the file with Create's choices, plus a color picker for custom colors.
+
+- To turn a Figma theme into code, use the plugin's **Copy /create link**, open it, and use Get Code. Custom colors from the plugin's color picker don't fit in a Create link; read their values from the file's `Theme / Light` and `Theme / Dark` variables instead and set them in `src/theme.rs`.
+- A component's layout and variants in the file match its Rust source and examples, so build from `cargo hyuskui add`, not from a screenshot of the frame.
+
+## Native iOS and Android
+
+hyuskui also has native SwiftUI and Jetpack Compose components, separate from this GPUI set: https://ui.hyuskui.com/docs/ios and https://ui.hyuskui.com/docs/android. This skill and the CLI cover the GPUI components only.
+
 ## Icons
 
 Icons live in `src/icons.rs` (`cargo hyuskui add icons`, and installed automatically with any component that draws one). Each is a constant of SVG bytes, named after its Lucide name in SCREAMING_SNAKE_CASE: `SEARCH`, `CHEVRON_DOWN`, `SETTINGS_2`. Brand marks are `APPLE`, `GOOGLE`, `GITHUB` and `META`.
@@ -112,3 +145,4 @@ Chart::new("visitors", ChartKind::Area)
 - Components are the user's code. When a component can't do what's needed, edit its file in `src/ui/`. Don't wrap it in layers of workarounds.
 - Keep the GPUI rev in `Cargo.toml` at the one shown above unless the user asks to change it. Components are only tested against that commit.
 - For a component's full API, fetch `https://ui.hyuskui.com/r/<name>.json`. Its `api` field lists the builder methods, and `examples` holds working code.
+- For a theme, use Create's Get Code rather than inventing token values. For a whole screen or an AI, crypto or form flow, start from the matching pattern page.
