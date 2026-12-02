@@ -146,7 +146,7 @@ function simulate({ extraVars }) {
     variables: {
       getLocalVariableCollectionsAsync: async () => collections,
       getVariableByIdAsync: async (id) => vars[id],
-      setBoundVariableForPaint: (p, field, v) => { if (field !== "color" || !v) fail("setBoundVariableForPaint"); checkPaints([p], "bound paint"); return { ...p, boundVariables: { color: { type: "VARIABLE_ALIAS", id: v.id } } }; },
+      setBoundVariableForPaint: (p, field, v) => { if (field !== "color" || !v) fail("setBoundVariableForPaint"); checkPaints([p], "bound paint"); const { opacity: _dropped, ...rest } = p; return { ...rest, boundVariables: { color: { type: "VARIABLE_ALIAS", id: v.id } } }; },
       createVariable: (name, col, type) => {
         if (!collections.includes(col)) fail("createVariable: pass the collection object");
         if (type !== "COLOR") fail(`createVariable type ${type}`);

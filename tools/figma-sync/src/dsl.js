@@ -52,11 +52,11 @@ async function ensureTokens(cols) {
 }
 
 function paint(token, opacity) {
-  const p = { type: "SOLID", color: { r: 0, g: 0, b: 0 } };
-  if (opacity != null) p.opacity = opacity;
   const v = V[token];
   if (!v) throw new Error(`Unknown token "${token}"`);
-  return figma.variables.setBoundVariableForPaint(p, "color", v);
+  const bound = figma.variables.setBoundVariableForPaint({ type: "SOLID", color: { r: 0, g: 0, b: 0 } }, "color", v);
+  // Binding resets the paint's opacity, so a 5% tint drawn before it came out solid.
+  return opacity != null ? { ...bound, opacity } : bound;
 }
 
 /** Radius: a number of px, or a Radius variable name such as "radius-md". */

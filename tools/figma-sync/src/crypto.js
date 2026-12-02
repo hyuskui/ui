@@ -371,11 +371,11 @@ const CRYPTO = (() => {
     } },
 
     { name: "Bridge Card", file: "bridge_card", desc: "Moves a token between networks: from and to chains, an amount, and the route's time, fee and amount that arrives.", build: () => {
-      const select = (v) => row({ name: "Select", w: 170, h: 36, p: [0, 12], r: "radius-md", stroke: "input", fill: "background", justify: "between", effects: SHADOW_SM }, [sm(v), icon("CHEVRON_DOWN", 16, "muted_foreground")]);
-      const chain = (label, v) => col({ gap: 6 }, [xs(label, { wt: "Medium" }), select(v)]);
+      const select = (v) => row({ name: "Select", w: "fill", h: 36, p: [0, 12], r: "radius-md", stroke: "input", fill: "background", justify: "between", effects: SHADOW_SM }, [sm(v), icon("CHEVRON_DOWN", 16, "muted_foreground")]);
+      const chain = (label, v) => col({ gap: 6, grow: true }, [xs(label, { wt: "Medium" }), select(v)]);
       return panel({ w: 420 }, [
         col({}, [text("Bridge", { s: 16, wt: "SemiBold" }), xs("Move USDC between networks. Sample route.")]),
-        row({ gap: 8, align: "end" }, [chain("From", "Mainnet"), button(null, { kind: "ghost", icon: "ARROW_RIGHT" }), chain("To", "Rollup One")]),
+        row({ w: "fill", gap: 8, align: "end" }, [chain("From", "Mainnet"), button(null, { kind: "ghost", icon: "ARROW_RIGHT" }), chain("To", "Rollup One")]),
         labeled("Amount", inputGroup("0.00", [max(), text("USDC", { s: 14, c: "muted_foreground" })])),
         col({ w: "fill", gap: 8 }, [
           kv("Balance on Mainnet", "2,500.12 USDC"), kv("Estimated time", "~2 min"), kv("Bridge fee", "— (0.05% + 0.50 USDC)"),
