@@ -356,7 +356,7 @@ const CRYPTO = (() => {
         hist,
         slider(W, [12 / 40, 28 / 40]),
         row({ w: "fill", gap: 12 }, [stepper("Min price", "$2,600.00"), stepper("Max price", "$3,400.00")]),
-        between(xs("Earning fees while the price stays in range."), button("Move price", { kind: "ghost", size: "xs" })),
+        xs("Earning fees. You deposit both ETH and USDC."),
       ]);
     } },
 

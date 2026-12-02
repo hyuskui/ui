@@ -27,8 +27,9 @@ const LIQUIDITY: [u32; BUCKETS] = [
     19, 15, 13, 11, 9, 8, 7, 6, 5, 4, 4,
 ];
 
-/// The sample pool's price steps through these: inside the default range, above it, below it.
-const PRICES_CENTS: [u128; 3] = [300_000, 372_500, 227_500];
+/// The sample pool's current price, inside the default range. Drag the range past it to see the
+/// out-of-range states.
+const PRICE_CENTS: u128 = 300_000;
 /// The pair's base token is the one priced; the quote token is what it's priced in.
 const BASE: &str = "ETH";
 const QUOTE: &str = "USDC";
@@ -38,12 +39,11 @@ pub struct LpRangePattern {
     /// Bucket edges, 0..=BUCKETS.
     min: usize,
     max: usize,
-    price: usize,
 }
 
 impl Default for LpRangePattern {
     fn default() -> Self {
-        Self { min: 12, max: 28, price: 0 }
+        Self { min: 12, max: 28 }
     }
 }
 
@@ -55,7 +55,7 @@ impl Render for LpRangePattern {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let (min_cents, max_cents) = (edge_cents(self.min), edge_cents(self.max));
-        let price = PRICES_CENTS[self.price];
+        let price = PRICE_CENTS;
         // A price on either bound counts as in range. Outside it the position holds one token
         // only: below the range all base (it sells as the price rises into the range), above it
         // all quote.
@@ -262,16 +262,7 @@ impl Render for LpRangePattern {
                         (true, _, _) => format!("Earning fees. You deposit {QUOTE} only."),
                         _ if below => format!("Below range, not earning fees. You deposit {BASE} only."),
                         _ => format!("Above range, not earning fees. You deposit {QUOTE} only."),
-                    }))
-                    .child(
-                        Button::new("move", "Move price").style(ButtonStyle::NewYork)
-                            .variant(ButtonVariant::Ghost)
-                            .size(ButtonSize::Xs)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.price = (this.price + 1) % PRICES_CENTS.len();
-                                cx.notify();
-                            })),
-                    ),
+                    })),
             )
     }
 }
