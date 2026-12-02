@@ -2,8 +2,8 @@ use std::time::Duration;
 
 use gpui::{
     anchored, canvas, deferred, div, prelude::*, px, AnyElement, App, Bounds, Context,
-    DispatchPhase, ElementId, HitboxBehavior, MouseExitEvent, MouseMoveEvent, Pixels, Point,
-    ScrollEvent, Size, Task, Window,
+    DispatchPhase, ElementId, HitboxBehavior, MouseDownEvent, MouseExitEvent, MouseMoveEvent, Pixels, Point,
+    ScrollEvent, Size, Task, TouchDragEvent, TouchPhase, Window,
 };
 
 use crate::theme::{ActiveTheme, OverlayHost};
@@ -71,6 +71,8 @@ struct HoverCardState {
     /// The window size and time when the card last opened, while it waits for the host to
     /// grow the frame.
     opened: Option<(Size<Pixels>, Duration)>,
+    /// A finger touched down; the press that follows is a tap, not a mouse click.
+    finger_down: bool,
 }
 
 impl HoverCardState {
@@ -270,6 +272,7 @@ impl RenderOnce for HoverCard {
         let move_state = state.clone();
         let exit_state = state.clone();
         let scroll_state = state.clone();
+        let tap_state = state.clone();
         // A hitbox over the trigger that blocks nothing, so another open card on top of the
         // trigger still hides it from the pointer.
         let pointer = canvas(
@@ -286,6 +289,35 @@ impl RenderOnce for HoverCard {
                             state.trigger_hovered = hovered;
                             state.sync(cx);
                         }
+                    });
+                }
+                // A finger has no hover (on iOS, or in a phone's browser): a tap on the trigger
+                // toggles the card at once, and a tap anywhere else closes it. Every touch first
+                // offers a touch drag, which marks the press that follows as a finger's; the
+                // mouse keeps hovering as before.
+                let trigger = hitbox.bounds;
+                {
+                    let tap_state = tap_state.clone();
+                    window.on_mouse_event(move |event: &TouchDragEvent, phase, _, cx| {
+                        if phase == DispatchPhase::Bubble && event.phase == TouchPhase::Started {
+                            tap_state.update(cx, |state, _| state.finger_down = true);
+                        }
+                    });
+                }
+                {
+                    let tap_state = tap_state.clone();
+                    window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
+                        if phase != DispatchPhase::Bubble || !tap_state.read(cx).finger_down {
+                            return;
+                        }
+                        let inside = trigger.contains(&event.position);
+                        tap_state.update(cx, |state, cx| {
+                            state.finger_down = false;
+                            state.pending = None;
+                            state.open = inside && !state.open;
+                            state.trigger_hovered = state.open;
+                            cx.notify();
+                        });
                     });
                 }
                 let scroll_state = scroll_state.clone();

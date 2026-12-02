@@ -10,7 +10,7 @@ pub fn bubble_demo(_window: &mut Window, cx: &mut App) -> impl IntoElement {
     let reaction = |data: &'static [u8], color| svg().data(data).size(px(14.0)).text_color(color);
 
     div()
-        .w(px(480.0))
+        .w_full().max_w(px(480.0))
         .flex()
         .flex_col()
         .gap_3()

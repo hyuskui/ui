@@ -1,12 +1,33 @@
 use std::rc::Rc;
 
+use std::time::Duration;
+
 use gpui::{
-    div, prelude::*, px, svg, AnimationExt, AnyElement, App, ElementId, KeyDownEvent, Pixels,
-    SpringAnimation, SpringConfig, Window,
+    div, prelude::*, px, svg, AnimationExt, AnyElement, App, ElementId, KeyDownEvent, Pixels, ScrollEvent,
+    ScrollSource, SpringAnimation, SpringConfig, TouchPhase, Window,
 };
 
 use crate::icons::{CHEVRON_LEFT, CHEVRON_RIGHT};
 use crate::theme::ActiveTheme;
+use crate::touch::{clock, Motion};
+
+/// A finger (on iOS, or in a phone's browser) drags the track: its position in slides while the
+/// finger moves it and it settles, and the pan moving it.
+struct TouchTrack {
+    position: Motion,
+    /// Slides moved by the current pan, its start, and the last sample for the release speed.
+    pan: Option<Pan>,
+    /// The current pan turned out to run across the carousel: leave it to the page.
+    ignored: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Pan {
+    from: f32,
+    moved: f32,
+    last: Duration,
+    velocity: f32,
+}
 
 /// Critically damped (damping = 2 * sqrt(stiffness)), so the track settles in ~300ms without
 /// overshooting past the first or last slide.
@@ -169,6 +190,28 @@ impl RenderOnce for Carousel {
             button
         };
 
+        // While a finger moves the track, and while it settles after, the track follows `TouchTrack`;
+        // otherwise the spring below runs it, as with the mouse and keyboard.
+        let touch_track = window.use_keyed_state((self.id.clone(), "touch-track"), cx, |_, _| TouchTrack {
+            position: Motion::new(index as f32),
+            pan: None,
+            ignored: false,
+        });
+        let touch_position = {
+            let now = clock(cx);
+            let (position, moving, panning) = touch_track.update(cx, |track, _| {
+                let moving = track.position.tick(now);
+                if track.pan.is_none() && !moving {
+                    track.position.jump(index as f32);
+                }
+                (track.position.value(), moving, track.pan.is_some())
+            });
+            if moving {
+                window.request_animation_frame();
+            }
+            (moving || panning).then_some(position)
+        };
+
         let previous = nav_button("previous", CHEVRON_LEFT, index.checked_sub(1));
         let next = nav_button("next", CHEVRON_RIGHT, (index < last).then_some(index + 1));
 
@@ -186,8 +229,18 @@ impl RenderOnce for Carousel {
             .relative()
             .flex()
             .when(vertical, |this| this.flex_col())
-            .children(items)
-            .with_spring(
+            .children(items);
+        let track = match touch_position {
+            Some(position) => track
+                .map(|this| {
+                    if vertical {
+                        this.top(-spacing - step * position)
+                    } else {
+                        this.left(-spacing - step * position)
+                    }
+                })
+                .into_any_element(),
+            None => track.with_spring(
                 "track",
                 SpringAnimation::new(SLIDE_SPRING).to(index as f32),
                 move |this, position| {
@@ -197,10 +250,79 @@ impl RenderOnce for Carousel {
                         this.left(-spacing - step * position)
                     }
                 },
-            );
+            )
+            .into_any_element(),
+        };
 
+        let pan_handler = handler.clone();
         let viewport = div()
+            .id("carousel-viewport")
             .overflow_hidden()
+            .map(|this| {
+                let track = touch_track.clone();
+                this.on_scroll(move |event: &ScrollEvent, window, cx| {
+                    let delta = event.delta.pixel_delta(px(20.0));
+                    let (along, across) = if vertical {
+                        (delta.y.as_f32(), delta.x.as_f32())
+                    } else {
+                        (delta.x.as_f32(), delta.y.as_f32())
+                    };
+                    let now = clock(cx);
+                    let step = step.as_f32().max(1.0);
+                    let mut settle_on = None;
+                    let handled = track.update(cx, |track, _| {
+                        if event.touch_phase == TouchPhase::Started {
+                            track.pan = None;
+                            track.ignored = false;
+                        }
+                        if track.ignored {
+                            return false;
+                        }
+                        let pan = match track.pan {
+                            Some(pan) => pan,
+                            None => {
+                                // Only a finger's pan, and only along the carousel, moves it; the
+                                // mouse wheel and trackpad scroll as before.
+                                if event.source != ScrollSource::Touch || along.abs() + across.abs() < 0.5 {
+                                    return false;
+                                }
+                                if across.abs() > along.abs() {
+                                    track.ignored = true;
+                                    return false;
+                                }
+                                Pan { from: track.position.value(), moved: 0.0, last: now, velocity: 0.0 }
+                            }
+                        };
+                        let dt = now.saturating_sub(pan.last).as_secs_f32();
+                        let velocity = if dt > 0.004 { -along / step / dt } else { pan.velocity };
+                        let pan = Pan { moved: pan.moved - along / step, last: now, velocity, ..pan };
+                        let position = (pan.from + pan.moved).clamp(-0.3, last as f32 + 0.3);
+                        if matches!(event.touch_phase, TouchPhase::Ended | TouchPhase::Cancelled) {
+                            // Land on the slide the throw points at, at most one away.
+                            let projected = position + pan.velocity * 0.15;
+                            let target = projected.round().clamp(pan.from.round() - 1.0, pan.from.round() + 1.0);
+                            let target = target.clamp(0.0, last as f32);
+                            track.position.release(target, pan.velocity);
+                            track.pan = None;
+                            track.ignored = true;
+                            settle_on = Some(target as usize);
+                        } else {
+                            track.position.follow(position, pan.velocity);
+                            track.pan = Some(pan);
+                        }
+                        true
+                    });
+                    if handled {
+                        cx.stop_propagation();
+                        if let (Some(target), Some(handler)) = (settle_on, &pan_handler) {
+                            if target != index {
+                                handler(&target, window, cx);
+                            }
+                        }
+                        window.refresh();
+                    }
+                })
+            })
             .map(|this| {
                 if vertical {
                     this.h(self.size).when_some(self.cross_size, |this, width| this.w(width))

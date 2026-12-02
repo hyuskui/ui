@@ -42,7 +42,7 @@ impl Render for Settings {
             );
 
         div()
-            .w(px(384.0))
+            .w_full().max_w(px(384.0))
             .flex()
             .flex_col()
             .gap(px(20.0))

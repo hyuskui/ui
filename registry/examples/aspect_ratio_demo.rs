@@ -9,7 +9,7 @@ pub fn aspect_ratio_demo(_window: &mut Window, cx: &mut App) -> impl IntoElement
     // (and `brightness-20` in dark mode). That host sends no CORS headers, so the preview can't
     // load it; these are the grays it renders as.
     let (from, to) = if theme.background.l < 0.5 { (0x2b2b2b, 0x272727) } else { (0xd6d6d6, 0xc4c4c4) };
-    div().w(px(384.0)).child(
+    div().w_full().max_w(px(384.0)).child(
         AspectRatio::new(16.0 / 9.0).child(
             div()
                 .size_full()
