@@ -29,6 +29,8 @@ const EXTRA_TOKENS = {
   "chart/1": [0x8ec5ff, 0x8ec5ff], "chart/2": [0x2b7fff, 0x2b7fff], "chart/3": [0x155dfc, 0x155dfc],
   "chart/4": [0x1447e6, 0x1447e6], "chart/5": [0x193cb8, 0x193cb8],
   "market/up": [0x059669, 0x34d399], "market/down": [0xe11d48, 0xfb7185],
+  // The AI composer's send button (chat.rs). Its own name, because a file's chart/4 may differ.
+  send: [0x1447e6, 0x1447e6],
 };
 const CREATED_TOKENS = [];
 

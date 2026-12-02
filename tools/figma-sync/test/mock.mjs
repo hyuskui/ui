@@ -120,7 +120,7 @@ function simulate({ extraVars }) {
 
   const vars = {};
   const themeNames = ["background", "foreground", "card", "card_foreground", "muted", "muted_foreground", "primary", "primary_foreground", "secondary", "secondary_foreground", "accent", "accent_foreground", "destructive", "destructive_foreground", "border", "input", "ring"];
-  const extraNames = ["chart/1", "chart/2", "chart/3", "chart/4", "chart/5", "market/up", "market/down"];
+  const extraNames = ["chart/1", "chart/2", "chart/3", "chart/4", "chart/5", "market/up", "market/down", "send"];
   const radiusNames = ["radius", "radius-card", "radius-md", "radius-sm", "radius-full"];
   const mkVar = (name) => {
     const id = `VariableID:${nextId++}`;
@@ -186,7 +186,7 @@ for (const extraVars of [true, false]) {
   const comps = (name) => (page(name)?.children ?? []).flatMap((n) => isComp(n) ? [n] : n.name?.startsWith("Preview / ") ? n.children.filter(isComp) : []);
 
   check(closed === "ok", `${tag} closePlugin: ${closed}\n  ${errors.join("\n  ")}`);
-  if (!extraVars) check(created.length === 14, `${tag} expected 7 variables added to both theme collections, got ${created.join(", ")}`);
+  if (!extraVars) check(created.length === 16, `${tag} expected 8 variables added to both theme collections, got ${created.join(", ")}`);
   if (extraVars) check(created.length === 0, `${tag} added variables the file already had: ${created.join(", ")}`);
 
   // Page order: each new page right after the previous one.

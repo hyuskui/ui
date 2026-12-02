@@ -72,7 +72,10 @@ const AI = (() => {
     }
     const node = ([s, t]) => s === "code"
       ? row({ name: "Code", h: 20, p: [0, 4], r: "radius-sm", fill: "muted" }, [text(t, { mono: true, s: 12.6 })])
-      : text(t, { s: 14, lh: 20, wt: s === "bold" ? "SemiBold" : "Regular" });
+      // Figma drops a text's trailing space from its auto width, so the space becomes padding.
+      : t.endsWith(" ")
+        ? row({ gap: 0, p: [0, 3.9, 0, 0] }, [text(t.trimEnd(), { s: 14, lh: 20, wt: s === "bold" ? "SemiBold" : "Regular" })])
+        : text(t, { s: 14, lh: 20, wt: s === "bold" ? "SemiBold" : "Regular" });
     return row({ name: "Paragraph", w: "fill", wrap: true, gap: 0, rowGap: 0, align: "start" },
       units.map((u) => (u.length === 1 ? node(u[0]) : row({ gap: 0 }, u.map(node)))));
   };
@@ -126,7 +129,7 @@ const AI = (() => {
             ])], 12)]),
         col({ name: "Composer", w: "fill", p: [0, 32, 32, 32] }, [
           composer("Make it follow the system setting by default.", { value: true, h: 56, pad: [8, 10], bar: [4, 10, 8, 10],
-            send: round("ARROW_UP", { fill: "chart/4", c: "primary_foreground" }) })]),
+            send: round("ARROW_UP", { fill: "send", c: "primary_foreground" }) })]),
       ]) },
 
     { name: "Checkpoint", file: "checkpoint", desc: "Marks a point in the conversation you can return to.", build: () =>
