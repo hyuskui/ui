@@ -1,3 +1,4 @@
+import { Star } from "lucide-react";
 import { cacheLife } from "next/cache";
 import { Suspense } from "react";
 
@@ -5,9 +6,9 @@ import { GitHubIcon } from "@/components/github-icon";
 import { siteConfig } from "@/lib/utils";
 
 const className =
-  "inline-flex h-8 items-center justify-center gap-1.5 rounded-md px-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground";
+  "inline-flex h-8 items-center justify-center gap-1.5 rounded-md border px-2.5 text-sm font-medium text-foreground shadow-xs transition-colors hover:bg-accent";
 
-/** The header's GitHub link with the repo's star count, like shadcn's. */
+/** The header's "Star on GitHub" button with the repo's star count, asking visitors to star it. */
 export function GitHubLink() {
   return (
     <Suspense fallback={<Link />}>
@@ -26,11 +27,17 @@ function Link({ stars }: { stars?: number | null }) {
       href={siteConfig.github}
       target="_blank"
       rel="noreferrer"
-      aria-label={stars == null ? "GitHub" : `Star hyuskui on GitHub, ${stars} stars`}
+      aria-label={stars == null ? "Star hyuskui on GitHub" : `Star hyuskui on GitHub, ${stars} stars`}
       className={className}
     >
       <GitHubIcon className="size-4" />
-      {stars != null && <span className="text-xs tabular-nums">{formatStars(stars)}</span>}
+      <span className="hidden sm:inline">Star on GitHub</span>
+      {stars != null && (
+        <span className="flex items-center gap-1 border-l pl-1.5 text-xs text-muted-foreground tabular-nums">
+          <Star className="size-3 fill-current" />
+          {formatStars(stars)}
+        </span>
+      )}
     </a>
   );
 }
