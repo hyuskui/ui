@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use gpui::{
     anchored, canvas, deferred, div, prelude::*, px, AnyElement, App, Bounds, Context,
-    DispatchPhase, ElementId, HitboxBehavior, MouseExitEvent, MouseMoveEvent, Pixels, Point,
+    DispatchPhase, ElementId, HitboxBehavior, MouseDownEvent, MouseExitEvent, MouseMoveEvent, Pixels, Point,
     ScrollEvent, Size, Task, Window,
 };
 
@@ -270,6 +270,8 @@ impl RenderOnce for HoverCard {
         let move_state = state.clone();
         let exit_state = state.clone();
         let scroll_state = state.clone();
+        let tap_state = state.clone();
+        let touch = crate::touch::is_touch(cx);
         // A hitbox over the trigger that blocks nothing, so another open card on top of the
         // trigger still hides it from the pointer.
         let pointer = canvas(
@@ -287,6 +289,25 @@ impl RenderOnce for HoverCard {
                             state.sync(cx);
                         }
                     });
+                }
+                if touch {
+                    // A finger has no hover: a tap on the trigger toggles the card at once, and a
+                    // tap anywhere else closes it, like a popover on iOS.
+                    let trigger = hitbox.bounds;
+                    let tap_state = tap_state.clone();
+                    window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
+                        if phase != DispatchPhase::Bubble {
+                            return;
+                        }
+                        let inside = trigger.contains(&event.position);
+                        tap_state.update(cx, |state, cx| {
+                            state.pending = None;
+                            state.open = inside && !state.open;
+                            state.trigger_hovered = state.open;
+                            cx.notify();
+                        });
+                    });
+                    return;
                 }
                 let scroll_state = scroll_state.clone();
                 window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
