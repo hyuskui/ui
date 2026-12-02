@@ -54,7 +54,7 @@ const searchGroups = ([
 
 export function SiteHeader() {
   return (
-    <header className="sticky top-0 z-40 w-full border-b bg-background/80 backdrop-blur-md">
+    <header data-site-header className="sticky top-0 z-40 w-full border-b bg-background/80 backdrop-blur-md">
       <div className="mx-auto flex h-16 items-center gap-6 px-4 md:px-[26px]">
         <MobileNav />
         <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight">

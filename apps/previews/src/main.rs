@@ -178,11 +178,18 @@ impl Render for Preview {
                         return;
                     }
                     if let (Some(area), Some(stage)) = (wheel_toasts.get(), stage)
-                        && !area.contains(&event.position)
                         && !stage.contains(&event.position)
                     {
                         // GPUI's delta is the content's motion, the opposite of the page's scroll.
-                        host::report_passthrough(-f32::from(event.delta.pixel_delta(px(20.0)).y));
+                        let scroll = -f32::from(event.delta.pixel_delta(px(20.0)).y);
+                        // Toasts sit in the page's corner and don't scroll themselves, so a wheel
+                        // over them scrolls the page, as it does over sonner's. Over the demo,
+                        // index.html passes the wheel on unless the demo scrolls inside itself.
+                        if area.contains(&event.position) {
+                            host::report_scroll(scroll);
+                        } else {
+                            host::report_passthrough(scroll);
+                        }
                     }
                 });
                 let downs = pressed.clone();
@@ -502,7 +509,7 @@ mod host {
         cx.refresh_windows();
     }
 
-    /// Messages from the page: `{ hyuskuiHost: { expanded, x, y, w, h } }` says where the demo box
+    /// Messages from the page: `{ hyuskuiHost: { expanded, float, x, y, w, h } }` says where the demo box
     /// sits while the frame covers the page (or `expanded: false` once it's back in place), and
     /// `{ hyuskuiTheme: ... }` re-themes the preview.
     pub fn listen(cx: &mut Context<Preview>) {
@@ -641,11 +648,21 @@ mod host {
     /// should take it, and scroll by `scroll` pixels if a wheel turned there:
     /// `{ hyuskuiPreview: "passthrough", scroll }`.
     pub fn report_passthrough(scroll: f32) {
+        post_scroll("passthrough", scroll);
+    }
+
+    /// Asks the page to scroll by `scroll` pixels while the frame keeps the pointer, for a wheel
+    /// over the floating toasts: `{ hyuskuiPreview: "scroll", scroll }`.
+    pub fn report_scroll(scroll: f32) {
+        post_scroll("scroll", scroll);
+    }
+
+    fn post_scroll(state: &str, scroll: f32) {
         let Some(parent) = web_sys::window().and_then(|w| w.parent().ok().flatten()) else {
             return;
         };
         let message = js_sys::Object::new();
-        js_sys::Reflect::set(&message, &"hyuskuiPreview".into(), &"passthrough".into()).ok();
+        js_sys::Reflect::set(&message, &"hyuskuiPreview".into(), &state.into()).ok();
         js_sys::Reflect::set(&message, &"scroll".into(), &scroll.into()).ok();
         parent.post_message(&message, "*").ok();
     }
@@ -657,6 +674,7 @@ mod host {
     pub fn report_overlay(_: bool, _: bool) {}
     pub fn report_toasts(_: gpui::Bounds<gpui::Pixels>) {}
     pub fn report_passthrough(_: f32) {}
+    pub fn report_scroll(_: f32) {}
     pub fn report_height(_: f32) {}
 }
 

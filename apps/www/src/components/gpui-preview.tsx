@@ -43,6 +43,8 @@ export function GpuiPreview({
   const [grabbing, setGrabbing] = useState(true);
   // Where the floating toasts are, in page viewport coordinates.
   const toasts = useRef<DOMRect | null>(null);
+  // Floating, how much of the frame's top the sticky site header covers.
+  const [clipTop, setClipTop] = useState(0);
   // Bumped by the re-run button: a new frame URL restarts the demo from its initial state.
   const [ownRun, setRun] = useState(0);
   // The height the demo reports it needs; the box grows past `height` to fit it, like
@@ -72,9 +74,10 @@ export function GpuiPreview({
       if (state === "height" && typeof event.data.height === "number") setNeeded(event.data.height);
       if (state === "overlay") {
         const open = Boolean(event.data.open);
+        const float = open && Boolean(event.data.float);
         const rect = box.current?.getBoundingClientRect();
         frame.current?.contentWindow?.postMessage(
-          { hyuskuiHost: { expanded: open, x: rect?.left ?? 0, y: rect?.top ?? 0, w: rect?.width ?? 0, h: rect?.height ?? 0 } },
+          { hyuskuiHost: { expanded: open, float, x: rect?.left ?? 0, y: rect?.top ?? 0, w: rect?.width ?? 0, h: rect?.height ?? 0 } },
           "*",
         );
         if (!open) toasts.current = null;
@@ -85,6 +88,8 @@ export function GpuiPreview({
         const { x, y, w, h } = event.data;
         toasts.current = new DOMRect(x, y, w, h);
       }
+      // A wheel over the floating toasts: the page scrolls, the frame keeps the pointer.
+      if (state === "scroll" && typeof event.data.scroll === "number") window.scrollBy(0, event.data.scroll);
       if (state === "passthrough") {
         setGrabbing(false);
         if (typeof event.data.scroll === "number" && event.data.scroll !== 0) window.scrollBy(0, event.data.scroll);
@@ -108,12 +113,18 @@ export function GpuiPreview({
   // Floating: the page scrolls, so tell the demo where its box went, and hand the pointer back
   // to the frame when it comes over the demo or the toasts.
   useEffect(() => {
-    if (expanded !== "float") return;
+    if (expanded !== "float") {
+      setClipTop(0);
+      return;
+    }
     const place = () => {
+      // The frame sits above the sticky site header; clip it there so a demo scrolled up under
+      // the header goes behind it, as its box does.
+      setClipTop(Math.max(0, document.querySelector("[data-site-header]")?.getBoundingClientRect().bottom ?? 0));
       const rect = box.current?.getBoundingClientRect();
       if (!rect) return;
       frame.current?.contentWindow?.postMessage(
-        { hyuskuiHost: { expanded: true, x: rect.left, y: rect.top, w: rect.width, h: rect.height } },
+        { hyuskuiHost: { expanded: true, float: true, x: rect.left, y: rect.top, w: rect.width, h: rect.height } },
         "*",
       );
     };
@@ -124,6 +135,7 @@ export function GpuiPreview({
         setGrabbing(true);
       }
     };
+    place();
     window.addEventListener("scroll", place, { passive: true, capture: true });
     window.addEventListener("resize", place);
     document.addEventListener("pointermove", onMove);
@@ -149,7 +161,11 @@ export function GpuiPreview({
           src={src}
           title={`${name} preview`}
           // A matching color-scheme keeps the browser from painting the frame opaque.
-          style={{ colorScheme: theme, pointerEvents: expanded === "float" && !grabbing ? "none" : undefined }}
+          style={{
+            colorScheme: theme,
+            pointerEvents: expanded === "float" && !grabbing ? "none" : undefined,
+            clipPath: expanded === "float" && clipTop > 0 ? `inset(${clipTop}px 0 0 0)` : undefined,
+          }}
           className={
             expanded
               ? "fixed inset-0 z-[100] h-screen w-screen border-0"
