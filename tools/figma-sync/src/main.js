@@ -1,5 +1,5 @@
 // Entry point: builds the Icons page, adds the missing registry/ui components to the Components
-// page, and draws the AI Elements page. Safe to re-run: it replaces only what it drew before.
+// page, and draws the AI Elements and Crypto Elements pages. Safe to re-run: it replaces only what it drew before.
 
 const GAP = 120; // vertical space between components on a page
 const X = 240; // components start here; titles sit at x = 0, like the hand-made ones
@@ -129,12 +129,15 @@ async function run() {
   const aiPage = await pageNamed("AI Elements", icons.page);
   const ai = await buildSection(aiPage, AI, "examples/ai", 0);
 
-  const failed = [...ui.failed, ...ai.failed];
-  const msg = `hyuskui: ${icons.made} new icons, ${ui.count} components, ${ai.count} AI elements` + (failed.length ? `, ${failed.length} failed` : "");
+  const cryptoPage = await pageNamed("Crypto Elements", aiPage);
+  const crypto = await buildSection(cryptoPage, CRYPTO, "examples/crypto", 0);
+
+  const failed = [...ui.failed, ...ai.failed, ...crypto.failed];
+  const msg = `hyuskui: ${icons.made} new icons, ${ui.count} components, ${ai.count} AI elements, ${crypto.count} crypto elements` + (failed.length ? `, ${failed.length} failed` : "");
   if (failed.length) console.error(failed.join("\n"));
   figma.notify(msg, { timeout: 8000 });
   await figma.setCurrentPageAsync(aiPage);
-  return { icons: icons.made, ui: ui.count, ai: ai.count, failed };
+  return { icons: icons.made, ui: ui.count, ai: ai.count, crypto: crypto.count, failed };
 }
 
 run().then((r) => figma.closePlugin(r.failed.length ? `Done with ${r.failed.length} failures; see the console.` : undefined))

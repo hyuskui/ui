@@ -10,6 +10,8 @@ doesn't use any Figma MCP or API calls.
   touches.
 - **AI Elements** page: the 21 patterns from `registry/examples/ai`, each in the state its demo
   ends on.
+- **Crypto Elements** page: the 17 patterns from `registry/examples/crypto`. Patterns with more
+  than one state (Wallet Connect, Token Picker, Transaction Status) are component sets.
 
 Every colour is bound to a variable in `Theme / Light` and every radius to a variable in `Radius`,
 so changing a token updates everything the plugin drew. Each component's description links to its
@@ -23,7 +25,7 @@ source file.
    `tools/figma-sync/manifest.json`.
 3. Go to Plugins → Development → hyuskui sync.
 
-A run takes a few seconds, then opens the AI Elements page.
+A run takes a few seconds, then opens the AI Elements page. Crypto Elements is the page after it.
 
 ## Re-running
 
@@ -44,4 +46,5 @@ node tools/figma-sync/test/mock.mjs  # runs code.js against a strict stand-in fo
 - `src/dsl.js` holds the layout helpers (`row`, `col`, `text`, `icon`, `button`, `menu`, …).
 - `src/ui.js` holds one entry per component.
 - `src/ai.js` holds one entry per AI pattern.
+- `src/crypto.js` holds one entry per crypto pattern.
 - An entry with `variants` becomes a component set, e.g. `"State=Open"`.

@@ -123,5 +123,5 @@ await new Promise((r) => setTimeout(r, 50));
 const count = (name) => root.children.find((p) => p.name === name)?.children.filter((n) => n.type === "COMPONENT" || n.type === "COMPONENT_SET").length;
 console.log("closePlugin:", closed);
 console.log("pages:", root.children.map((p) => p.name).join(", "));
-console.log(`Icons: ${count("Icons")} · Components: ${count("Components")} (incl. 1 hand-made stand-in) · AI Elements: ${count("AI Elements")}`);
+console.log(`Icons: ${count("Icons")} · Components: ${count("Components")} (incl. 1 hand-made stand-in) · AI Elements: ${count("AI Elements")} · Crypto Elements: ${count("Crypto Elements")}`);
 if (closed !== "ok") process.exit(1);
