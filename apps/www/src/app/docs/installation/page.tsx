@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { pageMetadata } from "@/lib/metadata";
 
 import { CodeBlock, InlineCommand } from "@/components/code-block";
+import { StarNote } from "@/components/star-note";
 import { Code, DocsPage, H2, P, Step, Steps } from "@/components/docs-page";
 import { registry } from "@/__registry__";
 
@@ -79,6 +80,7 @@ export default function InstallationPage() {
         </Step>
         <Step title="Install the CLI">
           <InlineCommand command="cargo install hyuskui" />
+          <StarNote />
         </Step>
         <Step title="Add the theme">
           <InlineCommand command="cargo hyuskui init" />

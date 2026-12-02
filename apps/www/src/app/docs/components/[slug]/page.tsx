@@ -10,6 +10,7 @@ import { ApiReference, renderInlineCode } from "@/components/api-reference";
 import { GpuiPreview } from "@/components/gpui-preview";
 import { InstallTabs } from "@/components/install-tabs";
 import { PlatformTabs } from "@/components/platform-tabs";
+import { StarNote } from "@/components/star-note";
 import { pageMetadata } from "@/lib/metadata";
 import { componentHref, componentSlug, isComponentPage } from "@/lib/registry-types";
 
@@ -55,6 +56,7 @@ export default async function ComponentPage({ params }: PageProps<"/docs/compone
                 unless your <Code>Cargo.toml</Code> already lists them.
               </P>
             )}
+            <StarNote />
           </>
         }
         manual={

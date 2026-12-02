@@ -9,6 +9,7 @@ import { CodeBlock, InlineCommand } from "@/components/code-block";
 import { ComponentPreview } from "@/components/component-preview";
 import { Code, DocsPage, H2, P, Step, Steps } from "@/components/docs-page";
 import { GpuiPreview } from "@/components/gpui-preview";
+import { StarNote } from "@/components/star-note";
 import { cargoAdd, cryptoElementHref } from "@/lib/crypto-elements";
 import { pageMetadata } from "@/lib/metadata";
 import { componentHref, componentSlug } from "@/lib/registry-types";
@@ -69,6 +70,7 @@ export default async function CryptoElementPage({ params }: PageProps<"/docs/cry
               <Code>Cargo.toml</Code>: <Code>{cargoAdd(element.crates)}</Code>.
             </P>
           )}
+          <StarNote />
         </Step>
         <Step title="Copy the pattern">
           <P>

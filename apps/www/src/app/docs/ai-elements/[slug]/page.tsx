@@ -8,6 +8,7 @@ import { CodeBlock, InlineCommand } from "@/components/code-block";
 import { ComponentPreview } from "@/components/component-preview";
 import { Code, DocsPage, H2, P, Step, Steps } from "@/components/docs-page";
 import { GpuiPreview } from "@/components/gpui-preview";
+import { StarNote } from "@/components/star-note";
 import { aiElementHref } from "@/lib/ai-elements";
 import { pageMetadata } from "@/lib/metadata";
 import { componentHref, componentSlug } from "@/lib/registry-types";
@@ -60,6 +61,7 @@ export default async function AiElementPage({ params }: PageProps<"/docs/ai-elem
               .
             </P>
           )}
+          <StarNote />
         </Step>
         <Step title="Copy the pattern">
           <P>
