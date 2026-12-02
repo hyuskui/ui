@@ -71,6 +71,44 @@ export const changelog: ChangelogEntry[] = [
   },
   {
     date: "2026-12-03",
+    title: "Touch Input for Desktop and Web Components",
+    summary:
+      "The desktop and web components now answer a finger, for the web build in Safari on an iPhone or iPad. The mouse works as before.",
+    body: (
+      <>
+        <P>
+          GPUI&apos;s web backend turns fingers into the same touch gestures as iOS, so the components now handle them.
+          They keep their desktop look, and these handlers only fire for a finger:
+        </P>
+        <List
+          items={[
+            <>
+              <A href="/docs/components/slider">Slider</A>: dragging a finger on the track sets the value instead of
+              scrolling the page.
+            </>,
+            <>
+              <A href="/docs/components/resizable">Resizable</A>: each handle gets a 44pt strip for a finger.
+            </>,
+            <>
+              <A href="/docs/components/carousel">Carousel</A>: swipe between slides.
+            </>,
+            <>
+              <A href="/docs/components/context-menu">Context Menu</A>: a long press opens it, as a right-click does.
+            </>,
+            <>
+              <A href="/docs/components/hover-card">Hover Card</A>: a tap toggles it, since a finger has no hover.
+            </>,
+            <>
+              Modals and the <A href="/docs/components/drawer">Drawer</A> keep clear of the screen&apos;s safe areas,
+              and ten demos shrink to fit a phone.
+            </>,
+          ]}
+        />
+      </>
+    ),
+  },
+  {
+    date: "2026-12-03",
     title: "iOS Components",
     summary:
       "A touch-first set for iPhone, built in GPUI: List, Navigation Stack, Tab Bar, Sheet, Switch, Swipe Row and Action Sheet.",
@@ -103,6 +141,33 @@ export const changelog: ChangelogEntry[] = [
           ]}
         />
       </>
+    ),
+  },
+  {
+    date: "2026-12-02",
+    title: "Site: Star on GitHub and Smaller Fixes",
+    summary:
+      "A Star on GitHub button with the star count, Installation first in the docs, and fixes to Create, LP Position Range and the previews.",
+    body: (
+      <List
+        items={[
+          <>
+            The homepage has a Star on GitHub button with the live star count, and the header&apos;s GitHub link shows
+            the count too. The Pre-release tag is gone; while hyuskui is 0.x, component APIs can still change.
+          </>,
+          <>The docs sidebar lists Installation before Components.</>,
+          <>
+            <A href="/create">Create</A>: a click outside an open picker closes it.
+          </>,
+          <>
+            <A href="/docs/crypto-elements/lp-range">LP Position Range</A> no longer has the Move price demo button.
+          </>,
+          <>
+            The <A href="/docs/skills">Skills</A> copy-prompt buttons show the Claude Code, Codex and Cursor logos, and
+            the docs page keeps scrolling while a toast is up.
+          </>,
+        ]}
+      />
     ),
   },
   {
