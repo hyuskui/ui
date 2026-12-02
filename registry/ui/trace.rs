@@ -1,28 +1,21 @@
 use std::{
     f32::consts::{FRAC_PI_2, TAU},
-    ops::Range,
     time::Duration,
 };
 
 use gpui::{
     div, prelude::*, px, radians, relative, svg, Animation, AnimationExt, AnyElement, App,
-    ClickEvent, ElementId, HighlightStyle, Pixels, SharedString, StyledText, Transformation,
-    Window,
+    ClickEvent, ElementId, SharedString, Transformation, Window,
 };
 
 use crate::theme::ActiveTheme;
 use crate::ui::collapsible::Collapsible;
+use crate::ui::shimmer::Shimmer;
 use crate::ui::typography::ellipsized;
 use crate::icons::CHEVRON_RIGHT;
 
-/// One shimmer sweep across a running title, like shadcn's `shimmer` utility (2s, linear).
-const SHIMMER: Duration = Duration::from_millis(2000);
-/// The shimmer band fades the title to this share of its alpha at its center.
-const SHIMMER_FLOOR: f32 = 0.2;
 /// One turn of a spinning icon, like Tailwind's `animate-spin`.
 const SPIN: Duration = Duration::from_secs(1);
-/// The title's font size (`text_sm`), used to measure where its glyphs fall.
-const TITLE_SIZE: Pixels = px(14.0);
 /// Hover group shared by a line and the chevron of the row that toggles it.
 const ROW_GROUP: &str = "trace-row";
 
@@ -144,7 +137,7 @@ impl TraceLine {
 }
 
 impl RenderOnce for TraceLine {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
         let error = self.status == TraceStatus::Error;
         let color = if error {
@@ -176,7 +169,7 @@ impl RenderOnce for TraceLine {
             self.title
         };
         let title = if self.status == TraceStatus::Running {
-            shimmer(div().id("title").min_w_0().truncate(), title_text, window)
+            Shimmer::new("title", title_text).min_w_0().truncate().into_any_element()
         } else {
             ellipsized(title_text).into_any_element()
         };
@@ -226,52 +219,6 @@ impl RenderOnce for TraceLine {
                     .child(description)
             }))
     }
-}
-
-/// shadcn's `shimmer`: a band where the title fades to a fifth of its alpha sweeps left to right
-/// every 2s. GPUI can't clip a gradient to text, so each glyph takes the gradient's alpha at its
-/// center. The band is `3ch + 40px` to each side of its center, easing linearly from the floor at
-/// the center back to full color at the edge, and travels from one band-width before the title to
-/// one past its end.
-fn shimmer(
-    title: gpui::Stateful<gpui::Div>,
-    text: SharedString,
-    window: &mut Window,
-) -> AnyElement {
-    let style = window.text_style();
-    let shape = |text: SharedString, window: &mut Window| {
-        let run = style.to_run(text.len());
-        window.text_system().shape_line(text, TITLE_SIZE, &[run], None)
-    };
-    let line = shape(text.clone(), window);
-    let ch = f32::from(shape("0".into(), window).width);
-    let width = f32::from(line.width);
-    let spread = 3.0 * ch + 40.0;
-    let glyphs: Vec<(Range<usize>, f32)> = text
-        .char_indices()
-        .map(|(start, c)| {
-            let end = start + c.len_utf8();
-            let center = (f32::from(line.x_for_index(start)) + f32::from(line.x_for_index(end))) / 2.0;
-            (start..end, center)
-        })
-        .collect();
-
-    title
-        .with_animation("shimmer", Animation::new(SHIMMER).repeat(), move |this, t| {
-            let band = -spread + t * (width + 2.0 * spread);
-            let highlights = glyphs.iter().filter_map(|(range, x)| {
-                let distance = (x - band).abs();
-                (distance < spread).then(|| {
-                    let alpha = SHIMMER_FLOOR + (1.0 - SHIMMER_FLOOR) * distance / spread;
-                    // A highlight color blends over the text's, so fade the current color instead;
-                    // like shadcn's `currentColor`, that also follows the hover color.
-                    let style = HighlightStyle { fade_out: Some(1.0 - alpha), ..Default::default() };
-                    (range.clone(), style)
-                })
-            });
-            this.child(StyledText::new(text.clone()).with_highlights(highlights.collect::<Vec<_>>()))
-        })
-        .into_any_element()
 }
 
 /// A line that expands to show its detail, such as a command's output or nested steps. The

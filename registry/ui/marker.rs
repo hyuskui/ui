@@ -1,16 +1,13 @@
-use std::{ops::Range, time::Duration};
+use std::time::Duration;
 
 use gpui::{
     div, prelude::*, pulsating_between, px, Animation, AnimationExt, AnyElement, App, ClickEvent,
-    ElementId, HighlightStyle, SharedString, StyledText, Window,
+    ElementId, SharedString, Window,
 };
 
 use crate::theme::ActiveTheme;
+use crate::ui::shimmer::Shimmer;
 
-/// One sweep of shadcn's `shimmer` across a label (2s, linear).
-const SHIMMER: Duration = Duration::from_millis(2000);
-/// The shimmer band fades the text to this share of its alpha at its center.
-const SHIMMER_FLOOR: f32 = 0.2;
 /// Children other than a label can't be swept glyph by glyph, so they pulse instead.
 const PULSE: Duration = Duration::from_millis(1500);
 
@@ -111,19 +108,24 @@ impl ParentElement for Marker {
 }
 
 impl RenderOnce for Marker {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
         let (muted_fg, fg, border) = (theme.muted_foreground, theme.foreground, theme.border);
         let separator = self.variant == MarkerVariant::Separator;
         let rule = || div().flex_1().min_w_0().h(px(1.0)).bg(border);
 
+        let (fixed, link) = (separator || self.column, self.link);
         let content = div()
             .id("content")
             .min_w_0()
-            .when(separator || self.column, |this| this.flex_none())
-            .when(self.link, |this| this.underline());
+            .when(fixed, |this| this.flex_none())
+            .when(link, |this| this.underline());
         let content = match (self.shimmer, self.label) {
-            (true, Some(label)) => shimmer(content, label, window).into_any_element(),
+            (true, Some(label)) => Shimmer::new("content", label)
+                .min_w_0()
+                .when(fixed, |this| this.flex_none())
+                .when(link, |this| this.underline())
+                .into_any_element(),
             (true, None) => content
                 .children(self.children)
                 .with_animation(
@@ -161,44 +163,4 @@ impl RenderOnce for Marker {
                     .on_click(move |event, window, cx| handler(event, window, cx))
             })
     }
-}
-
-/// shadcn's `shimmer`: a band where the text fades to a fifth of its alpha sweeps left to right
-/// every 2s. GPUI can't clip a gradient to text, so each glyph takes the gradient's alpha at its
-/// center. The band is `3ch + 40px` to each side of its center and travels from one band-width
-/// before the text to one past its end.
-fn shimmer(content: gpui::Stateful<gpui::Div>, text: SharedString, window: &mut Window) -> impl IntoElement {
-    let style = window.text_style();
-    let font_size = px(14.0);
-    let shape = |text: SharedString, window: &mut Window| {
-        let run = style.to_run(text.len());
-        window.text_system().shape_line(text, font_size, &[run], None)
-    };
-    // One line: shaping a newline would trip `shape_line`'s assertion.
-    let line = shape(text.replace(['\n', '\r'], " ").into(), window);
-    let ch = f32::from(shape("0".into(), window).width);
-    let width = f32::from(line.width);
-    let spread = 3.0 * ch + 40.0;
-    let glyphs: Vec<(Range<usize>, f32)> = text
-        .char_indices()
-        .map(|(start, c)| {
-            let end = start + c.len_utf8();
-            let center = (f32::from(line.x_for_index(start)) + f32::from(line.x_for_index(end))) / 2.0;
-            (start..end, center)
-        })
-        .collect();
-
-    content.with_animation("shimmer", Animation::new(SHIMMER).repeat(), move |this, t| {
-        let band = -spread + t * (width + 2.0 * spread);
-        let highlights = glyphs.iter().filter_map(|(range, x)| {
-            let distance = (x - band).abs();
-            (distance < spread).then(|| {
-                let alpha = SHIMMER_FLOOR + (1.0 - SHIMMER_FLOOR) * distance / spread;
-                // Fades the current color, so it follows the marker's (and a hover's) color.
-                let style = HighlightStyle { fade_out: Some(1.0 - alpha), ..Default::default() };
-                (range.clone(), style)
-            })
-        });
-        this.child(StyledText::new(text.clone()).with_highlights(highlights.collect::<Vec<_>>()))
-    })
 }

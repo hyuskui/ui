@@ -41,6 +41,26 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-02",
+    title: "Shimmer and Scroll Fade",
+    summary:
+      "Two new components from shadcn's utils: Shimmer sweeps a highlight across text, and Scroll Fade fades the edges of a scrolling region.",
+    body: (
+      <>
+        <P>
+          <A href="/docs/components/shimmer">Shimmer</A> sweeps a highlight across text while something is still
+          streaming, taken from the text&apos;s own color. It sets its duration and spread, sweeps once or in reverse,
+          tints the band with a color, and holds still with reduced motion. Marker and Trace now shimmer with it.
+        </P>
+        <P>
+          <A href="/docs/components/scroll-fade">Scroll Fade</A> fades the edges of a scroll area toward the content
+          left to scroll to: the top fades once you scroll, the bottom until you reach the end, and content that fits
+          doesn&apos;t fade. It fades both edges, either side or one edge, at a size you choose.
+        </P>
+      </>
+    ),
+  },
+  {
+    date: "2026-12-02",
     title: "LP Position Range: Token Sides and Single-Sided Positions",
     summary:
       "LP Position Range colors the ETH and USDC sides of the range, and shows in or out of range apart from which tokens the position holds.",
