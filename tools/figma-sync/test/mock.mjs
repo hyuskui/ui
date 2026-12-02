@@ -59,6 +59,11 @@ function simulate({ extraVars }) {
     get layoutMode() { return this._layoutMode; }
     set layoutMode(v) { oneOf(v, ["NONE", "HORIZONTAL", "VERTICAL"], "layoutMode"); this._layoutMode = v; }
     get fills() { return this._fills; } set fills(v) { checkPaints(v, `${this.name}.fills`); this._fills = v; }
+    setRangeFills(start, end, v) {
+      if (this.type !== "TEXT") fail(`setRangeFills on ${this.type}`);
+      if (!(start >= 0 && end > start && end <= String(this.characters ?? "").length)) fail(`${this.name}: setRangeFills(${start}, ${end}) out of range`);
+      checkPaints(v, `${this.name}.rangeFills`);
+    }
     get strokes() { return this._strokes; } set strokes(v) { checkPaints(v, `${this.name}.strokes`); this._strokes = v; }
     set primaryAxisAlignItems(v) { oneOf(v, ["MIN", "CENTER", "MAX", "SPACE_BETWEEN"], "primaryAxisAlignItems"); }
     set counterAxisAlignItems(v) { oneOf(v, ["MIN", "CENTER", "MAX", "BASELINE"], `${this.name}.counterAxisAlignItems`); }

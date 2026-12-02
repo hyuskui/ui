@@ -308,6 +308,15 @@ const UI = [
       col({ w: 10, h: "fill", p: [2, 1] }, [rect(8, 80, { fill: "border", r: 999, name: "Thumb" })]),
     ]) },
 
+  { name: "Scroll Fade", file: "scroll_fade", desc: "Fades the edges of a scroll area toward the content left to scroll to.",
+    // The code fades to the background with a gradient; a gradient can't bind to a theme
+    // variable, so here the edge rows fade with their own opacity, which follows any theme.
+    variants: {
+      "Scroll=Top": () => scrollFadeList(0, [1, 1, 1, 1, 1, 0.6, 0.25]),
+      "Scroll=Middle": () => scrollFadeList(3, [0.25, 0.6, 1, 1, 1, 0.6, 0.25]),
+      "Scroll=End": () => scrollFadeList(5, [0.25, 0.6, 1, 1, 1, 1, 1]),
+    } },
+
   { name: "Select", file: "select", desc: "Pick one option from a list.",
     variants: {
       "State=Closed": () => row({ w: 180, h: 36, p: [0, 12], r: "radius-md", stroke: "input", fill: "background", justify: "between", effects: SHADOW_SM }, [text("Select a fruit", { s: 14, c: "muted_foreground" }), icon("CHEVRON_DOWN", 16, "muted_foreground")]),
@@ -343,6 +352,14 @@ const UI = [
       spacer(),
       row({ w: "fill", p: 8, gap: 8 }, [avatar("CN", 32), col({ grow: true }, [text("shadcn", { s: 14, wt: "SemiBold" }), text("m@example.com", { s: 12, c: "muted_foreground" })]), icon("CHEVRONS_UP_DOWN", 16, "muted_foreground")]),
     ]) },
+
+  { name: "Shimmer", file: "shimmer", desc: "A highlight that sweeps across text while something is still working.",
+    // A frame of the sweep at three points; each letter takes the band's alpha, as in the code.
+    variants: {
+      "Sweep=Start": () => shimmerText("Generating response…", 0.2),
+      "Sweep=Middle": () => shimmerText("Generating response…", 0.5),
+      "Sweep=End": () => shimmerText("Generating response…", 0.8),
+    } },
 
   { name: "Skeleton", file: "skeleton", desc: "A pulsing placeholder while content loads.", build: () =>
     row({ gap: 16 }, [rect(48, 48, { fill: "accent", r: 999, name: "Skeleton" }), col({ gap: 8 }, [skeletonBar(250, 16), skeletonBar(200, 16)])]) },
@@ -423,3 +440,31 @@ const UI = [
       row({ gap: 4 }, [text("Run", { s: 16 }), row({ fill: "muted", r: 4, p: [2, 5] }, [text("cargo hyuskui add button", { s: 14, mono: true, wt: "Medium" })]), text("to get started.", { s: 16 })]),
     ]) },
 ];
+
+/** Scroll Fade's demo list, scrolled `first` rows down, with each visible row's opacity. */
+function scrollFadeList(first, opacities) {
+  return col({ name: "Scroll Fade", w: 240, h: 256, stroke: "border", r: "radius-card", clip: true, align: "start" },
+    opacities.map((o, i) => col({ w: "fill", opacity: o < 1 ? o : undefined }, [
+      row({ w: "fill", h: 36, p: [0, 16] }, [text(`Item ${first + i + 1}`, { s: 14 })]), hr(),
+    ])));
+}
+
+/**
+ * Shimmer's text with the band centered `at` (0 to 1) along it: within the band each letter fades
+ * toward 20% alpha, in steps of 10% so the tints stay a handful of theme variables.
+ */
+function shimmerText(str, at, c = "muted_foreground") {
+  const t = text(str, { s: 14, c });
+  const chars = [...str], spread = 6, center = at * chars.length;
+  let index = 0;
+  chars.forEach((ch, i) => {
+    const d = Math.abs(i + 0.5 - center);
+    if (d < spread) {
+      const alpha = Math.round((0.2 + 0.8 * d / spread) * 10) / 10;
+      if (alpha < 1) t.setRangeFills(index, index + ch.length, [paint(c, alpha)]);
+    }
+    index += ch.length;
+  });
+  t.name = "Text";
+  return row({ name: "Shimmer" }, [t]);
+}

@@ -91,6 +91,22 @@ const CRYPTO = (() => {
     busy ? spinner(16) : icon("CHEVRON_RIGHT", 16, "muted_foreground")]);
 
   return [
+    { name: "Onchain", file: "onchain", desc: "EIP-55 checksummed addresses, token amounts as integer base units with their decimals, and basis points.", build: () =>
+      col({ w: 420, fill: "card", stroke: "border", r: "radius-card", p: 24, gap: 16 }, [
+        col({ w: "fill", gap: 8 }, [
+          text("Address", { s: 14, wt: "Medium" }),
+          field("0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed", { mono: true }),
+          row({ gap: 8 }, [badge("Valid EIP-55 checksum", "secondary")]),
+        ]),
+        col({ w: "fill", gap: 8 }, [
+          text("Amount", { s: 14, wt: "Medium" }),
+          row({ w: "fill", p: 3, gap: 2, r: "radius-md", fill: "muted" }, ["ETH", "USDC", "WBTC"].map((t, i) =>
+            row({ grow: true, h: 28, justify: "center", r: "radius-sm", fill: i === 0 ? "background" : null }, [text(t, { s: 14, wt: "Medium", c: i === 0 ? "foreground" : "muted_foreground" })]))),
+          field("1.5", { trail: text("ETH", { s: 14, c: "muted_foreground" }) }),
+          xs("1500000000000000000 base units (18 decimals)"),
+        ]),
+      ]) },
+
     { name: "Wallet Connect", file: "wallet_connect", desc: "A connect button that opens a wallet-choice dialog, waits on the wallet, then becomes an account menu.",
       variants: {
         "State=Disconnected": () => col({ w: 420, gap: 12, align: "center" }, [button("Connect wallet", { icon: "WALLET" }), xs("Not connected")]),
