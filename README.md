@@ -4,6 +4,16 @@
 [![docs](https://img.shields.io/badge/docs-ui.hyuskui.com-black)](https://ui.hyuskui.com/docs)
 [![license](https://img.shields.io/crates/l/hyuskui.svg)](https://github.com/hyuskui/ui/blob/main/LICENSE)
 
+## Star History
+
+<a href="https://www.star-history.com/#hyuskui/ui&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=hyuskui/ui&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=hyuskui/ui&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=hyuskui/ui&type=Date" />
+  </picture>
+</a>
+
 Beautifully designed components for [GPUI](https://www.gpui.rs), the GPU-accelerated Rust UI framework behind the Zed editor. Copy them into your app with one command and make them your own, the way [shadcn/ui](https://ui.shadcn.com) does for React.
 
 [![hyuskui components running in GPUI](https://ui.hyuskui.com/opengraph-image.png)](https://ui.hyuskui.com)
@@ -152,16 +162,6 @@ pnpm dev
 - **CI** ([`ci.yml`](https://github.com/hyuskui/ui/blob/main/.github/workflows/ci.yml)) runs on every pull request. It checks the CLI (fmt, clippy, tests, a crates.io dry run), compiles every component and example through the WebAssembly previews and natively on Linux, Windows and the iOS Simulator, and lints, typechecks and builds the site.
 - **Releases** ([`release.yml`](https://github.com/hyuskui/ui/blob/main/.github/workflows/release.yml)) work like shadcn/ui's changesets flow, using [release-plz](https://release-plz.dev). Every push to `main` opens or updates a release PR with the next version and changelog. Merging that PR publishes `hyuskui` to crates.io with trusted publishing and tags a GitHub release.
 - **Deploys** ([`deploy.yml`](https://github.com/hyuskui/ui/blob/main/.github/workflows/deploy.yml)) build the GPUI previews, then deploy ui.hyuskui.com to Vercel: `main` goes to production, and each pull request gets a preview URL.
-
-## Star History
-
-<a href="https://www.star-history.com/#hyuskui/ui&Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=hyuskui/ui&type=Date&theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=hyuskui/ui&type=Date" />
-    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=hyuskui/ui&type=Date" />
-  </picture>
-</a>
 
 ## License
 
