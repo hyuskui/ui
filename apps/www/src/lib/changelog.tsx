@@ -41,6 +41,30 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-02",
+    title: "LP Position Range: Token Sides and Single-Sided Positions",
+    summary:
+      "LP Position Range colors the ETH and USDC sides of the range, and shows in or out of range apart from which tokens the position holds.",
+    body: (
+      <>
+        <P>
+          <A href="/docs/crypto-elements/lp-range">LP Position Range</A> names the base token (ETH) and the quote token
+          (USDC). Inside the range, the bars below the current price are USDC and the bars above it are ETH, in two
+          chart colors with a legend.
+        </P>
+        <P>
+          The card shows two badges: In range or Out of range, then what the position holds: ETH only, USDC only or ETH
+          + USDC. A price on either bound counts as in range, so a position at its max price reads In range and USDC
+          only. Holding one token is a normal single-sided position, so neither badge is styled as an error.
+        </P>
+        <P>
+          The Crypto Elements pages no longer list <Code>cargo add sha3</Code> as a separate step:{" "}
+          <Code>cargo hyuskui add</Code> already adds the crate.
+        </P>
+      </>
+    ),
+  },
+  {
+    date: "2026-12-02",
     title: "Previews: Toasts Float, Onchain in Crypto Elements",
     summary:
       "Toasts in a preview show in the page's corner without freezing the page, demos replay from one button, and Onchain moves to Crypto Elements.",
@@ -58,8 +82,7 @@ export const changelog: ChangelogEntry[] = [
         </P>
         <P>
           <A href="/docs/crypto-elements/onchain">Onchain</A> is now under Crypto Elements, with its API reference.{" "}
-          <A href="/docs/crypto-elements/lp-range">LP Position Range</A> names the base and quote tokens and, out of
-          range, says the position holds ETH only or USDC only.
+          <A href="/docs/crypto-elements/lp-range">LP Position Range</A> names the base and quote tokens.
         </P>
       </>
     ),
