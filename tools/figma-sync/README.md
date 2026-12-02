@@ -66,9 +66,19 @@ everything the plugin drew.
    browser.
 2. Go to Plugins → Development → Import plugin from manifest…, and pick
    `tools/figma-sync/manifest.json`.
-3. Go to Plugins → Development → hyuskui sync.
+3. Go to Plugins → Development → hyuskui sync → **Sync components**.
 
 A run ends on About the library and lists what it added in the closing notification.
+
+## Base color
+
+Plugins → Development → hyuskui sync → **Base color** → Neutral, Stone, Zinc, Mauve, Olive, Mist,
+Taupe, Gray or Slate. It rewrites `Theme / Light` and `Theme / Dark` with the colors
+[ui.hyuskui.com/create](https://ui.hyuskui.com/create) gives that base, taken from
+`apps/www/src/lib/create.ts` at build time. Everything is bound to those variables, so the whole
+file changes with it. Theme colors that are exactly a Palette shade alias it, and the `tint/…`
+variables are recomputed. Neutral restores theme.rs's own values. A later Sync keeps the base
+you picked.
 
 ## Re-running
 

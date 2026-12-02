@@ -235,5 +235,15 @@ async function run() {
   return { icons: icons.made, drawn, created: CREATED_TOKENS, failed, stale };
 }
 
-run().then((r) => figma.closePlugin(r.failed.length ? `Done with ${r.failed.length} failures; see the console.` : undefined))
-  .catch((e) => figma.closePlugin(`hyuskui sync failed: ${e.message}`));
+// figma.command is the menu entry picked: "sync", "base:<name>", or "" when run without the menu.
+const command = figma.command || "sync";
+if (command.startsWith("base:")) {
+  const base = command.slice("base:".length);
+  const name = base.charAt(0).toUpperCase() + base.slice(1);
+  applyBase(base)
+    .then((n) => figma.closePlugin(`Base color: ${name}. Set ${n} colors in Theme / Light and Theme / Dark, and their tints.`))
+    .catch((e) => figma.closePlugin(`hyuskui base color failed: ${e.message}`));
+} else {
+  run().then((r) => figma.closePlugin(r.failed.length ? `Done with ${r.failed.length} failures; see the console.` : undefined))
+    .catch((e) => figma.closePlugin(`hyuskui sync failed: ${e.message}`));
+}
