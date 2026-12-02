@@ -41,6 +41,26 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-02",
+    title: "Figma: /create's Preview in the Design File",
+    summary:
+      "The Figma design file has a Create page with /create's dashboard preview, and the hyuskui create plugin opens it after Apply, so a new base color shows the way it does on /create.",
+    body: (
+      <>
+        <P>
+          The design file now has a <strong>Create</strong> page: the dashboard <A href="/create">Create</A> previews,
+          drawn from <Code>registry/examples/create/dashboard.rs</Code> and bound to the theme variables. Base colors
+          tint <Code>muted</Code>, <Code>border</Code> and the text grays, so this page, with its muted stat tiles and
+          panels, is where a base color shows.
+        </P>
+        <P>
+          The <A href="https://github.com/hyuskui/figma-create">hyuskui create</A> plugin opens the Create page after
+          Apply, so the result looks like /create&apos;s preview. The plugin now lives in its own repository.
+        </P>
+      </>
+    ),
+  },
+  {
+    date: "2026-12-02",
     title: "Charts Gallery Matches shadcn",
     summary:
       "All 75 cards on the charts page are ported from shadcn's sources, with Recharts' radii, margins, bar gaps and corner radii, and six new cards.",

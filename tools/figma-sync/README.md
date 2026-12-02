@@ -13,9 +13,13 @@ In order:
    work, and links to ui.hyuskui.com.
 3. **Icons**: every icon in `registry/icons.rs` as `Icon/<name>` components, stroked with
    `foreground`. Existing icon components are kept, so their instances stay linked.
-4. A divider, then **Components**: the hand-made Button, Badge, Input, Checkbox, Switch, Avatar,
+4. **Create**: ui.hyuskui.com/create's preview (`registry/examples/create/dashboard.rs`) as it
+   opens, bound to the theme variables like everything else. Its stat tiles, savings panels, icon
+   tiles and balance box are `muted`, which is where a base color shows, so it's the page to
+   look at after re-theming. The hyuskui create plugin opens it after Apply.
+5. A divider, then **Components**: the hand-made Button, Badge, Input, Checkbox, Switch, Avatar,
    Card and Alert masters. The plugin never moves, redraws or deletes them.
-5. One page per `registry/ui` component, A to Z (65; `onchain.rs` renders nothing). Each page is
+6. One page per `registry/ui` component, A to Z (65; `onchain.rs` renders nothing). Each page is
    one white docs frame:
    - the title, a one-line description, and a "View on hyuskui" link to
      `ui.hyuskui.com/docs/components/<slug>`;

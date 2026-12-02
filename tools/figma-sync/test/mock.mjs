@@ -136,7 +136,7 @@ function simulate({ extraVars }) {
   const DARK = { background: 0x0a0a0a, foreground: 0xfafafa, card: 0x171717, card_foreground: 0xfafafa, muted: 0x262626, muted_foreground: 0xa1a1a1,
     primary: 0xe5e5e5, primary_foreground: 0x171717, secondary: 0x262626, secondary_foreground: 0xfafafa, accent: 0x404040, accent_foreground: 0xfafafa,
     destructive: 0xff6467, destructive_foreground: 0xfafafa, border: [0xffffff, 0.1], input: [0xffffff, 0.15], ring: 0x737373 };
-  const EXTRA = { "chart/1": 0x8ec5ff, "chart/2": 0x2b7fff, "chart/3": 0x155dfc, "chart/4": 0x1447e6, "chart/5": 0x193cb8, "market/up": 0x059669, "market/down": 0xe11d48, send: 0x1447e6 };
+  const EXTRA = { "chart/1": 0x8ec5ff, "chart/2": 0x2b7fff, "chart/3": 0x155dfc, "chart/4": 0x1447e6, "chart/5": 0x193cb8, "market/up": 0x059669, "market/down": 0xe11d48, send: 0x1447e6, pending: 0xf59e0b };
   const RADII = { radius: 10, "radius-card": 14, "radius-md": 8, "radius-sm": 6, "radius-full": 9999 };
   const mkVar = (name, type, col) => {
     if (/[.{}]/.test(name)) fail(`Figma rejects the variable name "${name}"`);
@@ -269,7 +269,7 @@ for (const extraVars of [true, false]) {
   for (const [i, r] of [first, second].entries()) {
     check(r.closed === "ok", `${tag} run ${i + 1} closePlugin: ${r.closed}\n  ${r.errors.join("\n  ")}`);
     const themeAdds = r.created.filter((n) => n.startsWith("Theme /") && !n.includes("/tint/"));
-    const want = i === 0 && !extraVars ? 16 : 0;
+    const want = i === 0 && !extraVars ? 18 : 0;
     check(themeAdds.length === want, `${tag} run ${i + 1}: expected ${want} chart/market variables added, got ${themeAdds.join(", ")}`);
   }
   check(first.created.some((n) => n.includes("/tint/")), `${tag} expected tint variables`);
@@ -323,7 +323,7 @@ for (const extraVars of [true, false]) {
   // Pages.
   const names = root.children.map((p) => p.name);
   check(new Set(names).size === names.length, `${tag} duplicate page names: ${names.filter((n, i) => names.indexOf(n) !== i).join(", ")}`);
-  check(names.slice(0, 6).join("|") === ["Cover", "About the library", "Foundations", "Icons", "———", "Components"].join("|"), `${tag} page order: ${names.slice(0, 8).join(", ")}`);
+  check(names.slice(0, 7).join("|") === ["Cover", "About the library", "Foundations", "Icons", "Create", "———", "Components"].join("|"), `${tag} page order: ${names.slice(0, 8).join(", ")}`);
   for (const d of ["———", "————", "—————", "——————", "———————", "————————"]) check(root.children.find((p) => p.name === d)?.isPageDivider, `${tag} divider ${d} missing`);
   const docs = (p) => p.children.filter((n) => n.name.startsWith("Docs / ") && n.getPluginData(T) === "1");
   const byKey = {};

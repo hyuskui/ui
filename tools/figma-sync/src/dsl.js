@@ -47,6 +47,9 @@ const EXTRA_TOKENS = {
   "market/up": [0x059669, 0x34d399], "market/down": [0xe11d48, 0xfb7185],
   // The AI composer's send button (chat.rs). Its own name, because a file's chart/4 may differ.
   send: [0x1447e6, 0x1447e6],
+  // The "Pending Setup" dot on /create's preview (examples/create/dashboard.rs): a fixed amber,
+  // hsla(38°, 92%, 50%), the one colour it doesn't take from the theme.
+  pending: [0xf59e0b, 0xf59e0b],
 };
 const CREATED_TOKENS = [];
 

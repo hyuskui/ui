@@ -136,6 +136,8 @@ function plan(components) {
   let d = 0;
   const section = (first, draw) => { out.push([divider(d++), null, "divider"]); out.push([first, draw, "page"]); };
 
+  // /create's preview first: the page to look at after re-theming the file.
+  out.push(["Create", (p) => CREATE_DASHBOARD(p), "page"]);
   section("Components", null);
   for (const e of [...UI, ...HANDMADE].sort((a, b) => a.name.localeCompare(b.name)))
     out.push([unique(e.name, "Components"), (p) => componentPage(p, e, e.handmade ? findMaster(components, e.name) : null), "page", e]);
