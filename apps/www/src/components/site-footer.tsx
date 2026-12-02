@@ -15,7 +15,7 @@ export function SiteFooter() {
           </a>
           .
         </p>
-        <p>MIT licensed. Pre-release: APIs may change.</p>
+        <p>MIT licensed.</p>
       </div>
     </footer>
   );

@@ -3,10 +3,9 @@ import Link from "next/link";
 
 import { registry } from "@/__registry__";
 import { CodeBlock, InlineCommand } from "@/components/code-block";
-import { GitHubIcon } from "@/components/github-icon";
+import { StarOnGitHub } from "@/components/github-stars";
 import { Showcase } from "@/components/showcase";
 import { isComponentPage } from "@/lib/registry-types";
-import { siteConfig } from "@/lib/utils";
 
 const features = [
   {
@@ -48,7 +47,7 @@ export default function Home() {
             className="inline-flex items-center gap-2 rounded-full border bg-background px-3 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
           >
             <span className="size-1.5 rounded-full bg-ember" />
-            Pre-release · {count} components
+            {count} components
             <ArrowRight className="size-3" />
           </Link>
           <h1 className="text-4xl font-semibold tracking-tight text-balance md:text-6xl">
@@ -73,14 +72,7 @@ export default function Home() {
             >
               Browse components
             </Link>
-            <a
-              href={siteConfig.github}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-            >
-              <GitHubIcon className="size-4" /> GitHub
-            </a>
+            <StarOnGitHub />
           </div>
         </div>
       </section>
