@@ -39,6 +39,10 @@ fn main() {
         "#[path = {:?}]\npub mod icons;\n\n",
         registry.join("icons.rs").display().to_string()
     ));
+    out.push_str(&format!(
+        "#[allow(dead_code)]\n#[path = {:?}]\npub mod touch;\n\n",
+        registry.join("touch.rs").display().to_string()
+    ));
 
     out.push_str("pub mod ui {\n");
     for (stem, path) in rust_files(&registry.join("ui")) {

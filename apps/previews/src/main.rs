@@ -39,6 +39,31 @@ fn stage_padding(name: &str) -> f32 {
     }
 }
 
+/// Set when the docs site shows this preview in its iPhone frame (`&platform=ios`, and every
+/// `ios/` demo): components lay out for touch, around the phone's status bar and home indicator.
+struct PhonePreview;
+
+impl gpui::Global for PhonePreview {}
+
+/// `&platform=ios` on the web; `previews button dark ios` natively.
+fn phone_param() -> bool {
+    #[cfg(target_family = "wasm")]
+    {
+        let search = web_sys::window()
+            .and_then(|w| w.location().search().ok())
+            .unwrap_or_default();
+        web_sys::UrlSearchParams::new_with_str(&search)
+            .ok()
+            .and_then(|q| q.get("platform"))
+            .as_deref()
+            == Some("ios")
+    }
+    #[cfg(not(target_family = "wasm"))]
+    {
+        std::env::args().nth(3).as_deref() == Some("ios")
+    }
+}
+
 /// The preview's text font. The /create page swaps it at runtime.
 struct PreviewFont(gpui::SharedString);
 
@@ -226,12 +251,16 @@ impl Render for Preview {
                 ))
                 .into_any_element(),
         };
-        let padding = stage_padding(&self.name);
+        // In the docs' iPhone frame, a desktop component's demo sits clear of the status bar and
+        // home indicator; the iOS set fills the screen itself.
+        let phone_inset = cx.has_global::<PhonePreview>() && !self.name.starts_with("ios/");
+        let padding = if phone_inset { 16.0 } else { stage_padding(&self.name) };
         let stage_box = div()
             .flex()
             .items_center()
             .justify_center()
             .p(px(padding))
+            .when(phone_inset, |this| this.pt(px(59.0 + 16.0)).pb(px(34.0 + 16.0)))
             .bg(theme.background);
         let reported = self.overlay_reported.clone();
         let toasts = self.toasts.clone();
@@ -365,9 +394,11 @@ fn run(app: gpui::Application) {
         load_fonts(cx);
         let (name, dark) = params();
         cx.set_global(if dark { Theme::dark() } else { Theme::light() });
-        if name.starts_with("ios/") {
+        if name.starts_with("ios/") || phone_param() {
             // The docs site draws an iPhone 15 Pro's status bar and home indicator over the frame.
-            cx.set_global(ios::kit::SafeAreaOverride(gpui::Edges {
+            cx.set_global(PhonePreview);
+            cx.set_global(touch::TouchMode(true));
+            cx.set_global(touch::SafeAreaOverride(gpui::Edges {
                 top: px(59.),
                 bottom: px(34.),
                 left: px(0.),

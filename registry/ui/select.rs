@@ -7,6 +7,7 @@ use gpui::{
 
 use crate::icons::{CHECK, CHEVRON_DOWN, CHEVRON_UP};
 use crate::theme::{focus_visible, ActiveTheme, FocusRing};
+use crate::touch::{is_touch, safe_area, MIN_TAP};
 use crate::ui::input::focus_ring;
 use crate::ui::popover::{
     animate_overlay, ease, focus_when_mounted, placement, return_focus, Align, Presence, Side, Transition, SLIDE_IN,
@@ -342,6 +343,9 @@ impl RenderOnce for Select {
         // Like CSS `:focus-visible`: the ring shows for keyboard use and after the form moves focus
         // here, not after a click.
         let trigger_focused = focus_visible(&trigger_focus, window, cx);
+        // On touch the list opens as a bottom sheet with 44pt rows; see `crate::touch`.
+        let touch = is_touch(cx);
+        let item_height = if touch { px(MIN_TAP) } else { ITEM_HEIGHT };
         let theme = cx.theme();
         let dark = theme.background.l < 0.5;
         let (accent, accent_fg, muted_fg, border, foreground, input) = (
@@ -387,7 +391,13 @@ impl RenderOnce for Select {
             .justify_between()
             .gap(px(6.0))
             .w(self.width)
-            .h(if self.small { px(28.0) } else { px(32.0) })
+            .h(if touch {
+                px(MIN_TAP)
+            } else if self.small {
+                px(28.0)
+            } else {
+                px(32.0)
+            })
             .pl(px(10.0))
             .pr_2()
             .rounded(if self.small {
@@ -485,7 +495,7 @@ impl RenderOnce for Select {
                         y += GROUP_PADDING;
                     }
                     tops[ix] = y;
-                    y += ITEM_HEIGHT;
+                    y += item_height;
                     let active = highlighted == Some(ix) && !option.disabled;
                     let is_selected = selected == Some(ix);
                     let hover_state = state.clone();
@@ -498,7 +508,8 @@ impl RenderOnce for Select {
                             .flex()
                             .items_center()
                             .gap(px(6.0))
-                            .h(ITEM_HEIGHT)
+                            .h(item_height)
+                            .when(touch, |this| this.text_base())
                             .pl(px(6.0))
                             .pr(px(32.0))
                             .rounded(theme.radius_md())
@@ -607,7 +618,7 @@ impl RenderOnce for Select {
             let close = set_open.clone();
             let escape = set_open.clone();
             if let Some(top) = highlighted.filter(|_| keyboard).and_then(|ix| tops.get(ix).copied()) {
-                let bottom = top + ITEM_HEIGHT;
+                let bottom = top + item_height;
                 let offset = -scroll.offset().y;
                 if top < offset {
                     scroll.set_offset(point(px(0.0), -top));
@@ -630,6 +641,8 @@ impl RenderOnce for Select {
                     .bg(theme.background)
                     .child(svg().data(data).size(px(16.0)).text_color(foreground))
             };
+            // On touch the list goes in the sheet instead of the anchored panel.
+            let (list, panel_list_touch) = if touch { (div().id("select-list-empty"), list) } else { (list, div().id("select-list-empty")) };
             let panel = div()
                 .when(open, |this| this.occlude())
                 .relative()
@@ -685,6 +698,52 @@ impl RenderOnce for Select {
                     this.child(arrow(CHEVRON_DOWN).bottom_0())
                 });
 
+            if touch {
+                // A bottom sheet over a dimmed page, like an iOS picker: tap outside to close.
+                let close = set_open.clone();
+                let chrome = px(20.0) + safe_area(window, cx).bottom.max(px(12.0));
+                let sheet_height = (content_height + chrome).min(viewport.height * 0.6);
+                let sheet = div()
+                    .occlude()
+                    .w_full()
+                    .h(sheet_height)
+                    .flex()
+                    .flex_col()
+                    .rounded_t(px(12.0))
+                    .bg(theme.background)
+                    .text_color(foreground)
+                    .pb(chrome - px(20.0))
+                    .child(
+                        div()
+                            .h(px(20.0))
+                            .flex()
+                            .justify_center()
+                            .pt(px(6.0))
+                            .child(div().w(px(36.0)).h(px(5.0)).rounded_full().bg(muted_fg.opacity(0.35))),
+                    )
+                    .child(div().flex_1().min_h_0().px_2().child(panel_list_touch));
+                let layer = div()
+                    .w(viewport.width)
+                    .h(viewport.height)
+                    .flex()
+                    .flex_col()
+                    .justify_end()
+                    .child(
+                        div()
+                            .id("select-scrim")
+                            .absolute()
+                            .inset_0()
+                            .occlude()
+                            .bg(gpui::black().opacity(0.4))
+                            .on_click(move |_, window, cx| {
+                                if let Some(close) = &close {
+                                    close(&false, window, cx);
+                                }
+                            }),
+                    )
+                    .child(animate_overlay(sheet, Side::Bottom, frame, SLIDE_IN));
+                return deferred(anchored().position(point(px(0.0), px(0.0))).child(layer)).with_priority(1);
+            }
             let anchored = if align_item {
                 let row_top = aligned_row.and_then(|ix| tops.get(ix).copied()).unwrap_or(px(0.0));
                 let wanted = bounds.top() + px(1.0) - row_top;
