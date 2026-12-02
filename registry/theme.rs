@@ -138,7 +138,7 @@ impl ActiveTheme for App {
     }
 }
 
-/// How many full-window layers (modals, sheets, drawers, toasts) drew this frame. Apps can
+/// How many full-window layers (modals, sheets, drawers, menus) drew this frame. Apps can
 /// ignore it. A host that shows a GPUI view in a smaller frame, like the docs site's previews,
 /// reads it to grow the frame to the whole page while an overlay is up.
 #[derive(Default)]

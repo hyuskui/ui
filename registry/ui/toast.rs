@@ -419,10 +419,9 @@ impl RenderOnce for Toaster {
         if animating {
             window.request_animation_frame();
         }
-        // Still up while the last toast animates out.
-        if !toasts.is_empty() {
-            crate::theme::mark_overlay(cx);
-        }
+        // Toasts don't call mark_overlay: they aren't modal, and an overlay makes a docs preview
+        // cover the whole page and lock its scroll until the toast leaves. They stay in the
+        // preview's own corner instead.
         let theme = cx.theme();
         let viewport = window.viewport_size();
         let margin = px(16.0);

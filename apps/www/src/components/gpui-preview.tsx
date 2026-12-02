@@ -34,7 +34,7 @@ export function GpuiPreview({
   // Which iframe URL has drawn its first frame; a theme change loads a new URL.
   const [readySrc, setReadySrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  // While a modal, sheet, drawer or toast is up, the frame covers the whole page like
+  // While a modal, sheet, drawer or menu is up, the frame covers the whole page like
   // shadcn's overlays do; the preview keeps drawing the demo where its box was.
   const [expanded, setExpanded] = useState(false);
   // Bumped by the re-run button: a new frame URL restarts the demo from its initial state.
