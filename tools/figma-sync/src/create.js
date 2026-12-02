@@ -34,11 +34,9 @@ const CREATE_DASHBOARD = (() => {
   function contributionHistory() {
     const values = [620, 840, 710, 1120, 960, 1000];
     const months = ["Dec", "Jan", "Feb", "Mar", "Apr", "May"];
-    const H = 136, max = Math.max(...values);
-    const bars = row({ name: "Chart", w: "fill", h: 160, gap: 8, align: "end" }, values.map((v, i) => col({ name: months[i], w: "fill", gap: 6, align: "center" }, [
-      rect(40, Math.round((v / max) * H), { fill: "chart/1", r: 4, name: "Bar" }),
-      muted(months[i], 12),
-    ])));
+    // The same Chart the gallery draws: Recharts' nice ticks (0..1200), grid lines and rounded tops.
+    // dashboard.rs gives the whole chart 160px, 30 of which are the x-axis.
+    const bars = plot({ w: CONTENT_W, h: 130, kind: "bar", categories: months, series: [{ label: "Contributions", values }], yAxis: false, legend: false });
     const tile = (l, v, d) => col({ name: `Stat / ${l}`, w: "fill", gap: 4, p: 12, r: "radius", fill: "muted" }, [
       muted(l, 12), text(v, { s: 14, wt: "SemiBold" }), muted(d, 12),
     ]);
