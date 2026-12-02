@@ -12,7 +12,7 @@ use gpui::{
     Window, WindowBackgroundAppearance, WindowBounds, WindowOptions, canvas, div, prelude::*, px, size,
 };
 
-use theme::{ActiveTheme, OverlayCount, Theme};
+use theme::{ActiveTheme, OverlayCount, Theme, ToastArea};
 
 const SANS: &str = "Geist";
 /// Space around the demo inside its frame. Blocks are whole pages and fill their frame edge to
@@ -66,13 +66,25 @@ struct Preview {
     pointer_shift: Rc<Cell<Option<PendingShift>>>,
     /// The mouse button held, from the last real pointer events, so the replay doesn't end a drag.
     pressed: Rc<Cell<Option<MouseButton>>>,
-    /// Whether the page was last told an overlay is up.
-    overlay_reported: Rc<Cell<bool>>,
+    /// What the page was last told is up: nothing, a modal overlay, or only toasts.
+    overlay_reported: Rc<Cell<Layer>>,
+    /// Where the toasts are while only toasts are up, so a pointer anywhere else can go back to
+    /// the page.
+    toasts: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// The frame height the page was last told the demo needs.
     height_reported: Rc<Cell<f32>>,
     /// Focused before anything else, so key events reach the root's Tab handler even before
     /// the user has focused a control. It isn't a tab stop itself.
     focus: FocusHandle,
+}
+
+/// What covers the page. A modal blocks it; toasts float in its corner and leave the rest of
+/// the page working.
+#[derive(Clone, Copy, PartialEq)]
+enum Layer {
+    None,
+    Modal,
+    Toasts,
 }
 
 /// A pointer replay waiting for the window to resize.
@@ -97,7 +109,8 @@ impl Preview {
             stage: None,
             pointer_shift: Rc::new(Cell::new(None)),
             pressed: Rc::new(Cell::new(None)),
-            overlay_reported: Rc::new(Cell::new(false)),
+            overlay_reported: Rc::new(Cell::new(Layer::None)),
+            toasts: Rc::new(Cell::new(None)),
             height_reported: Rc::new(Cell::new(0.0)),
             focus: cx.focus_handle(),
         }
@@ -129,13 +142,24 @@ impl Render for Preview {
         // Real pointer events: they track the held button, and a real move makes a pending
         // replay unnecessary.
         let (pending, pressed) = (self.pointer_shift.clone(), self.pressed.clone());
+        let (toasts, stage) = (self.toasts.clone(), self.stage);
         let pointer_events = canvas(
             |_, _, _| {},
             move |_, _, window, _| {
                 let (moves_pending, moves_pressed) = (pending.clone(), pressed.clone());
+                let (move_toasts, wheel_toasts) = (toasts.clone(), toasts.clone());
                 window.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, window, _| {
                     if phase != gpui::DispatchPhase::Capture {
                         return;
+                    }
+                    // While toasts float over the page, a pointer over neither the demo nor the
+                    // toasts belongs to the page, unless a drag is under way.
+                    if let (Some(area), Some(stage)) = (move_toasts.get(), stage)
+                        && event.pressed_button.is_none()
+                        && !area.contains(&event.position)
+                        && !stage.contains(&event.position)
+                    {
+                        host::report_passthrough(0.0);
                     }
                     moves_pressed.set(event.pressed_button);
                     // Only a move after the resize carries the new coordinates; one before it
@@ -145,6 +169,20 @@ impl Render for Preview {
                         .is_some_and(|pending| pending.size.is_some_and(|size| size != window.viewport_size()));
                     if resized {
                         moves_pending.set(None);
+                    }
+                });
+                // A wheel turned over the page with no move first: hand the page the pointer and
+                // the scroll, which it would otherwise lose.
+                window.on_mouse_event(move |event: &gpui::ScrollEvent, phase, _, _| {
+                    if phase != gpui::DispatchPhase::Capture {
+                        return;
+                    }
+                    if let (Some(area), Some(stage)) = (wheel_toasts.get(), stage)
+                        && !area.contains(&event.position)
+                        && !stage.contains(&event.position)
+                    {
+                        // GPUI's delta is the content's motion, the opposite of the page's scroll.
+                        host::report_passthrough(-f32::from(event.delta.pixel_delta(px(20.0)).y));
                     }
                 });
                 let downs = pressed.clone();
@@ -183,6 +221,7 @@ impl Render for Preview {
             .p(px(padding))
             .bg(theme.background);
         let reported = self.overlay_reported.clone();
+        let toasts = self.toasts.clone();
 
         div()
             .track_focus(&self.focus)
@@ -246,9 +285,23 @@ impl Render for Preview {
                     move |_, _, _, cx| {
                         let open = cx.try_global::<OverlayCount>().is_some_and(|count| count.0 > 0);
                         cx.set_global(OverlayCount(0));
-                        if open != reported.get() {
-                            reported.set(open);
-                            host::report_overlay(open);
+                        let area = cx.try_global::<ToastArea>().and_then(|area| area.0);
+                        cx.set_global(ToastArea(None));
+                        let layer = match (open, area) {
+                            (true, _) => Layer::Modal,
+                            (false, Some(_)) => Layer::Toasts,
+                            (false, None) => Layer::None,
+                        };
+                        if layer != reported.get() {
+                            reported.set(layer);
+                            host::report_overlay(layer != Layer::None, layer == Layer::Toasts);
+                        }
+                        let area = area.filter(|_| layer == Layer::Toasts);
+                        if area != toasts.get() {
+                            toasts.set(area);
+                            if let Some(area) = area {
+                                host::report_toasts(area);
+                            }
                         }
                     },
                 )
@@ -551,14 +604,49 @@ mod host {
         parent.post_message(&message, "*").ok();
     }
 
-    /// Tells the page an overlay opened or closed: `{ hyuskuiPreview: "overlay", open }`.
-    pub fn report_overlay(open: bool) {
+    /// Tells the page an overlay opened or closed: `{ hyuskuiPreview: "overlay", open, float }`.
+    /// `float` means only toasts are up: the frame covers the page but hands it the pointer
+    /// outside the demo and the toasts, and the page keeps scrolling.
+    pub fn report_overlay(open: bool, float: bool) {
         let Some(parent) = web_sys::window().and_then(|w| w.parent().ok().flatten()) else {
             return;
         };
         let message = js_sys::Object::new();
         js_sys::Reflect::set(&message, &"hyuskuiPreview".into(), &"overlay".into()).ok();
         js_sys::Reflect::set(&message, &"open".into(), &open.into()).ok();
+        js_sys::Reflect::set(&message, &"float".into(), &float.into()).ok();
+        parent.post_message(&message, "*").ok();
+    }
+
+    /// Where the floating toasts are, in the frame's coordinates:
+    /// `{ hyuskuiPreview: "toasts", x, y, w, h }`.
+    pub fn report_toasts(area: gpui::Bounds<gpui::Pixels>) {
+        let Some(parent) = web_sys::window().and_then(|w| w.parent().ok().flatten()) else {
+            return;
+        };
+        let message = js_sys::Object::new();
+        js_sys::Reflect::set(&message, &"hyuskuiPreview".into(), &"toasts".into()).ok();
+        for (key, value) in [
+            ("x", area.origin.x),
+            ("y", area.origin.y),
+            ("w", area.size.width),
+            ("h", area.size.height),
+        ] {
+            js_sys::Reflect::set(&message, &key.into(), &f32::from(value).into()).ok();
+        }
+        parent.post_message(&message, "*").ok();
+    }
+
+    /// Tells the page the pointer is over neither the demo nor the floating toasts, so the page
+    /// should take it, and scroll by `scroll` pixels if a wheel turned there:
+    /// `{ hyuskuiPreview: "passthrough", scroll }`.
+    pub fn report_passthrough(scroll: f32) {
+        let Some(parent) = web_sys::window().and_then(|w| w.parent().ok().flatten()) else {
+            return;
+        };
+        let message = js_sys::Object::new();
+        js_sys::Reflect::set(&message, &"hyuskuiPreview".into(), &"passthrough".into()).ok();
+        js_sys::Reflect::set(&message, &"scroll".into(), &scroll.into()).ok();
         parent.post_message(&message, "*").ok();
     }
 }
@@ -566,7 +654,9 @@ mod host {
 #[cfg(not(target_family = "wasm"))]
 mod host {
     pub fn listen(_: &mut gpui::Context<super::Preview>) {}
-    pub fn report_overlay(_: bool) {}
+    pub fn report_overlay(_: bool, _: bool) {}
+    pub fn report_toasts(_: gpui::Bounds<gpui::Pixels>) {}
+    pub fn report_passthrough(_: f32) {}
     pub fn report_height(_: f32) {}
 }
 

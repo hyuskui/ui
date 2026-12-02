@@ -5,7 +5,7 @@
 // Not every app uses every token.
 #![allow(dead_code)]
 
-use gpui::{hsla, px, App, FocusHandle, Global, Hsla, InteractiveElement, Pixels, WeakFocusHandle, Window};
+use gpui::{hsla, px, App, Bounds, FocusHandle, Global, Hsla, InteractiveElement, Pixels, WeakFocusHandle, Window};
 
 #[derive(Clone, Debug)]
 pub struct Theme {
@@ -158,6 +158,14 @@ impl Global for OverlayHost {}
 pub fn mark_overlay(cx: &mut App) {
     cx.default_global::<OverlayCount>().0 += 1;
 }
+
+/// Where the toasts drew this frame, in window coordinates. Apps can ignore it. A host like the
+/// docs site's previews reads it to float toasts in the page's corner while the rest of the page
+/// keeps working, since toasts, unlike a modal, don't block what's behind them.
+#[derive(Default)]
+pub struct ToastArea(pub Option<Bounds<Pixels>>);
+
+impl Global for ToastArea {}
 
 /// The control code focused with [`focus_visibly`]. Its focus ring shows even though the pointer
 /// was used last, until the next pointer press.

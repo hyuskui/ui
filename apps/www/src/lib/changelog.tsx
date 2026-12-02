@@ -41,6 +41,31 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-02",
+    title: "Previews: Toasts Float, Onchain in Crypto Elements",
+    summary:
+      "Toasts in a preview show in the page's corner without freezing the page, demos replay from one button, and Onchain moves to Crypto Elements.",
+    body: (
+      <>
+        <P>
+          A toast in a docs preview now shows in the bottom-right corner of the page, and the page keeps scrolling and
+          clicking while it is up. Before, it covered the page until the toast closed. Stacked toasts keep their
+          rounded tops.
+        </P>
+        <P>
+          Every demo replays from the button in the preview&apos;s corner; the Replay, Reset and Start over buttons
+          inside demos are gone, and the AI Elements demos play when the page opens. Chat fits its frame again,
+          Confirmation opens on the approval card, Message rises in and Inline Citation types its reply.
+        </P>
+        <P>
+          <A href="/docs/crypto-elements/onchain">Onchain</A> is now under Crypto Elements, with its API reference.{" "}
+          <A href="/docs/crypto-elements/lp-range">LP Position Range</A> names the base and quote tokens and, out of
+          range, says the position holds ETH only or USDC only.
+        </P>
+      </>
+    ),
+  },
+  {
+    date: "2026-12-02",
     title: "Docs: Breadcrumbs",
     summary: "Every docs page now shows where it sits, like Docs > AI Elements > Chat, with links back to each section.",
     body: (

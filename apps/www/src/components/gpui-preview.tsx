@@ -35,8 +35,14 @@ export function GpuiPreview({
   const [readySrc, setReadySrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   // While a modal, sheet, drawer or menu is up, the frame covers the whole page like
-  // shadcn's overlays do; the preview keeps drawing the demo where its box was.
-  const [expanded, setExpanded] = useState(false);
+  // shadcn's overlays do; the preview keeps drawing the demo where its box was. While only
+  // toasts are up ("float"), it covers the page too so they sit in the page's corner, but the
+  // page keeps scrolling and takes the pointer everywhere except over the demo and the toasts.
+  const [expanded, setExpanded] = useState<false | "modal" | "float">(false);
+  // Floating, whether the frame takes the pointer right now.
+  const [grabbing, setGrabbing] = useState(true);
+  // Where the floating toasts are, in page viewport coordinates.
+  const toasts = useRef<DOMRect | null>(null);
   // Bumped by the re-run button: a new frame URL restarts the demo from its initial state.
   const [ownRun, setRun] = useState(0);
   // The height the demo reports it needs; the box grows past `height` to fit it, like
@@ -71,21 +77,60 @@ export function GpuiPreview({
           { hyuskuiHost: { expanded: open, x: rect?.left ?? 0, y: rect?.top ?? 0, w: rect?.width ?? 0, h: rect?.height ?? 0 } },
           "*",
         );
-        setExpanded(open);
+        if (!open) toasts.current = null;
+        setGrabbing(true);
+        setExpanded(open ? (event.data.float ? "float" : "modal") : false);
+      }
+      if (state === "toasts") {
+        const { x, y, w, h } = event.data;
+        toasts.current = new DOMRect(x, y, w, h);
+      }
+      if (state === "passthrough") {
+        setGrabbing(false);
+        if (typeof event.data.scroll === "number" && event.data.scroll !== 0) window.scrollBy(0, event.data.scroll);
       }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, []);
 
-  // Lock page scrolling while the frame covers it, so the demo stays over its box.
+  // Lock page scrolling while a modal covers the page, so the demo stays over its box.
   useEffect(() => {
-    if (!expanded) return;
+    if (expanded !== "modal") return;
     const root = document.documentElement;
     const previous = root.style.overflow;
     root.style.overflow = "hidden";
     return () => {
       root.style.overflow = previous;
+    };
+  }, [expanded]);
+
+  // Floating: the page scrolls, so tell the demo where its box went, and hand the pointer back
+  // to the frame when it comes over the demo or the toasts.
+  useEffect(() => {
+    if (expanded !== "float") return;
+    const place = () => {
+      const rect = box.current?.getBoundingClientRect();
+      if (!rect) return;
+      frame.current?.contentWindow?.postMessage(
+        { hyuskuiHost: { expanded: true, x: rect.left, y: rect.top, w: rect.width, h: rect.height } },
+        "*",
+      );
+    };
+    const inside = (rect: DOMRect | null | undefined, x: number, y: number) =>
+      !!rect && x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+    const onMove = (event: PointerEvent) => {
+      if (inside(box.current?.getBoundingClientRect(), event.clientX, event.clientY) || inside(toasts.current, event.clientX, event.clientY)) {
+        setGrabbing(true);
+      }
+    };
+    window.addEventListener("scroll", place, { passive: true, capture: true });
+    window.addEventListener("resize", place);
+    document.addEventListener("pointermove", onMove);
+    return () => {
+      window.removeEventListener("scroll", place, { capture: true });
+      window.removeEventListener("resize", place);
+      document.removeEventListener("pointermove", onMove);
     };
   }, [expanded]);
 
@@ -104,7 +149,7 @@ export function GpuiPreview({
           src={src}
           title={`${name} preview`}
           // A matching color-scheme keeps the browser from painting the frame opaque.
-          style={{ colorScheme: theme }}
+          style={{ colorScheme: theme, pointerEvents: expanded === "float" && !grabbing ? "none" : undefined }}
           className={
             expanded
               ? "fixed inset-0 z-[100] h-screen w-screen border-0"

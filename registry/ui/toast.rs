@@ -7,7 +7,7 @@ use std::{
 };
 
 use gpui::{
-    anchored, deferred, div, point, prelude::*, px, svg, Anchor, AnimationExt, AnyElement, App,
+    anchored, canvas, deferred, div, point, prelude::*, px, svg, Anchor, AnimationExt, AnyElement, App,
     ClickEvent, FontWeight, Global, Hsla, Pixels, SharedString, SpringAnimation, SpringConfig,
     TimedTransformation, Transformation, Window,
 };
@@ -419,9 +419,8 @@ impl RenderOnce for Toaster {
         if animating {
             window.request_animation_frame();
         }
-        // Toasts don't call mark_overlay: they aren't modal, and an overlay makes a docs preview
-        // cover the whole page and lock its scroll until the toast leaves. They stay in the
-        // preview's own corner instead.
+        // Toasts don't call mark_overlay: they aren't modal. They report a ToastArea instead, so a
+        // docs preview can float them in the page's corner without blocking the page.
         let theme = cx.theme();
         let viewport = window.viewport_size();
         let margin = px(16.0);
@@ -452,8 +451,18 @@ impl RenderOnce for Toaster {
         rows.reverse();
 
         let showing = !rows.is_empty();
+        // Tells a host where the toasts are; see `ToastArea`.
+        let area = canvas(
+            |bounds, _, cx| cx.default_global::<crate::theme::ToastArea>().0 = Some(bounds),
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full();
         let stack = div()
             .id("toaster")
+            .when(showing, |this| this.child(area))
             // Blocks the page behind the toasts; the cards themselves don't, so hovering any of
             // them still reaches this stack's hover handler. With no toasts it lets clicks through.
             .when(showing, |this| this.occlude())
