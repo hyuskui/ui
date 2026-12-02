@@ -1,100 +1,70 @@
-// Entry point: builds the Icons page, adds the missing registry/ui components to the Components
-// page, and draws the AI Elements, Crypto Elements, Forms, Blocks and Charts pages. Safe to re-run:
-// it replaces only what it drew before.
+// Entry point. Lays the file out like shadcn/ui's community Figma kit: Cover, About the library,
+// Foundations and Icons, then a divider and one docs page per component, and the same for AI
+// Elements, Crypto Elements, Forms, Blocks and Charts. Safe to re-run: it replaces only what it drew.
 
-const GAP = 120; // vertical space between components on a page
-const X = 240; // components start here; titles sit at x = 0, like the hand-made ones
+// Drawn by hand in the file, on the Components page. The plugin never moves, redraws or deletes
+// them; their pages show instances of them.
+const HANDMADE = [
+  { name: "Alert", file: "alert", desc: "A callout for a message that needs the user's attention." },
+  { name: "Avatar", file: "avatar", desc: "An image for a person, with initials while it loads or if it fails." },
+  { name: "Badge", file: "badge", desc: "A small label for a status or a count." },
+  { name: "Button", file: "button", desc: "A button, or something that looks like one." },
+  { name: "Card", file: "card", desc: "A surface with a header, content and footer." },
+  { name: "Checkbox", file: "checkbox", desc: "A control to turn an option on or off." },
+  { name: "Input", file: "input", desc: "A text field." },
+  { name: "Switch", file: "switch", desc: "A control to switch a setting on or off." },
+].map((e) => ({ ...e, handmade: true }));
+
+const CHART_TYPES = [["area", "Area Charts"], ["bar", "Bar Charts"], ["line", "Line Charts"], ["pie", "Pie Charts"], ["radar", "Radar Charts"],
+  ["radial", "Radial Charts"], ["tooltip", "Chart Tooltips"], ["orderbook", "Order Book"], ["portfolio", "Portfolio Chart"]];
+
+const PAGE_TAG = "page"; // pluginData TAG on a page the plugin created and owns
+// Pages older runs drew whole before they were tagged: owned too.
+const LEGACY_OWNED = new Set(["AI Elements", "Crypto Elements", "Forms", "Blocks", "Charts"]);
+// Real Figma dividers: a page named with only em dashes. Each needs its own name.
+const divider = (i) => "—".repeat(3 + i);
+const isDivider = (p) => p.isPageDivider === true || /^[—–*\s-]+$/.test(p.name);
+// The plugin draws an owned page whole, so anything on it that isn't tagged is a leftover from a
+// failed build. Components (hand-made masters), Icons and every page it didn't create are not owned.
+const isOwned = (p) => !isDivider(p) && p.name !== "Components" && p.name !== "Icons" && (p.getPluginData(TAG) === PAGE_TAG || LEGACY_OWNED.has(p.name));
 
 function tagged(page) {
   return page.children.filter((n) => n.getPluginData(TAG) === "1");
 }
 
-async function pageNamed(name, after) {
-  let page = figma.root.children.find((p) => p.name === name);
+async function pageNamed(name, own = true) {
+  let page = figma.root.children.find((p) => p.name === name && !isDivider(p));
   if (!page) {
     page = figma.createPage();
     page.name = name;
-    if (after) {
-      const ix = figma.root.children.indexOf(after);
-      if (ix >= 0) figma.root.insertChild(ix + 1, page);
-    }
-  }
+    if (own) page.setPluginData(TAG, PAGE_TAG);
+  } else if (own && LEGACY_OWNED.has(name)) page.setPluginData(TAG, PAGE_TAG);
   await page.loadAsync();
   return page;
 }
 
-function label(page, title, file, y) {
-  const t = figma.createText();
-  t.fontName = { family: FONT, style: "SemiBold" };
-  t.characters = title; t.fontSize = 20; t.name = title;
-  t.fills = [paint("foreground")];
-  const s = figma.createText();
-  s.fontName = { family: MONO, style: "Regular" };
-  s.characters = file; s.fontSize = 12; s.name = file;
-  s.fills = [paint("muted_foreground")];
-  for (const n of [t, s]) { page.appendChild(n); n.setPluginData(TAG, "1"); }
-  t.x = 0; t.y = y; s.x = 0; s.y = y + 30;
-}
-
-// The docs show every pattern inside a white, bordered preview box. Without it a pattern floats on
-// the gray canvas and fills like the user's message bubble (muted) vanish into it.
-const PAD = 48;
-function previewBox(page, node, y) {
-  const f = figma.createFrame();
-  page.appendChild(f);
-  f.name = `Preview / ${node.name}`;
-  f.layoutMode = "VERTICAL";
-  f.primaryAxisAlignItems = "CENTER";
-  f.counterAxisAlignItems = "CENTER";
-  f.paddingTop = f.paddingBottom = f.paddingLeft = f.paddingRight = PAD;
-  f.fills = [paint("background")];
-  f.strokes = [paint("border")];
-  setRadius(f, "radius-md");
-  f.appendChild(node);
-  f.layoutSizingHorizontal = "HUG";
-  f.layoutSizingVertical = "HUG";
-  f.x = X; f.y = y;
-  f.setPluginData(TAG, "1");
-  return f;
-}
-
-/** Builds one registry entry as a component or a component set on `page` at `y`; returns its height. */
-function place(page, entry, dir, y, boxed) {
-  let node;
-  if (entry.variants) {
-    const comps = Object.entries(entry.variants).map(([variant, build]) => {
-      const f = build();
-      const c = figma.createComponentFromNode(f);
-      c.name = variant;
-      return c;
-    });
-    for (const c of comps) page.appendChild(c);
-    node = figma.combineAsVariants(comps, page);
-    node.layoutMode = "HORIZONTAL";
-    node.itemSpacing = 32;
-    node.paddingTop = node.paddingBottom = node.paddingLeft = node.paddingRight = 24;
-    node.counterAxisAlignItems = "MIN";
-    node.layoutSizingHorizontal = "HUG";
-    node.layoutSizingVertical = "HUG";
-    node.strokes = [paint("border")];
-    node.dashPattern = [6, 4];
-    setRadius(node, "radius-md");
-  } else {
-    const f = entry.build();
-    page.appendChild(f);
-    node = figma.createComponentFromNode(f);
+function dividerNamed(name) {
+  let page = figma.root.children.find((p) => p.name === name);
+  if (!page) {
+    if (typeof figma.createPageDivider === "function") page = figma.createPageDivider(name);
+    else { page = figma.createPage(); page.name = name; } // Figma draws an all-dash name as a divider
+    try { page.setPluginData(TAG, PAGE_TAG); } catch (e) { /* dividers may not hold plugin data */ }
   }
-  node.name = entry.name;
-  node.description = `${entry.desc}\n\nSource: registry/${dir}/${entry.file}.rs · https://ui.hyuskui.com`;
-  label(page, entry.name, `${dir}/${entry.file}.rs`, y);
-  if (boxed) return Math.max(previewBox(page, node, y).height, 50);
-  node.x = X; node.y = y;
-  node.setPluginData(TAG, "1");
-  return Math.max(node.height, 50);
+  return page;
 }
 
-async function buildIcons(after) {
-  const page = await pageNamed("Icons", after);
+/** Moves `page` right after `prev` in the page list. */
+function moveAfter(page, prev) {
+  const kids = figma.root.children;
+  if (kids.indexOf(page) === kids.indexOf(prev) + 1) return;
+  // Moving a page forward is ambiguous (is the index counted before or after taking it out?), so
+  // send it to the end first; from there, inserting after `prev` means the same either way.
+  if (kids.indexOf(page) < kids.indexOf(prev)) figma.root.appendChild(page);
+  figma.root.insertChild(figma.root.children.indexOf(prev) + 1, page);
+}
+
+async function buildIcons() {
+  const page = await pageNamed("Icons", false);
   const existing = {};
   for (const c of page.findAllWithCriteria({ types: ["COMPONENT"] })) existing[c.name] = c;
   let i = 0, made = 0;
@@ -119,95 +89,145 @@ async function buildIcons(after) {
       page.appendChild(comp);
       made++;
     }
-    comp.x = X + (i % 16) * 56; comp.y = 80 + Math.floor(i / 16) * 56;
+    comp.x = 240 + (i % 16) * 56; comp.y = 80 + Math.floor(i / 16) * 56;
     ICON_COMPONENTS[name] = comp;
     i++;
   }
-  if (!page.children.some((n) => n.type === "TEXT" && n.name === "Icons")) label(page, "Icons", "icons.rs", 0);
-  return { page, made, total: i };
-}
-
-async function buildSection(page, entries, dir, startY, boxed = false) {
-  for (const n of tagged(page)) if (!(n.type === "COMPONENT" && n.name.startsWith("Icon/"))) n.remove();
-  let y = startY;
-  const failed = [];
-  for (const entry of entries) {
-    // Figma keeps every node made on the open page; a build that throws halfway would leave its
-    // parts there, untagged, for good.
-    const before = new Set([...figma.currentPage.children, ...page.children]);
-    try { y += place(page, entry, dir, y, boxed) + GAP; }
-    catch (e) {
-      failed.push(`${entry.name}: ${e.message}`);
-      for (const p of new Set([figma.currentPage, page])) for (const n of [...p.children]) if (!before.has(n) && n.getPluginData(TAG) !== "1") n.remove();
-    }
+  if (!page.children.some((n) => n.type === "TEXT" && n.name === "Icons")) {
+    const t = text("Icons", { s: 20, wt: "SemiBold" });
+    page.appendChild(t);
+    t.setPluginData(TAG, "1");
   }
-  return { count: entries.length - failed.length, failed };
+  return { page, made, total: i };
 }
 
 // Earlier runs (up to 2 Dec 2026) built Transaction Status's unused states too. Figma left those nodes at
 // 0,0 on whatever page was open, untagged, so re-runs never removed them. Only these exact
 // frames, still at 0,0 and untagged, are removed: nothing anyone drew by hand.
 const LEFTOVERS = new Set(["Toast", "Badge / 1 of 3", "Badge / Confirmed", "Badge / Failed"]);
-// The plugin draws these pages whole, so anything on them it didn't tag is a leftover: older runs
-// left half-built entries there when a build failed. Don't draw on these pages by hand.
-const OWNED = new Set(["AI Elements", "Crypto Elements", "Forms", "Blocks", "Charts"]);
 async function removeLeftovers() {
   let n = 0;
   for (const page of figma.root.children) {
+    if (isDivider(page)) continue;
     await page.loadAsync();
+    const owned = isOwned(page);
     for (const node of [...page.children]) {
       if (node.getPluginData(TAG) === "1") continue;
-      if (OWNED.has(page.name) || (node.type === "FRAME" && LEFTOVERS.has(node.name) && node.x === 0 && node.y === 0)) { node.remove(); n++; }
+      if (owned || (node.type === "FRAME" && LEFTOVERS.has(node.name) && node.x === 0 && node.y === 0)) { node.remove(); n++; }
     }
   }
   return n;
 }
 
+/** The hand-made master for `name` on the Components page: an untagged component set or component. */
+function findMaster(components, name) {
+  const want = name.toLowerCase();
+  return components.findAll((n) => n.getPluginData(TAG) !== "1" && n.name.trim().toLowerCase() === want &&
+    (n.type === "COMPONENT_SET" || (n.type === "COMPONENT" && (!n.parent || n.parent.type !== "COMPONENT_SET"))))[0] || null;
+}
+
+/** Every page in order after Foundations: [name, draw(page) or null, kind]. */
+function plan(components) {
+  const used = new Set(["Cover", "About the library", "Foundations", "Icons", "Components"]);
+  const unique = (name, section) => { const n = used.has(name) ? `${name} (${section})` : name; used.add(n); return n; };
+  const out = [];
+  let d = 0;
+  const section = (first, draw) => { out.push([divider(d++), null, "divider"]); out.push([first, draw, "page"]); };
+
+  section("Components", null);
+  for (const e of [...UI, ...HANDMADE].sort((a, b) => a.name.localeCompare(b.name)))
+    out.push([unique(e.name, "Components"), (p) => componentPage(p, e, e.handmade ? findMaster(components, e.name) : null), "page", e]);
+
+  const elements = (title, entries, dir, path, desc) => {
+    const names = entries.map((e) => unique(e.name, title));
+    section(title, (p) => indexPage(p, { title, desc, url: `${SITE}/docs/${path}`, items: entries.map((e, i) => [names[i], e.desc]) }));
+    entries.forEach((e, i) => out.push([names[i], (p) => elementPage(p, e, dir, `${SITE}/docs/${path}/${slugOf(e.file)}`), "page", e]));
+  };
+  elements("AI Elements", AI, "examples/ai", "ai-elements", "Patterns for agent and chat interfaces, each in the state its demo ends on.");
+  elements("Crypto Elements", CRYPTO, "examples/crypto", "crypto-elements", "Patterns for wallets, swaps, bridges and DeFi positions.");
+
+  section("Forms", (p) => sectionPage(p, { title: "Forms", url: `${SITE}/docs/forms`, entries: FORMS, dir: "examples/form",
+    desc: "Form state, validation and async actions, built on Field and Input. Demos that show a validation error are component sets with State=Default and State=Error." }));
+  section("Blocks", (p) => sectionPage(p, { title: "Blocks", url: `${SITE}/blocks`, entries: BLOCKS, dir: "examples/blocks", bare: true,
+    desc: "Whole screens at the site's preview size, 1336 × 800. Images are placeholder rectangles filled with muted." }));
+
+  const types = CHART_TYPES.map(([type, title]) => [type, unique(title, "Charts"), CHARTS.filter((c) => c.file.split("_")[0] === type)]).filter((t) => t[2].length);
+  const other = CHARTS.filter((c) => !types.some((t) => t[2].includes(c)));
+  if (other.length) throw new Error(`Charts without a type page: ${other.map((c) => c.file).join(", ")}`);
+  section("Charts", (p) => indexPage(p, { title: "Charts", url: `${SITE}/charts`, desc: "Charts drawn natively in GPUI, filled with chart/1 to chart/5.",
+    items: types.map(([, name, list]) => [name, `${list.length} charts`]) }));
+  for (const [type, name, list] of types)
+    out.push([name, (p) => sectionPage(p, { title: name, url: `${SITE}/charts/${type}`, entries: list, dir: "examples/charts",
+      desc: `The ${name.toLowerCase()} from the /charts gallery.` }), "page"]);
+  return out;
+}
+
 async function run() {
   await loadTokens();
   const leftovers = await removeLeftovers();
-  // Work from a page the plugin owns, so anything a build leaves behind lands where the next run
-  // clears it, never on the hand-made Cover, Foundations or Components.
-  const home = figma.root.children.find((p) => p.name === "AI Elements");
-  if (home) await figma.setCurrentPageAsync(home);
-  const components = figma.root.children.find((p) => p.name === "Components");
+  const root = figma.root;
+  const components = root.children.find((p) => p.name === "Components" && !isDivider(p));
   if (!components) throw new Error('No "Components" page. Run this in the hyuskui design file.');
   await components.loadAsync();
-
-  const icons = await buildIcons(components);
-
-  // Below the hand-made components, which the plugin never touches.
+  // The old generated components went below the hand-made ones; their pages replace them.
   for (const n of tagged(components)) n.remove();
-  const bottom = components.children.reduce((m, n) => Math.max(m, n.y + n.height), 0);
-  const ui = await buildSection(components, UI, "ui", bottom + 200);
 
-  const aiPage = await pageNamed("AI Elements", icons.page);
-  const ai = await buildSection(aiPage, AI, "examples/ai", 0, true);
+  // Work from a page the plugin owns, so anything a build leaves behind lands where the next run
+  // clears it, never on the hand-made Cover, Foundations or Components.
+  const home = await pageNamed("AI Elements");
+  await figma.setCurrentPageAsync(home);
 
-  // Each page goes right after the one before it.
-  const counts = { ui: ui.count, ai: ai.count };
-  const failed = [...ui.failed, ...ai.failed];
-  let prev = aiPage;
-  for (const [key, title, entries, dir] of [
-    ["crypto", "Crypto Elements", CRYPTO, "examples/crypto"],
-    ["forms", "Forms", FORMS, "examples/form"],
-    ["blocks", "Blocks", BLOCKS, "examples/blocks"],
-    ["charts", "Charts", CHARTS, "examples/charts"],
-  ]) {
-    const page = await pageNamed(title, prev);
-    const r = await buildSection(page, entries, dir, 0, key !== "blocks");
-    counts[key] = r.count;
-    failed.push(...r.failed);
-    prev = page;
+  const icons = await buildIcons();
+  const about = await pageNamed("About the library");
+  const items = plan(components);
+  const pages = [];
+  for (const [name, draw, kind] of items)
+    pages.push(kind === "divider" ? dividerNamed(name) : name === "Components" ? components : await pageNamed(name));
+
+  // Order: Cover, About the library, Foundations, Icons, then the sections.
+  const cover = root.children.find((p) => p.name === "Cover");
+  const foundations = root.children.find((p) => p.name === "Foundations");
+  if (cover) moveAfter(about, cover);
+  let prev = foundations || about;
+  for (const p of [icons.page, ...pages]) { moveAfter(p, prev); prev = p; }
+
+  const failed = [];
+  const draw = (page, fn, label) => {
+    for (const n of tagged(page)) n.remove();
+    // Figma keeps every node made on the open page; a build that throws halfway would leave its
+    // parts there, untagged, for good.
+    const before = new Set([...figma.currentPage.children, ...page.children]);
+    try { fn(page); return true; }
+    catch (e) {
+      failed.push(`${label}: ${e.message}`);
+      for (const p of new Set([figma.currentPage, page])) for (const n of [...p.children]) if (!before.has(n) && n.getPluginData(TAG) !== "1") n.remove();
+      return false;
+    }
+  };
+  draw(about, aboutPage, "About the library");
+  let drawn = 0;
+  items.forEach(([name, fn], i) => { if (fn && draw(pages[i], fn, name)) drawn++; });
+
+  // Generated pages no longer in the plan (a component that left the registry, say). A page is
+  // removed only if everything on it is the plugin's own; anything else is kept and reported.
+  const keep = new Set([...pages, about, icons.page, home]);
+  const stale = [];
+  let removed = 0;
+  for (const p of [...root.children]) {
+    if (keep.has(p) || p === figma.currentPage || p.getPluginData(TAG) !== PAGE_TAG) continue;
+    if (!isDivider(p)) await p.loadAsync();
+    if ((p.children || []).every((n) => n.getPluginData(TAG) === "1")) { p.remove(); removed++; } else stale.push(p.name);
   }
 
-  const msg = `hyuskui: ${icons.made} new icons, ${counts.ui} components, ${counts.ai} AI elements, ${counts.crypto} crypto elements, ` +
-    `${counts.forms} forms, ${counts.blocks} blocks, ${counts.charts} charts` +
-    (CREATED_TOKENS.length ? `; added variables ${CREATED_TOKENS.join(", ")}` : "") + (leftovers ? `; removed ${leftovers} stray nodes` : "") + (failed.length ? `, ${failed.length} failed` : "");
+  const vars = `palette ${VARS_ADDED.palette} new, ${VARS_ADDED.aliased} aliased, spacing ${VARS_ADDED.spacing}, radius ${VARS_ADDED.radius}, typography ${VARS_ADDED.typography}`;
+  const msg = `hyuskui: ${icons.made} new icons, ${drawn} pages drawn; variables: ${vars}` +
+    (CREATED_TOKENS.length ? `; added ${CREATED_TOKENS.join(", ")}` : "") + (leftovers ? `; removed ${leftovers} stray nodes` : "") +
+    (removed ? `; removed ${removed} old pages` : "") + (stale.length ? `; kept old pages with hand-made work: ${stale.join(", ")}` : "") +
+    (failed.length ? `, ${failed.length} failed` : "");
   if (failed.length) console.error(failed.join("\n"));
   figma.notify(msg, { timeout: 8000 });
-  await figma.setCurrentPageAsync(aiPage);
-  return { icons: icons.made, ...counts, created: CREATED_TOKENS, failed };
+  await figma.setCurrentPageAsync(about);
+  return { icons: icons.made, drawn, created: CREATED_TOKENS, failed, stale };
 }
 
 run().then((r) => figma.closePlugin(r.failed.length ? `Done with ${r.failed.length} failures; see the console.` : undefined))

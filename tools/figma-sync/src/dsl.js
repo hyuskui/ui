@@ -11,14 +11,16 @@ const sizing = new WeakMap(); // node -> {w, h} to apply once the node has a par
 const THEMES = [];
 
 async function loadTokens() {
-  const cols = await figma.variables.getLocalVariableCollectionsAsync();
+  const cols = [...(await figma.variables.getLocalVariableCollectionsAsync())];
+  const byHex = await ensurePalette(cols);
+  await ensureScales(cols);
   for (const name of ["Theme / Light", "Theme / Dark"]) {
     const col = cols.find((c) => c.name === name);
     if (!col) continue;
     const vars = {};
     for (const id of col.variableIds) {
       const v = await figma.variables.getVariableByIdAsync(id);
-      if (v) vars[v.name] = v;
+      if (v) { vars[v.name] = v; VAR_BY_ID[v.id] = v; }
     }
     THEMES.push({ col, vars });
   }
@@ -31,6 +33,7 @@ async function loadTokens() {
     }
   }
   await ensureTokens(cols);
+  aliasThemes(byHex);
   for (const style of ["Regular", "Medium", "SemiBold", "Bold"]) await figma.loadFontAsync({ family: FONT, style });
   for (const style of ["Regular", "Medium"]) await figma.loadFontAsync({ family: MONO, style });
 }
@@ -83,8 +86,8 @@ function tint(token, opacity) {
     if (!src) continue;
     const v = t.vars[name] || figma.variables.createVariable(name, t.col, "COLOR");
     for (const m of t.col.modes) {
-      const c = (src.valuesByMode || {})[m.modeId];
-      const base = c && "r" in c ? c : { r: 0, g: 0, b: 0, a: 1 };
+      // The token may alias a Palette colour; copy the colour it resolves to.
+      const base = resolveColor(src, m.modeId) || { r: 0, g: 0, b: 0, a: 1 };
       v.setValueForMode(m.modeId, { r: base.r, g: base.g, b: base.b, a: (base.a ?? 1) * opacity });
     }
     t.vars[name] = v;
