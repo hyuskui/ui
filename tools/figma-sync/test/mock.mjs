@@ -181,7 +181,9 @@ for (const extraVars of [true, false]) {
   const { root, closed, errors, created } = await simulate({ extraVars });
   const tag = extraVars ? "[with chart vars]" : "[without chart vars]";
   const page = (name) => root.children.find((p) => p.name === name);
-  const comps = (name) => page(name)?.children.filter((n) => n.type === "COMPONENT" || n.type === "COMPONENT_SET") ?? [];
+  const isComp = (n) => n.type === "COMPONENT" || n.type === "COMPONENT_SET";
+  // Patterns sit inside a "Preview / <name>" frame, as on the docs site.
+  const comps = (name) => (page(name)?.children ?? []).flatMap((n) => isComp(n) ? [n] : n.name?.startsWith("Preview / ") ? n.children.filter(isComp) : []);
 
   check(closed === "ok", `${tag} closePlugin: ${closed}\n  ${errors.join("\n  ")}`);
   if (!extraVars) check(created.length === 14, `${tag} expected 7 variables added to both theme collections, got ${created.join(", ")}`);

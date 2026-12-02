@@ -36,8 +36,30 @@ function label(page, title, file, y) {
   t.x = 0; t.y = y; s.x = 0; s.y = y + 30;
 }
 
+// The docs show every pattern inside a white, bordered preview box. Without it a pattern floats on
+// the gray canvas and fills like the user's message bubble (muted) vanish into it.
+const PAD = 48;
+function previewBox(page, node, y) {
+  const f = figma.createFrame();
+  page.appendChild(f);
+  f.name = `Preview / ${node.name}`;
+  f.layoutMode = "VERTICAL";
+  f.primaryAxisAlignItems = "CENTER";
+  f.counterAxisAlignItems = "CENTER";
+  f.paddingTop = f.paddingBottom = f.paddingLeft = f.paddingRight = PAD;
+  f.fills = [paint("background")];
+  f.strokes = [paint("border")];
+  setRadius(f, "radius-md");
+  f.appendChild(node);
+  f.layoutSizingHorizontal = "HUG";
+  f.layoutSizingVertical = "HUG";
+  f.x = X; f.y = y;
+  f.setPluginData(TAG, "1");
+  return f;
+}
+
 /** Builds one registry entry as a component or a component set on `page` at `y`; returns its height. */
-function place(page, entry, dir, y) {
+function place(page, entry, dir, y, boxed) {
   let node;
   if (entry.variants) {
     const comps = Object.entries(entry.variants).map(([variant, build]) => {
@@ -64,9 +86,10 @@ function place(page, entry, dir, y) {
   }
   node.name = entry.name;
   node.description = `${entry.desc}\n\nSource: registry/${dir}/${entry.file}.rs · https://ui.hyuskui.com`;
+  label(page, entry.name, `${dir}/${entry.file}.rs`, y);
+  if (boxed) return Math.max(previewBox(page, node, y).height, 50);
   node.x = X; node.y = y;
   node.setPluginData(TAG, "1");
-  label(page, entry.name, `${dir}/${entry.file}.rs`, y);
   return Math.max(node.height, 50);
 }
 
@@ -104,12 +127,12 @@ async function buildIcons(after) {
   return { page, made, total: i };
 }
 
-async function buildSection(page, entries, dir, startY) {
+async function buildSection(page, entries, dir, startY, boxed = false) {
   for (const n of tagged(page)) if (!(n.type === "COMPONENT" && n.name.startsWith("Icon/"))) n.remove();
   let y = startY;
   const failed = [];
   for (const entry of entries) {
-    try { y += place(page, entry, dir, y) + GAP; }
+    try { y += place(page, entry, dir, y, boxed) + GAP; }
     catch (e) { failed.push(`${entry.name}: ${e.message}`); }
   }
   return { count: entries.length - failed.length, failed };
@@ -129,7 +152,7 @@ async function run() {
   const ui = await buildSection(components, UI, "ui", bottom + 200);
 
   const aiPage = await pageNamed("AI Elements", icons.page);
-  const ai = await buildSection(aiPage, AI, "examples/ai", 0);
+  const ai = await buildSection(aiPage, AI, "examples/ai", 0, true);
 
   // Each page goes right after the one before it.
   const counts = { ui: ui.count, ai: ai.count };
@@ -142,7 +165,7 @@ async function run() {
     ["charts", "Charts", CHARTS, "examples/charts"],
   ]) {
     const page = await pageNamed(title, prev);
-    const r = await buildSection(page, entries, dir, 0);
+    const r = await buildSection(page, entries, dir, 0, key !== "blocks");
     counts[key] = r.count;
     failed.push(...r.failed);
     prev = page;
