@@ -56,22 +56,34 @@ impl Render for LpRangePattern {
         let theme = cx.theme().clone();
         let (min_cents, max_cents) = (edge_cents(self.min), edge_cents(self.max));
         let price = PRICES_CENTS[self.price];
-        // Inclusive of the lower bound, exclusive of the upper, like a tick range. Outside it the
-        // position holds one token only: below the range all base (it sells as the price rises
-        // into the range), above it all quote.
+        // A price on either bound counts as in range. Outside it the position holds one token
+        // only: below the range all base (it sells as the price rises into the range), above it
+        // all quote.
         let below = price < min_cents;
-        let above = price >= max_cents;
+        let above = price > max_cents;
         let in_range = !below && !above;
+        // Inside the range, liquidity below the price is held as the quote token and liquidity
+        // above it as the base token, so the bars take those tokens' colors.
+        let palette = crate::ui::chart::palette(cx);
+        let (base_color, quote_color) = (palette[0], palette[3]);
+        let price_edge = (price - LOW_CENTS) / STEP_CENTS;
+        // What the position holds: quote for the part of the range below the price, base for the
+        // part above. A price on a bound is in range with one token only.
+        let holds_quote = (self.min as u128) < price_edge;
+        let holds_base = (self.max as u128) > price_edge;
         let price_fraction = (price - LOW_CENTS) as f32 / (STEP_CENTS * BUCKETS as u128) as f32;
         let tallest = LIQUIDITY.iter().copied().max().unwrap_or(1).max(1) as f32;
 
         let bars = LIQUIDITY.iter().enumerate().map(|(ix, &liquidity)| {
             let inside = ix >= self.min && ix < self.max;
-            div()
-                .flex_1()
-                .h(relative(liquidity as f32 / tallest))
-                .rounded_t(px(2.0))
-                .bg(if inside { theme.foreground.opacity(0.75) } else { theme.muted_foreground.opacity(0.3) })
+            let color = if !inside {
+                theme.muted_foreground.opacity(0.3)
+            } else if (ix as u128) < price_edge {
+                quote_color
+            } else {
+                base_color
+            };
+            div().flex_1().h(relative(liquidity as f32 / tallest)).rounded_t(px(2.0)).bg(color)
         });
 
         let histogram = div()
@@ -88,8 +100,23 @@ impl Render for LpRangePattern {
                     .bottom_0()
                     .left(relative(price_fraction))
                     .w(px(2.0))
-                    .bg(if in_range { theme.ring } else { theme.destructive }),
+                    .bg(theme.foreground),
             );
+        let swatch = |color: gpui::Hsla, label: String| {
+            div()
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .child(div().size(px(8.0)).rounded(px(2.0)).bg(color))
+                .child(label)
+        };
+        let legend = div()
+            .flex()
+            .gap_4()
+            .text_xs()
+            .text_color(theme.muted_foreground)
+            .child(swatch(quote_color, format!("{QUOTE}, below the price")))
+            .child(swatch(base_color, format!("{BASE}, above the price")));
 
         let stepper = |id: &'static str, label: &'static str, cents: u128, edge: usize, is_min: bool| {
             let (lo, hi) = if is_min { (0, self.max - 1) } else { (self.min + 1, BUCKETS) };
@@ -165,13 +192,26 @@ impl Render for LpRangePattern {
                                 format_bps(FEE_TIER_BPS)
                             ))),
                     )
-                    .child(if in_range {
-                        Badge::new("In range").variant(BadgeVariant::Secondary)
-                    } else if below {
-                        Badge::new(format!("{BASE} only")).variant(BadgeVariant::Destructive)
-                    } else {
-                        Badge::new(format!("{QUOTE} only")).variant(BadgeVariant::Destructive)
-                    }),
+                    // Whether the position earns, then which tokens it holds. Holding one token is
+                    // a normal single-sided position, not an error.
+                    .child(
+                        div()
+                            .flex()
+                            .gap_1p5()
+                            .child(if in_range {
+                                Badge::new("In range").variant(BadgeVariant::Secondary)
+                            } else {
+                                Badge::new("Out of range").variant(BadgeVariant::Outline)
+                            })
+                            .child(
+                                Badge::new(match (holds_base, holds_quote) {
+                                    (true, false) => format!("{BASE} only"),
+                                    (false, true) => format!("{QUOTE} only"),
+                                    _ => format!("{BASE} + {QUOTE}"),
+                                })
+                                .variant(BadgeVariant::Outline),
+                            ),
+                    ),
             )
             .child(
                 div()
@@ -182,6 +222,7 @@ impl Render for LpRangePattern {
                     .child(div().font_weight(FontWeight::MEDIUM).child(format!("{} {QUOTE} per {BASE}", format_usd_cents(price)))),
             )
             .child(histogram)
+            .child(legend)
             .child(
                 Slider::new("range", self.min as f32)
                     .values([self.min as f32, self.max as f32])
@@ -215,12 +256,12 @@ impl Render for LpRangePattern {
                     .text_xs()
                     .text_color(theme.muted_foreground)
                     .gap_3()
-                    .child(div().flex_1().child(if in_range {
-                        format!("Earning fees. You deposit both {BASE} and {QUOTE}.")
-                    } else if below {
-                        format!("Below range, not earning fees. You deposit {BASE} only.")
-                    } else {
-                        format!("Above range, not earning fees. You deposit {QUOTE} only.")
+                    .child(div().flex_1().child(match (in_range, holds_base, holds_quote) {
+                        (true, true, true) => format!("Earning fees. You deposit both {BASE} and {QUOTE}."),
+                        (true, true, false) => format!("Earning fees. You deposit {BASE} only."),
+                        (true, _, _) => format!("Earning fees. You deposit {QUOTE} only."),
+                        _ if below => format!("Below range, not earning fees. You deposit {BASE} only."),
+                        _ => format!("Above range, not earning fees. You deposit {QUOTE} only."),
                     }))
                     .child(
                         Button::new("move", "Move price").style(ButtonStyle::NewYork)

@@ -63,16 +63,13 @@ export default async function CryptoElementPage({ params }: PageProps<"/docs/cry
               .
             </P>
           )}
-        </Step>
-        {element.crates.length > 0 && (
-          <Step title="Add the crates">
-            <InlineCommand command={cargoAdd(element.crates)} />
+          {element.crates.length > 0 && (
             <P>
-              <Code>onchain.rs</Code> hashes addresses with Keccak-256 for their EIP-55 checksum.{" "}
-              <Code>cargo hyuskui add</Code> runs this for you; you need it only when copying the files by hand.
+              It also adds {element.crates.length === 1 ? "the crate" : "the crates"} the components need to your{" "}
+              <Code>Cargo.toml</Code>: <Code>{cargoAdd(element.crates)}</Code>.
             </P>
-          </Step>
-        )}
+          )}
+        </Step>
         <Step title="Copy the pattern">
           <P>
             Paste the code into <Code>{file}</Code> and declare the module. The demo runs on sample data and

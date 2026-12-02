@@ -18,7 +18,7 @@ This crate is the CLI. It doesn't add a dependency to your app: `cargo hyuskui a
 Browse every component live at **[ui.hyuskui.com](https://ui.hyuskui.com)**, along with:
 
 - **[AI Elements](https://ui.hyuskui.com/docs/ai-elements)**: 21 patterns for agent apps, such as Chat, Prompt Input, Reasoning, Tool, Plan and Terminal, built from these components.
-- **[Crypto Elements](https://ui.hyuskui.com/docs/crypto-elements)**: 17 patterns for wallets and dApps on EVM, Solana and Bitcoin, such as balances, swaps, gas estimates and transaction status.
+- **[Crypto Elements](https://ui.hyuskui.com/docs/crypto-elements)**: 18 patterns for wallets and dApps on EVM, Solana and Bitcoin, such as balances, swaps, gas estimates and transaction status.
 - **[Blocks](https://ui.hyuskui.com/blocks/featured)**: whole screens such as dashboards, sidebars and login pages.
 - **[Charts](https://ui.hyuskui.com/charts/area)**: area, bar, line, pie, radar and radial charts drawn natively.
 - **[Create](https://ui.hyuskui.com/create)**: pick a base color, accent, radius and font, then copy the generated `theme.rs`.

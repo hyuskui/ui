@@ -76,10 +76,10 @@ export default function CryptoElementsPage() {
         <Step title="Add the components">
           <P>Each pattern lists the components it uses. Most build on Onchain, Button and Card:</P>
           <InlineCommand command="cargo hyuskui add onchain button card" />
-        </Step>
-        <Step title="Add the crates">
-          <P>Onchain hashes addresses with Keccak-256. The CLI copies files only, so add the crate yourself:</P>
-          <InlineCommand command="cargo add sha3@0.10" />
+          <P>
+            Onchain hashes addresses with Keccak-256, so the command also adds the <Code>sha3</Code> crate to your{" "}
+            <Code>Cargo.toml</Code>.
+          </P>
         </Step>
         <Step title="Copy a pattern">
           <P>
