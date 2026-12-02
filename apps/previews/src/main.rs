@@ -24,7 +24,13 @@ fn stage_padding(name: &str) -> f32 {
     // their frame; the chart page's step examples sit 40px in, as wide demos do there.
     // The chat fills its frame too. With padding it measured the padded frame and asked for
     // 80px more each frame, so it grew without end.
-    if name.starts_with("blocks/") || name.starts_with("charts/") || name == "chart" || name == "ai/chat" {
+    // The iOS set fills the docs site's phone frame edge to edge, like an app fills the screen.
+    if name.starts_with("blocks/")
+        || name.starts_with("charts/")
+        || name.starts_with("ios/")
+        || name == "chart"
+        || name == "ai/chat"
+    {
         0.0
     } else if name.starts_with("chart/") {
         40.0
@@ -359,6 +365,15 @@ fn run(app: gpui::Application) {
         load_fonts(cx);
         let (name, dark) = params();
         cx.set_global(if dark { Theme::dark() } else { Theme::light() });
+        if name.starts_with("ios/") {
+            // The docs site draws an iPhone 15 Pro's status bar and home indicator over the frame.
+            cx.set_global(ios::kit::SafeAreaOverride(gpui::Edges {
+                top: px(59.),
+                bottom: px(34.),
+                left: px(0.),
+                right: px(0.),
+            }));
+        }
 
         let bounds = Bounds::centered(None, size(px(720.), px(360.)), cx);
         cx.open_window(

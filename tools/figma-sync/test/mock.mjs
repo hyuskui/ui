@@ -18,7 +18,7 @@ const code = readFileSync(join(here, "../code.js"), "utf8");
 const registry = join(here, "../../../registry");
 
 // Sections and the registry directory each must mirror, one component per .rs file.
-const PAGES = { "AI Elements": "examples/ai", "Crypto Elements": "examples/crypto", Forms: "examples/form", Blocks: "examples/blocks", Charts: "examples/charts" };
+const PAGES = { "AI Elements": "examples/ai", "Crypto Elements": "examples/crypto", iOS: "examples/ios", Forms: "examples/form", Blocks: "examples/blocks", Charts: "examples/charts" };
 // Pixel radii that equal a Radius variable (radius-sm, -md, radius, -xl, -full) and so must be bound.
 const TOKEN_RADII = new Set([6, 8, 10, 14, 999, 9999]);
 const only = process.argv.includes("--only") ? process.argv[process.argv.indexOf("--only") + 1] : null;
@@ -141,7 +141,9 @@ function simulate({ extraVars }) {
   const DARK = { background: 0x0a0a0a, foreground: 0xfafafa, card: 0x171717, card_foreground: 0xfafafa, muted: 0x262626, muted_foreground: 0xa1a1a1,
     primary: 0xe5e5e5, primary_foreground: 0x171717, secondary: 0x262626, secondary_foreground: 0xfafafa, accent: 0x404040, accent_foreground: 0xfafafa,
     destructive: 0xff6467, destructive_foreground: 0xfafafa, border: [0xffffff, 0.1], input: [0xffffff, 0.15], ring: 0x737373 };
-  const EXTRA = { "chart/1": 0x8ec5ff, "chart/2": 0x2b7fff, "chart/3": 0x155dfc, "chart/4": 0x1447e6, "chart/5": 0x193cb8, "market/up": 0x059669, "market/down": 0xe11d48, send: 0x1447e6, pending: 0xf59e0b };
+  const EXTRA = { "chart/1": 0x8ec5ff, "chart/2": 0x2b7fff, "chart/3": 0x155dfc, "chart/4": 0x1447e6, "chart/5": 0x193cb8, "market/up": 0x059669, "market/down": 0xe11d48, send: 0x1447e6, pending: 0xf59e0b,
+    "ios/blue": 0x007aff, "ios/green": 0x34c759, "ios/red": 0xff3b30, "ios/orange": 0xff9500, "ios/indigo": 0x5856d6,
+    "ios/purple": 0xaf52de, "ios/gray": 0x8e8e93, "ios/white": 0xffffff, "ios/black": 0x000000, "ios/bezel": 0x1c1c1e };
   const RADII = { radius: 10, "radius-card": 14, "radius-md": 8, "radius-sm": 6, "radius-full": 9999 };
   const mkVar = (name, type, col) => {
     if (/[.{}]/.test(name)) fail(`Figma rejects the variable name "${name}"`);
@@ -274,7 +276,8 @@ for (const extraVars of [true, false]) {
   for (const [i, r] of [first, second].entries()) {
     check(r.closed === "ok", `${tag} run ${i + 1} closePlugin: ${r.closed}\n  ${r.errors.join("\n  ")}`);
     const themeAdds = r.created.filter((n) => n.startsWith("Theme /") && !n.includes("/tint/"));
-    const want = i === 0 && !extraVars ? 18 : 0;
+    // 19 extra tokens (chart, market, send, pending and the ios/* colors), in both theme collections.
+    const want = i === 0 && !extraVars ? 38 : 0;
     check(themeAdds.length === want, `${tag} run ${i + 1}: expected ${want} chart/market variables added, got ${themeAdds.join(", ")}`);
   }
   check(first.created.some((n) => n.includes("/tint/")), `${tag} expected tint variables`);

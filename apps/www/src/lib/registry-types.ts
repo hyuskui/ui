@@ -2,7 +2,7 @@ export type RegistryFile = { path: string; content: string };
 
 export type RegistryItem = {
   name: string;
-  type: "registry:ui" | "registry:lib";
+  type: "registry:ui" | "registry:ios" | "registry:lib";
   title: string;
   description: string;
   dependencies: string[];
@@ -56,4 +56,18 @@ export function componentHref(name: string) {
   return CRYPTO_ELEMENT_COMPONENTS.has(name)
     ? `/docs/crypto-elements/${componentSlug(name)}`
     : `/docs/components/${componentSlug(name)}`;
+}
+
+/** Whether a registry item gets its own page under /docs/ios: the iOS set, minus the shared kit. */
+export function isIosPage(item: { name: string; type: string }) {
+  return item.type === "registry:ios" && item.name !== "ios/kit";
+}
+
+/** `ios/nav_stack` becomes `nav-stack`, the slug under /docs/ios. */
+export function iosSlug(name: string) {
+  return componentSlug(name.replace(/^ios\//, ""));
+}
+
+export function iosHref(name: string) {
+  return `/docs/ios/${iosSlug(name)}`;
 }

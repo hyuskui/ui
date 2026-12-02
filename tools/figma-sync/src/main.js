@@ -19,8 +19,10 @@ const CHART_TYPES = [["area", "Area Charts"], ["bar", "Bar Charts"], ["line", "L
   ["radial", "Radial Charts"], ["tooltip", "Chart Tooltips"], ["orderbook", "Order Book"], ["portfolio", "Portfolio Chart"]];
 
 const PAGE_TAG = "page"; // pluginData TAG on a page the plugin created and owns
-// Pages older runs drew whole before they were tagged: owned too.
-const LEGACY_OWNED = new Set(["AI Elements", "Crypto Elements", "Forms", "Blocks", "Charts"]);
+// Pages older runs drew whole before they were tagged: owned too. The iOS pages were first drawn
+// through the Figma MCP, which can't tag them.
+const LEGACY_OWNED = new Set(["AI Elements", "Crypto Elements", "Forms", "Blocks", "Charts",
+  "iOS", "List", "Navigation Stack", "Tab Bar", "Sheet (iOS)", "Switch (iOS)", "Swipe Row", "Action Sheet"]);
 // Real Figma dividers: a page named with only em dashes. Each needs its own name.
 const divider = (i) => "—".repeat(3 + i);
 const isDivider = (p) => p.isPageDivider === true || /^[—–*\s-]+$/.test(p.name);
@@ -149,6 +151,7 @@ function plan(components) {
   };
   elements("AI Elements", AI, "examples/ai", "ai-elements", "Patterns for agent and chat interfaces, each in the state its demo ends on.");
   elements("Crypto Elements", CRYPTO, "examples/crypto", "crypto-elements", "Patterns for wallets, swaps, bridges and DeFi positions.");
+  elements("iOS", IOS, "examples/ios", "ios", "The touch-first iPhone set from registry/ios, as iPhone 15 Pro mockups (393 × 852) of each demo.");
 
   section("Forms", (p) => sectionPage(p, { title: "Forms", url: `${SITE}/docs/forms`, entries: FORMS, dir: "examples/form",
     desc: "Form state, validation and async actions, built on Field and Input. Demos that show a validation error are component sets with State=Default and State=Error." }));

@@ -15,12 +15,17 @@ fn main() {
     // A directory's mtime changes when files are added or removed, but cargo only checks
     // the paths it is told about, so name each directory and file.
     let variant_dirs = subdirs(&registry.join("examples"));
-    for dir in [registry.clone(), registry.join("ui"), registry.join("examples")]
-        .into_iter()
-        .chain(variant_dirs.iter().map(|(_, d)| d.clone()))
+    for dir in [
+        registry.clone(),
+        registry.join("ui"),
+        registry.join("ios"),
+        registry.join("examples"),
+    ]
+    .into_iter()
+    .chain(variant_dirs.iter().map(|(_, d)| d.clone()))
     {
         println!("cargo:rerun-if-changed={}", dir.display());
-        for entry in fs::read_dir(&dir).unwrap().flatten() {
+        for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
             println!("cargo:rerun-if-changed={}", entry.path().display());
         }
     }
@@ -37,6 +42,16 @@ fn main() {
 
     out.push_str("pub mod ui {\n");
     for (stem, path) in rust_files(&registry.join("ui")) {
+        out.push_str(&format!(
+            "    #[path = {:?}]\n    pub mod {stem};\n",
+            path.display().to_string()
+        ));
+    }
+    out.push_str("}\n\n");
+
+    // The iOS set, as `crate::ios::*`, the path `cargo hyuskui add ios/<name>` produces.
+    out.push_str("#[allow(dead_code)]\npub mod ios {\n");
+    for (stem, path) in rust_files(&registry.join("ios")) {
         out.push_str(&format!(
             "    #[path = {:?}]\n    pub mod {stem};\n",
             path.display().to_string()

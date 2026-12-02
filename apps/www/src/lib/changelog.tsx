@@ -40,6 +40,42 @@ function List({ items }: { items: React.ReactNode[] }) {
 
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-03",
+    title: "iOS Components",
+    summary:
+      "A touch-first set for iPhone, built in GPUI: List, Navigation Stack, Tab Bar, Sheet, Switch, Swipe Row and Action Sheet.",
+    body: (
+      <>
+        <P>
+          The desktop and web components are made for a mouse. The new <A href="/docs/ios">iOS set</A> is made for a
+          finger: 44pt touch targets, Apple&apos;s type scale, and the gestures people expect. It runs on GPUI&apos;s
+          native iOS backend and reads the same theme.
+        </P>
+        <List
+          items={[
+            <>
+              <A href="/docs/ios/list">List</A> and <A href="/docs/ios/switch">Switch</A>: grouped Settings-style rows
+              with icon tiles, values and the iOS toggle.
+            </>,
+            <>
+              <A href="/docs/ios/nav-stack">Navigation Stack</A>: large titles that scroll into the bar, push and pop,
+              and the swipe from the edge to go back.
+            </>,
+            <>
+              <A href="/docs/ios/tab-bar">Tab Bar</A>, <A href="/docs/ios/sheet">Sheet</A> with medium and large
+              detents, <A href="/docs/ios/swipe-row">Swipe Row</A> and <A href="/docs/ios/action-sheet">Action Sheet</A>
+              .
+            </>,
+            <>
+              Add them with <Code>cargo hyuskui add ios/&lt;name&gt;</Code>. Each page shows the component live in an
+              iPhone frame next to a screenshot from the iOS Simulator.
+            </>,
+          ]}
+        />
+      </>
+    ),
+  },
+  {
     date: "2026-12-02",
     title: "CLI: A Link to Star hyuskui",
     summary: "After your first init or add, cargo hyuskui prints a link to star hyuskui/ui on GitHub, once.",

@@ -6,7 +6,8 @@ pub struct File {
 
 pub struct Item {
     pub name: &'static str,
-    /// `registry:ui` for components, `registry:lib` for shared code such as the theme.
+    /// `registry:ui` for components, `registry:ios` for the iOS set, `registry:lib` for shared
+    /// code such as the theme.
     pub kind: &'static str,
     pub description: &'static str,
     pub dependencies: &'static [&'static str],
@@ -25,4 +26,11 @@ pub fn find(name: &str) -> Option<&'static Item> {
 
 pub fn components() -> impl Iterator<Item = &'static Item> {
     ITEMS.iter().filter(|item| item.kind == "registry:ui")
+}
+
+/// The iOS set, `ios/<name>`, including the shared `ios/kit` it builds on.
+pub fn ios_components() -> impl Iterator<Item = &'static Item> {
+    ITEMS
+        .iter()
+        .filter(|item| item.kind == "registry:ios" && item.name != "ios/kit")
 }

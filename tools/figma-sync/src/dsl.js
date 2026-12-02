@@ -50,6 +50,12 @@ const EXTRA_TOKENS = {
   // The "Pending Setup" dot on /create's preview (examples/create/dashboard.rs): a fixed amber,
   // hsla(38°, 92%, 50%), the one colour it doesn't take from the theme.
   pending: [0xf59e0b, 0xf59e0b],
+  // The iOS set's system colors (registry/ios/kit.rs `system`), with UIKit's dark variants.
+  "ios/blue": [0x007aff, 0x0a84ff], "ios/green": [0x34c759, 0x30d158], "ios/red": [0xff3b30, 0xff453a],
+  "ios/orange": [0xff9500, 0xff9f0a], "ios/indigo": [0x5856d6, 0x5e5ce6], "ios/purple": [0xaf52de, 0xbf5af2],
+  "ios/gray": [0x8e8e93, 0x8e8e93], "ios/white": [0xffffff, 0xffffff], "ios/black": [0x000000, 0x000000],
+  // The phone mockups' bezel.
+  "ios/bezel": [0x1c1c1e, 0x1c1c1e],
 };
 const CREATED_TOKENS = [];
 

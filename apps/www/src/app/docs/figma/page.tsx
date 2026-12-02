@@ -27,8 +27,8 @@ export default function FigmaPage() {
             hyuskui
           </a>{" "}
           - Light and dark theme variables, a Tailwind color palette, spacing, radius and type tokens, a page
-          for each of the 65 components with its variants and examples, plus AI Elements, Crypto Elements, Forms,
-          Blocks and Charts. Kept in step with the code.
+          for each of the 65 components with its variants and examples, plus AI Elements, Crypto Elements, iOS
+          mockups, Forms, Blocks and Charts. Kept in step with the code.
         </li>
       </ul>
 

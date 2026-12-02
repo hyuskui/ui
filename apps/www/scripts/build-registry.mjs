@@ -185,7 +185,7 @@ for (const item of manifest.items) {
   const example = item.example ? await read(item.example) : null;
   const examples = await examplesFor(item.name);
   const api =
-    item.type === "registry:ui"
+    item.type === "registry:ui" || item.type === "registry:ios"
       ? files.flatMap((file) => apiReference(file.content))
       : [];
   items.push({ ...item, files, example, examples, api });
@@ -201,6 +201,8 @@ await writeFile(
 
 await mkdir(path.join(www, "public/r"), { recursive: true });
 for (const item of items) {
+  // iOS items are named `ios/<name>`, so they get a folder.
+  await mkdir(path.dirname(path.join(www, `public/r/${item.name}.json`)), { recursive: true });
   await writeFile(
     path.join(www, `public/r/${item.name}.json`),
     JSON.stringify(item, null, 2),
