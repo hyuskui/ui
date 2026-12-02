@@ -10,7 +10,7 @@ pub struct CardDemo;
 
 impl Render for CardDemo {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().w(px(384.0)).child(login_card("card-demo", None, window, cx))
+        div().w_full().max_w(px(384.0)).child(login_card("card-demo", None, window, cx))
     }
 }
 
