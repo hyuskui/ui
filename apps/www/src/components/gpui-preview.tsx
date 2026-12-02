@@ -113,10 +113,8 @@ export function GpuiPreview({
   // Floating: the page scrolls, so tell the demo where its box went, and hand the pointer back
   // to the frame when it comes over the demo or the toasts.
   useEffect(() => {
-    if (expanded !== "float") {
-      setClipTop(0);
-      return;
-    }
+    // clipTop only applies while floating, so a stale value needs no reset.
+    if (expanded !== "float") return;
     const place = () => {
       // The frame sits above the sticky site header; clip it there so a demo scrolled up under
       // the header goes behind it, as its box does.
