@@ -150,6 +150,7 @@ function simulate({ extraVars }) {
       createVariable: (name, col, type) => {
         if (!collections.includes(col)) fail("createVariable: pass the collection object");
         if (type !== "COLOR") fail(`createVariable type ${type}`);
+        if (/[.{}]/.test(name)) fail(`createVariable: Figma rejects "${name}"`);
         const v = mkVar(name); col.variableIds.push(v.id); created.push(`${col.name}/${name}`);
         return v;
       },

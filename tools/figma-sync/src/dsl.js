@@ -75,7 +75,8 @@ const TINTS = [];
  * alpha in the variable's value. Each mode copies the token's colour in that mode.
  */
 function tint(token, opacity) {
-  const name = `tint/${token}/${+(opacity * 100).toFixed(1)}`;
+  // Figma rejects "." in variable names, so 4.5% is tint/<token>/4_5.
+  const name = `tint/${token}/${String(+(opacity * 100).toFixed(1)).replace(".", "_")}`;
   if (V[name]) return name;
   for (const t of THEMES) {
     const src = t.vars[token];
