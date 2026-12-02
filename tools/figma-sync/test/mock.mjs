@@ -46,13 +46,6 @@ const checkPath = (d) => {
   if (tok[0] !== "M") fail("vector path must start with M");
 };
 
-const LIGHT = { background: 0xffffff, foreground: 0x000000, card: 0xffffff, card_foreground: 0x000000, muted: 0xf5f5f5, muted_foreground: 0x737373,
-  primary: 0x000000, primary_foreground: 0xfafafa, secondary: 0xf5f5f5, secondary_foreground: 0x171717, accent: 0xf5f5f5, accent_foreground: 0x171717,
-  destructive: 0xe7000b, destructive_foreground: 0xfafafa, border: 0xe5e5e5, input: 0xe5e5e5, ring: 0xa1a1a1 };
-const DARK = { background: 0x0a0a0a, foreground: 0xfafafa, card: 0x171717, card_foreground: 0xfafafa, muted: 0x262626, muted_foreground: 0xa1a1a1,
-  primary: 0xe5e5e5, primary_foreground: 0x171717, secondary: 0x262626, secondary_foreground: 0xfafafa, accent: 0x404040, accent_foreground: 0xfafafa,
-  destructive: 0xff6467, destructive_foreground: 0xfafafa, border: [0xffffff, 0.1], input: [0xffffff, 0.15], ring: 0x737373 };
-
 function simulate({ extraVars }) {
   let nextId = 100;
   const loadedFonts = new Set();
@@ -137,6 +130,12 @@ function simulate({ extraVars }) {
   // Variables, seeded with theme.rs's values so palette aliasing has something to match.
   const vars = {};
   const hex = (h, a = 1) => ({ r: ((h >> 16) & 255) / 255, g: ((h >> 8) & 255) / 255, b: (h & 255) / 255, a });
+  const LIGHT = { background: 0xffffff, foreground: 0x000000, card: 0xffffff, card_foreground: 0x000000, muted: 0xf5f5f5, muted_foreground: 0x737373,
+    primary: 0x000000, primary_foreground: 0xfafafa, secondary: 0xf5f5f5, secondary_foreground: 0x171717, accent: 0xf5f5f5, accent_foreground: 0x171717,
+    destructive: 0xe7000b, destructive_foreground: 0xfafafa, border: 0xe5e5e5, input: 0xe5e5e5, ring: 0xa1a1a1 };
+  const DARK = { background: 0x0a0a0a, foreground: 0xfafafa, card: 0x171717, card_foreground: 0xfafafa, muted: 0x262626, muted_foreground: 0xa1a1a1,
+    primary: 0xe5e5e5, primary_foreground: 0x171717, secondary: 0x262626, secondary_foreground: 0xfafafa, accent: 0x404040, accent_foreground: 0xfafafa,
+    destructive: 0xff6467, destructive_foreground: 0xfafafa, border: [0xffffff, 0.1], input: [0xffffff, 0.15], ring: 0x737373 };
   const EXTRA = { "chart/1": 0x8ec5ff, "chart/2": 0x2b7fff, "chart/3": 0x155dfc, "chart/4": 0x1447e6, "chart/5": 0x193cb8, "market/up": 0x059669, "market/down": 0xe11d48, send: 0x1447e6 };
   const RADII = { radius: 10, "radius-card": 14, "radius-md": 8, "radius-sm": 6, "radius-full": 9999 };
   const mkVar = (name, type, col) => {
@@ -240,8 +239,7 @@ function simulate({ extraVars }) {
   const nodeRemove = Node.prototype.remove;
   Node.prototype.remove = function () { if (this === figma.currentPage) fail("removed the current page"); nodeRemove.call(this); };
 
-  const run = async (command = "") => {
-    figma.command = command;
+  const run = async () => {
     closed = null; notice = ""; errors.length = 0; created.length = 0;
     vm.runInNewContext(code, { figma, console: { ...console, error: (...a) => errors.push(a.join(" ")) } });
     for (let i = 0; i < 200 && closed === null; i++) await new Promise((r) => setTimeout(r, 10));
@@ -394,55 +392,6 @@ for (const extraVars of [true, false]) {
   for (const n of all.filter((e) => /registry\/examples\/(crypto|form|blocks|charts)\//.test(e.description)).flatMap((e) => [e, ...e.findAll(() => true)])) {
     const bad = n._radii.filter((r) => TOKEN_RADII.has(r));
     check(!bad.length, `${tag} ${n.type} "${n.name}" has radius ${bad[0]}px; bind a Radius variable instead`);
-  }
-
-  // Base color: Stone rewrites both themes (aliasing Palette shades) and their tints, a sync keeps
-  // it, and Neutral brings back theme.rs's own values.
-  {
-    const themeVar = (cname, n) => { const c = colNamed(cname); return vars[c.variableIds.find((id) => vars[id].name === n)]; };
-    const color = (v, depth = 0) => {
-      const val = v.values[v.col.modes[0].modeId];
-      return val && val.type === "VARIABLE_ALIAS" ? (depth > 8 ? null : color(vars[val.id], depth + 1)) : val;
-    };
-    const close = (c, hex, a = 1) => c && Math.abs((c.a ?? 1) - a) < 1e-3 &&
-      [[c.r, hex >> 16], [c.g, (hex >> 8) & 255], [c.b, hex & 255]].every(([x, want]) => Math.abs(x * 255 - want) <= 1.01);
-    const aliasName = (v) => { const val = v.values[v.col.modes[0].modeId]; return val && val.type === "VARIABLE_ALIAS" ? vars[val.id].name : null; };
-    const tintsFollow = (cname) => {
-      const c = colNamed(cname);
-      for (const id of c.variableIds) {
-        const m = vars[id].name.match(/^tint\/(.+)\/(\d+(?:_\d+)?)$/);
-        if (!m) continue;
-        const src = color(themeVar(cname, m[1])), t = color(vars[id]);
-        const a = (src.a ?? 1) * Number(m[2].replace("_", ".")) / 100;
-        if (["r", "g", "b"].some((k) => Math.abs(src[k] - t[k]) > 1e-6) || Math.abs(t.a - a) > 1e-6) return vars[id].name;
-      }
-      return null;
-    };
-    const stone = await world.run("base:stone");
-    check(stone.closed.startsWith("Base color: Stone."), `${tag} base:stone closePlugin: ${stone.closed}\n  ${stone.errors.join("\n  ")}`);
-    check(stone.created.length === 0, `${tag} base:stone created variables: ${stone.created.join(", ")}`);
-    check(root.getPluginData("hyuskui-base") === "stone", `${tag} base:stone didn't record the base`);
-    // shadcn's stone: foreground stone-950, muted-foreground stone-500, border stone-200; dark background stone-950.
-    for (const [cname, n, hex, pal] of [["Theme / Light", "foreground", 0x0c0a09, "stone/950"], ["Theme / Light", "muted_foreground", 0x79716b, "stone/500"],
-      ["Theme / Light", "border", 0xe7e5e4, "stone/200"], ["Theme / Dark", "background", 0x0c0a09, "stone/950"]]) {
-      const v = themeVar(cname, n);
-      check(close(color(v), hex), `${tag} Stone ${cname} ${n} is ${JSON.stringify(color(v))}, want #${hex.toString(16)}`);
-      check(aliasName(v) === pal, `${tag} Stone ${cname} ${n} aliases ${aliasName(v)}, want ${pal}`);
-    }
-    for (const c of ["Theme / Light", "Theme / Dark"]) { const bad = tintsFollow(c); check(!bad, `${tag} Stone: ${c} ${bad} doesn't follow its token`); }
-    const resync = await world.run();
-    check(resync.closed === "ok", `${tag} sync after Stone: ${resync.closed}`);
-    check(close(color(themeVar("Theme / Light", "foreground")), 0x0c0a09), `${tag} sync after Stone reset foreground`);
-    const neutral = await world.run("base:neutral");
-    check(neutral.closed.startsWith("Base color: Neutral."), `${tag} base:neutral closePlugin: ${neutral.closed}`);
-    for (const [cname, src] of [["Theme / Light", LIGHT], ["Theme / Dark", DARK]])
-      for (const [n, val] of Object.entries(src)) {
-        const [hex, a] = Array.isArray(val) ? val : [val, 1];
-        check(close(color(themeVar(cname, n)), hex, a), `${tag} Neutral ${cname} ${n} is ${JSON.stringify(color(themeVar(cname, n)))}, want #${hex.toString(16)}/${a}`);
-      }
-    for (const c of ["Theme / Light", "Theme / Dark"]) { const bad = tintsFollow(c); check(!bad, `${tag} Neutral: ${c} ${bad} doesn't follow its token`); }
-    const bogus = await world.run("base:nope");
-    check(bogus.closed.includes("Unknown base color"), `${tag} base:nope closePlugin: ${bogus.closed}`);
   }
 
   console.log(`${tag} runs: ${first.closed}, ${second.closed}; ${paints} paints, all checked; ${aliases} theme aliases; ${names.length} pages`);

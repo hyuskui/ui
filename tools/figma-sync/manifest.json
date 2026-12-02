@@ -3,63 +3,7 @@
   "id": "hyuskui-figma-sync",
   "api": "1.0.0",
   "main": "code.js",
-  "editorType": [
-    "figma"
-  ],
+  "editorType": ["figma"],
   "documentAccess": "dynamic-page",
-  "networkAccess": {
-    "allowedDomains": [
-      "none"
-    ]
-  },
-  "menu": [
-    {
-      "name": "Sync components",
-      "command": "sync"
-    },
-    {
-      "separator": true
-    },
-    {
-      "name": "Base color",
-      "menu": [
-        {
-          "name": "Neutral",
-          "command": "base:neutral"
-        },
-        {
-          "name": "Stone",
-          "command": "base:stone"
-        },
-        {
-          "name": "Zinc",
-          "command": "base:zinc"
-        },
-        {
-          "name": "Mauve",
-          "command": "base:mauve"
-        },
-        {
-          "name": "Olive",
-          "command": "base:olive"
-        },
-        {
-          "name": "Mist",
-          "command": "base:mist"
-        },
-        {
-          "name": "Taupe",
-          "command": "base:taupe"
-        },
-        {
-          "name": "Gray",
-          "command": "base:gray"
-        },
-        {
-          "name": "Slate",
-          "command": "base:slate"
-        }
-      ]
-    }
-  ]
+  "networkAccess": { "allowedDomains": ["none"] }
 }

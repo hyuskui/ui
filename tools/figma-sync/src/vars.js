@@ -7,7 +7,7 @@
 // Variable id -> {r, g, b, a} for each Palette colour, so tint() can resolve an aliased theme colour.
 const VAR_RGBA = {};
 const VAR_BY_ID = {};
-const VARS_ADDED = { theme: 0, palette: 0, aliased: 0, spacing: 0, radius: 0, typography: 0 };
+const VARS_ADDED = { palette: 0, aliased: 0, spacing: 0, radius: 0, typography: 0 };
 
 const rgbOf = (hex) => ({ r: ((hex >> 16) & 255) / 255, g: ((hex >> 8) & 255) / 255, b: (hex & 255) / 255, a: 1 });
 const hex8 = (c) => [c.r, c.g, c.b].map((x) => Math.round(x * 255).toString(16).padStart(2, "0")).join("");

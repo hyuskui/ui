@@ -34,8 +34,6 @@ async function loadTokens() {
   }
   await ensureTokens(cols);
   aliasThemes(byHex);
-  // A theme colour edited by hand (or by Base color) since the last run: bring its tints along.
-  for (const t of THEMES) refreshTints(t.col, t.vars);
   for (const style of ["Regular", "Medium", "SemiBold", "Bold"]) await figma.loadFontAsync({ family: FONT, style });
   for (const style of ["Regular", "Medium"]) await figma.loadFontAsync({ family: MONO, style });
 }
