@@ -2,7 +2,7 @@ import Link from "next/link";
 
 import { blocks } from "@/__registry__/blocks";
 import { type CommandGroup, CommandMenu } from "@/components/command-menu";
-import { GitHubIcon } from "@/components/github-icon";
+import { GitHubLink } from "@/components/github-link";
 import { Logo } from "@/components/logo";
 import { MobileNav } from "@/components/mobile-nav";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -76,15 +76,7 @@ export function SiteHeader() {
           <div className="mr-1 w-40 sm:w-auto">
             <CommandMenu groups={searchGroups} />
           </div>
-          <a
-            href={siteConfig.github}
-            target="_blank"
-            rel="noreferrer"
-            aria-label="GitHub"
-            className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          >
-            <GitHubIcon className="size-4" />
-          </a>
+          <GitHubLink />
           <ThemeToggle />
         </div>
       </div>
