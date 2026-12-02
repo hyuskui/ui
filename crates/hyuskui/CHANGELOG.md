@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.0.6](https://github.com/hyuskui/ui/compare/v0.0.5...v0.0.6) - 2026-12-01
 
-### Other
+### Changed
 
-- cargo fmt
+- Every component follows shadcn's base-nova style, the one ui.shadcn.com uses today: neutral colors, a 10px radius scale and re-measured sizes. Button sizes are 24, 28, 32 and 36px; pass `.style(ButtonStyle::NewYork)` for the old sizes.
+- Card, Dialog, Sidebar, Input, Field and Menu gain a `NewYork` style; Drawer, Dialog and Input gain `Rhea`.
+- Combobox is a type-to-filter input with chips, and Toast follows Base UI's Toast.
+- Chart matches shadcn's /charts gallery: Recharts radii, margins, bar gaps and corner radii, plus new radial, pie, cartesian and radar options.
+
+### Added
+
+- Registry `crates` entries prefixed `wasm:` are added with `cargo add --target` for wasm32 only.
