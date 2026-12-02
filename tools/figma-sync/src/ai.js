@@ -1,158 +1,291 @@
 // The AI Elements patterns from registry/examples/ai, each drawn at the state its demo settles in.
+// Shapes follow the shared components the demos use: Trace rows (registry/ui/trace.rs), muted
+// Bubbles at 22px, nova Buttons, and the borderless composer at input/50.
 
-const W = 520;
-const thread = (...kids) => col({ w: W, gap: 16 }, kids.filter(Boolean));
-const replay = () => row({ w: W, justify: "end" }, [button("Replay", { kind: "ghost", size: "sm", icon: "REFRESH_CCW" })]);
-const nested = (kids) => row({ w: "fill", gap: 0, p: [0, 0, 0, 7] }, [
-  col({ w: "fill", gap: 8, p: [4, 0, 4, 16], stroke: "border", sides: "l" }, kids),
-]);
+const AI = (() => {
+  const W = 384; // most demos are a 384px column
+  const est = (s, size = 14) => s.length * size * 0.53; // rough Geist advance, for wrapping and truncation
 
-const AI = [
-  { name: "Chain of Thought", file: "chain_of_thought", desc: "The steps an agent took to reach an answer, with the sources each step used.", build: () =>
-    thread(userMsg("Why is the checkout deploy so slow?", W),
-      col({ w: W, gap: 8 }, [traceRow("Researched in 3 steps", { icon: "ROUTE", open: true }), nested([
-        traceRow("Read the build log for dpl_8Kx2"),
-        traceRow("Searched the web for next.js image cache key"),
-        row({ gap: 6, p: [0, 0, 0, 24] }, [badge("nextjs.org", "secondary"), badge("vercel.com", "secondary")]),
-        traceRow("Searched the code for cacheKey")])]),
-      agentMsg("The image optimizer re-encodes every image on each deploy because the cache key includes the build ID. Pin the key to the image hash and the step drops from 4 minutes to 20 seconds.", W)) },
+  /** The person's message: a muted bubble on the right, up to 80% of the row. */
+  const bubble = (str, w = W) => {
+    const max = Math.round(w * 0.8) - 24;
+    return row({ name: "Message / user", w: "fill", justify: "end" }, [
+      col({ name: "Bubble", fill: "muted", r: 22, p: [10, 12] }, [text(str, { s: 14, lh: 20, ...(est(str) > max ? { w: max } : {}) })]),
+    ]);
+  };
 
-  { name: "Chat", file: "chat", desc: "The whole thread: messages, the composer, and a new-thread button.", build: () =>
-    col({ w: 600, h: 560, stroke: "border", r: "radius", clip: true }, [
-      row({ w: "fill", p: [10, 16], stroke: "border", sides: "b", justify: "between" }, [text("Settings dark mode", { s: 14, wt: "Medium" }), button("New Thread", { kind: "ghost", size: "sm", icon: "PLUS" })]),
-      col({ w: "fill", grow: true, p: 24, gap: 16, align: "center" }, [
-        userMsg("Add a dark mode toggle to the settings page.", 552),
-        agentMsg("Added a ThemeProvider and a toggle under Settings, Appearance. It stores the choice in a cookie.", 552),
-        userMsg("Make it follow the system setting by default.", 552)]),
-      col({ w: "fill", p: [0, 24, 24, 24] }, [composer("Ask the agent...", { w: 552 })]),
-    ]) },
+  /**
+   * A TraceLine: icon, title and optional indicator or description, all muted (destructive on
+   * error). o.open true/false makes it a collapsible trigger with a chevron right after the title.
+   * o: icon, status ("done"|"running"|"error"|"pending"), open, ind, desc, max (truncate past this width)
+   */
+  const trace = (title, o = {}) => {
+    const c = o.status === "error" ? "destructive" : "muted_foreground";
+    const t = text(title, { s: 14, lh: 20, c });
+    if (o.max && est(title) > o.max) { t.resize(o.max, 20); t.textAutoResize = "HEIGHT"; t.maxLines = 1; t.textTruncation = "ENDING"; }
+    const line = row({ name: `Trace / ${title}`, gap: 8, opacity: o.status === "pending" ? 0.6 : undefined }, [
+      o.icon ? icon(o.icon, 16, c) : null,
+      o.ind ? row({ gap: 4 }, [t, icon(o.ind, 16, c)]) : t,
+      o.desc ? text(o.desc, { s: 14, lh: 20, c: "muted_foreground", o: 0.7 }) : null,
+    ].filter(Boolean));
+    if (o.open == null) return line;
+    return row({ name: "Trigger", gap: 4 }, [line, icon(o.open ? "CHEVRON_DOWN" : "CHEVRON_RIGHT", 16, c)]);
+  };
+  /** A collapsible trace row and, when open, its content indented behind a left rule. */
+  const coll = (title, o, kids) => col({ name: `Collapsible / ${title}`, w: "fill" }, [
+    trace(title, o),
+    o.open && kids ? row({ name: "Content", w: "fill", p: [8, 0, 4, 7] }, [
+      col({ w: "fill", gap: 8, p: [0, 4, 0, 16], stroke: "border", sides: "l" }, kids),
+    ]) : null,
+  ].filter(Boolean));
+  const group = (kids) => col({ name: "Trace", w: "fill", gap: 8 }, kids);
+  const muted = (str) => text(str, { s: 14, lh: 22.75, c: "muted_foreground", w: "fill" });
+  const answer = (str) => text(str, { s: 14, lh: 20, w: "fill" });
+  const reply = (kids, gap = 16) => col({ name: "Message / assistant", w: "fill", gap }, kids);
+  const demo = (kids, o = {}) => col({ name: "Demo", w: o.w || W, gap: o.gap ?? 16, p: [24, 0] }, kids);
 
-  { name: "Checkpoint", file: "checkpoint", desc: "Marks a point in the conversation you can return to.", build: () =>
-    thread(userMsg("Rename the button component to action.", W),
-      agentMsg("Renamed Button to Action in components/ui/button.tsx.", W, false),
-      row({ w: W, gap: 8 }, [icon("BOOKMARK", 14, "muted_foreground"), text("Button renamed", { s: 12, c: "muted_foreground", wt: "Medium" }), hr(), button("Restore", { kind: "ghost", size: "xs" })]),
-      userMsg("Update the docs to match.", W),
-      agentMsg("Updated the Button page to say Action.", W, false)) },
+  /** nova's outline Button at the compact size, as a pill: Replay, Continue, suggestions. */
+  const pill = (label, o = {}) => row({ name: `Button / ${label}`, h: o.h || 28, p: [0, o.h === 24 ? 10 : 12], r: "radius-full", justify: "center",
+    fill: o.primary ? "primary" : "background", stroke: o.primary ? null : "border" },
+  [text(label, { s: o.h === 24 ? 12 : 14, wt: "Medium", c: o.primary ? "primary_foreground" : o.muted ? "muted_foreground" : "foreground" })]);
+  const replay = (label = "Replay") => row({ w: "fill" }, [pill(label)]);
+  const round = (name, o = {}) => row({ name: `Button / ${name}`, w: o.d || 32, h: o.d || 32, r: "radius-full", justify: "center",
+    fill: o.fill || (o.ghost ? null : "background"), stroke: o.fill || o.ghost ? null : "border", opacity: o.disabled ? 0.5 : undefined },
+  [icon(name, 16, o.c || "muted_foreground")]);
+  const actions = (names) => row({ name: "Actions" }, names.map((n) => round(n, { d: 28, ghost: true })));
 
-  { name: "Confirmation", file: "confirmation", desc: "Asks the user to approve a tool call before the agent runs it.", build: () =>
-    thread(userMsg("Clean up the build folder.", W),
-      traceRow("Thought", { icon: "SPARKLES", open: false }),
-      surface({ w: W, p: 16, gap: 12 }, [
-        row({ gap: 8 }, [icon("SHIELD_ALERT", 16), text("Run rm -rf dist?", { s: 14, wt: "Medium" })]),
-        codePanel(["$ rm -rf dist"]),
-        text("The command runs in this project.", { s: 14, c: "muted_foreground" }),
-        row({ w: "fill", justify: "end", gap: 8 }, [button("Deny", { kind: "outline", size: "sm" }), button("Approve", { size: "sm" })])])) },
+  /** Inline markdown as the demos render it: words, **bold** and `code` chips on muted. */
+  const rich = (src) => {
+    const atoms = [];
+    let style = "plain";
+    for (const part of src.split(/(`|\*\*)/)) {
+      if (part === "`") { style = style === "code" ? "plain" : "code"; continue; }
+      if (part === "**" && style !== "code") { style = style === "bold" ? "plain" : "bold"; continue; }
+      if (!part) continue;
+      if (style === "code") atoms.push([style, part]);
+      else for (const w of part.match(/[^ ]+ *| +/g)) atoms.push([style, w]);
+    }
+    const units = [];
+    for (const a of atoms) {
+      const prev = units[units.length - 1];
+      if (prev && !prev[prev.length - 1][1].endsWith(" ")) prev.push(a); else units.push([a]);
+    }
+    const node = ([s, t]) => s === "code"
+      ? row({ name: "Code", h: 20, p: [0, 4], r: "radius-sm", fill: "muted" }, [text(t, { mono: true, s: 12.6 })])
+      : text(t, { s: 14, lh: 20, wt: s === "bold" ? "SemiBold" : "Regular" });
+    return row({ name: "Paragraph", w: "fill", wrap: true, gap: 0, rowGap: 0, align: "start" },
+      units.map((u) => (u.length === 1 ? node(u[0]) : row({ gap: 0 }, u.map(node)))));
+  };
+  const bullets = (items) => col({ name: "List", w: "fill" }, items.map((it) => row({ w: "fill", p: [4, 0], align: "start" }, [
+    row({ w: 20, h: 20 }, [dot(5, "foreground")]), rich(it)])));
+  /** The markdown code block: muted panel, language and copy button, numbered 14px mono lines. */
+  const codeBlock = (lang, lines) => col({ name: "Code Block", w: "fill", r: 18, fill: "muted", stroke: "foreground", strokeO: 0.05 }, [
+    row({ w: "fill", p: [15, 15, 0, 15], gap: 8 }, [text(lang, { s: 14, wt: "Medium", grow: true }), icon("COPY", 12, "muted_foreground")]),
+    row({ w: "fill", p: [8, 15, 15, 15], gap: 12, align: "start" }, [
+      col({ w: 24, align: "end" }, lines.map((_, i) => text(String(i + 1), { mono: true, s: 14, lh: 22.75, c: "muted_foreground" }))),
+      col({}, lines.map((l) => text(l, { mono: true, s: 14, lh: 22.75 })))]),
+  ]);
+  /** A command's log: muted panel of 12px mono lines; ✓ marks are the check icon, as in the demos. */
+  const log = (lines) => col({ name: "Output", w: "fill", p: 12, r: "radius-card", fill: "muted" }, lines.map((l) => {
+    const ix = l.indexOf("✓");
+    if (ix < 0) return text(l || " ", { mono: true, s: 12, lh: 19.5, w: "fill" });
+    return row({ h: 19.5 }, [ix ? text(l.slice(0, ix), { mono: true, s: 12, lh: 19.5 }) : null, row({ w: 7.2, justify: "center" }, [icon("CHECK", 10)]),
+      text(l.slice(ix + 1), { mono: true, s: 12, lh: 19.5 })].filter(Boolean));
+  }));
+  /** The prompt composer: input/50, no border, 18px corners; + on the left, then tools and send. */
+  const composer = (str, o = {}) => col({ name: "Prompt Input", w: "fill", r: 18, fill: "input", fillO: 0.5 }, [
+    col({ w: "fill", h: o.h || 64, p: o.pad || 12 }, [text(str, { s: 14, lh: 20, c: o.value ? "foreground" : "muted_foreground", w: "fill" })]),
+    row({ w: "fill", gap: 8, p: o.bar || [6, 10, 8, 10] }, [round("PLUS"), spacer(), ...(o.tools || []),
+      o.send || round("ARROW_UP", { fill: "primary", c: "primary_foreground", disabled: !o.value })]),
+  ]);
+  const menuPill = (kids) => row({ name: "Menu Trigger", h: 32, p: [0, 12], gap: 8, r: "radius-full", stroke: "border", fill: "background" },
+    [...kids, icon("CHEVRON_DOWN", 16, "muted_foreground")]);
+  const pillText = (s, c = "muted_foreground") => text(s, { s: 14, wt: "Medium", c });
 
-  { name: "Context", file: "context", desc: "How much of the context window the conversation has used.", build: () =>
-    col({ gap: 6, align: "start" }, [
-      row({ p: [4, 10], gap: 6, r: "radius-full", stroke: "border" }, [box("N", { w: 16, h: 16 }, [dot(16, null, { stroke: "muted" }), arc(16, 2, "foreground", 0.42)]), text("42%", { s: 12, wt: "Medium" })]),
-      surface({ w: 260, p: 0, gap: 0 }, [
-        col({ w: "fill", p: 12, gap: 8 }, [row({ w: "fill", justify: "between" }, [text("Context", { s: 14, wt: "Medium" }), text("84K / 200K", { s: 12, mono: true, c: "muted_foreground" })]), progress(0.42, 236)]),
-        hr(),
-        col({ w: "fill", p: 12, gap: 6 }, [["Input", "61K"], ["Output", "15K"], ["Reasoning", "8K"]].map(([k, v]) => row({ w: "fill", justify: "between" }, [text(k, { s: 12, c: "muted_foreground" }), text(v, { s: 12, mono: true })]))),
-      ])]) },
+  return [
+    { name: "Chain of Thought", file: "chain_of_thought", desc: "The steps an agent took to reach an answer, folded behind a one-line summary once the answer starts.", build: () =>
+      demo([bubble("Why is the checkout deploy so slow?"),
+        reply([group([trace("Researched in 3 steps", { icon: "CIRCLE_CHECK", open: false })]),
+          answer("Image optimization takes almost four minutes because its cache key includes the commit hash. Key it on the image directory instead.")]),
+        replay()]) },
 
-  { name: "File Tree", file: "file_tree", desc: "A project's files as a folder tree.", build: () => {
-    const node = (name, depth, o = {}) => row({ w: "fill", h: 28, p: [0, 8, 0, 8 + depth * 16], gap: 6, r: "radius-sm", fill: o.sel ? "accent" : null }, [
-      o.folder ? icon(o.open ? "CHEVRON_DOWN" : "CHEVRON_RIGHT", 14, "muted_foreground") : box("H", { w: 14, h: 14 }),
-      icon(o.folder ? (o.open ? "FOLDER_OPEN" : "FOLDER") : name.endsWith(".rs") ? "FILE_CODE" : "FILE", 16, o.folder ? "foreground" : "muted_foreground"),
-      text(name, { s: 14, mono: !o.folder, wt: o.sel ? "Medium" : "Regular" })]);
-    return col({ w: 280, p: 6, stroke: "border", r: "radius", fill: "background" }, [
-      node("src", 0, { folder: true, open: true }), node("ui", 1, { folder: true, open: true }), node("button.rs", 2, { sel: true }), node("card.rs", 2), node("mod.rs", 2),
-      node("theme.rs", 1), node("main.rs", 1), node("assets", 0, { folder: true }), node("Cargo.toml", 0)]);
-  } },
+    { name: "Chat", file: "chat", desc: "The thread: a header with a reset button, the messages with their trace rows, and the composer.", build: () =>
+      col({ name: "Chat", w: 640, h: 800, gap: 16, fill: "background", clip: true }, [
+        row({ name: "Header", w: "fill", p: [32, 32, 16, 32], gap: 16, align: "start", justify: "between" }, [
+          col({ gap: 4 }, [text("New Thread", { s: 15, wt: "Medium", lh: 26.25 }), text("Ask the agent to change your code.", { s: 14, lh: 20, c: "muted_foreground" })]),
+          round("ROTATE_CW", { c: "foreground" })]),
+        col({ name: "Thread", w: "fill", grow: true, gap: 24, p: [0, 32] }, [
+          bubble("Add a dark mode toggle to the settings page.", 576),
+          reply([
+            group([trace("Thought", { icon: "CIRCLE_CHECK", open: false }), trace("Ran rg -l ThemeProvider app", { icon: "TERMINAL", open: false })]),
+            col({ w: "fill", gap: 16 }, [
+              rich("next-themes is already set up in `app/layout.tsx`, so the toggle only has to call `setTheme`."),
+              rich("**Changes**"),
+              bullets(["Added `components/mode-toggle.tsx` with a Light and Dark option.", "Put `<ModeToggle />` next to the Appearance heading in `app/settings/page.tsx`."]),
+              codeBlock("tsx", ["const { setTheme } = useTheme()"]),
+            ])], 12)]),
+        col({ name: "Composer", w: "fill", p: [0, 32, 32, 32] }, [
+          composer("Make it follow the system setting by default.", { value: true, h: 56, pad: [8, 10], bar: [4, 10, 8, 10],
+            send: round("ARROW_UP", { fill: "chart/4", c: "primary_foreground" }) })]),
+      ]) },
 
-  { name: "Inline Citation", file: "inline_citation", desc: "Sources cited right where a claim is made.", build: () =>
-    col({ w: W, gap: 8 }, [
-      row({ w: "fill", wrap: true, gap: 4, rowGap: 6 }, [
-        ..."The App Router streams a route to the browser as it renders.".split(" ").map((w) => text(w, { s: 14 })),
-        badge("nextjs.org +1", "secondary"),
-        ..."Wrap slow parts in Suspense to show a fallback until they load.".split(" ").map((w) => text(w, { s: 14 })),
-        badge("react.dev", "secondary")]),
-      surface({ w: 320, p: 12, gap: 6 }, [row({ gap: 6 }, [icon("GLOBE", 14, "muted_foreground"), text("nextjs.org", { s: 12, c: "muted_foreground" })]), text("Linking and Navigating", { s: 14, wt: "Medium" }), text("How the App Router streams a route to the browser.", { s: 14, c: "muted_foreground", w: "fill" })]),
-    ]) },
+    { name: "Checkpoint", file: "checkpoint", desc: "Marks a point in the conversation you can return to.", build: () =>
+      demo([bubble("Rename the button component to action."),
+        answer("Renamed Button to Action in components/ui/button.tsx."),
+        row({ name: "Marker", w: "fill", gap: 12 }, [hr(), row({ gap: 8 }, [text("Button renamed", { s: 14, lh: 20, c: "muted_foreground" }), pill("Restore", { h: 24, muted: true })]), hr()]),
+        bubble("Update the docs to match."),
+        answer("Updated the Button page to say Action.")]) },
 
-  { name: "Message", file: "message", desc: "One turn: the person's message, and the agent's reply with its actions.", build: () =>
-    thread(userMsg("How do I center a div?", W),
-      agentMsg("Use flexbox on the parent: display: flex, then justify-content and align-items set to center.", W)) },
+    { name: "Confirmation", file: "confirmation", desc: "Asks the user to approve a tool call before the agent runs it; drawn while the request waits.", build: () =>
+      demo([bubble("Clean up the build folder."),
+        reply([group([trace("Thought", { icon: "CIRCLE_CHECK", open: false })]),
+          row({ name: "Item", w: "fill", p: [12, 14], gap: 14, r: 18, stroke: "border" }, [
+            icon("TERMINAL", 16),
+            col({ grow: true, gap: 4 }, [text("Run rm -rf dist?", { s: 14, wt: "Medium" }), text("The command runs in this project.", { s: 14, lh: 20, c: "muted_foreground", w: "fill" })]),
+            row({ gap: 8 }, [pill("Deny"), pill("Approve", { primary: true })])])]),
+        replay("Reset")]) },
 
-  { name: "Model Selector", file: "model_selector", desc: "Two menus in the composer: the model, and how hard it thinks.", build: () =>
-    row({ gap: 16, align: "start" }, [
-      composer("Ask the agent to change your code...", { w: 420, tools: [button("GPT-5", { kind: "ghost", size: "sm", trail: "CHEVRON_DOWN" }), button("Medium", { kind: "ghost", size: "sm", icon: "SPARKLES", trail: "CHEVRON_DOWN" })] }),
-      menu([{ heading: "OpenAI" }, { label: "GPT-5", check: true, active: true }, { label: "GPT-5 mini", check: false }, "-", { heading: "Anthropic" }, { label: "Claude Sonnet 4.5", check: false }, { label: "Claude Haiku 4.5", check: false }], { w: 220 }),
-    ]) },
+    { name: "Context", file: "context", desc: "How much of the context window the conversation has used; the card opens on hover.", build: () => {
+      const usage = (k, v) => row({ w: "fill", justify: "between" }, [text(k, { s: 14, lh: 20, c: "muted_foreground" }), text(v, { s: 14, lh: 20 })]);
+      const bar = box("N", { name: "Progress", w: 224, h: 8, r: "radius-full", fill: "muted", clip: true });
+      bar.appendChild(rect(Math.round(224 * 0.08), 8, { fill: "primary", name: "Indicator" }));
+      return col({ name: "Demo", w: W, gap: 4, p: [48, 0], align: "center" }, [
+        pill("8% context"),
+        col({ name: "Hover Card", w: 256, p: 16, gap: 12, r: 22, fill: "background", stroke: "foreground", strokeO: 0.05, effects: SHADOW_LG }, [
+          row({ w: "fill", justify: "between" }, [text("Context", { s: 14, lh: 20, wt: "Medium" }), text("10.7k / 128k", { s: 14, lh: 20, c: "muted_foreground" })]),
+          bar,
+          col({ w: "fill", gap: 4 }, [usage("Input", "8.4k"), usage("Output", "1.3k"), usage("Reasoning", "980")])]),
+      ]);
+    } },
 
-  { name: "Plan", file: "plan", desc: "The steps an agent plans to take, ticked off as it works.", build: () =>
-    thread(userMsg("Migrate the dialog components to Base UI.", W),
-      surface({ w: W, p: 16, gap: 10 }, [
-        row({ w: "fill", gap: 8 }, [icon("LIST_TODO", 16), text("Plan: migrate to Base UI", { s: 14, wt: "Medium", grow: true }), text("4 of 4", { s: 12, c: "muted_foreground" })]),
-        ...["Install @base-ui/react", "Replace the Radix imports", "Rename asChild to render", "Run the type checker"].map((s) => row({ gap: 8 }, [icon("CIRCLE_CHECK", 16, "muted_foreground"), text(s, { s: 14, c: "muted_foreground", strike: true })]))]),
-      agentMsg("Migrated Dialog and AlertDialog. The type checker passes.", W)) },
+    { name: "File Tree", file: "file_tree", desc: "A project's files as a folder tree; folders fold, and clicking a file selects it.", build: () => {
+      const r = (kids, sel) => row({ w: "fill", h: 28, p: [0, 13], gap: 4, r: "radius-full", fill: sel ? "accent" : null }, kids);
+      const folder = (name, kids) => col({ name: `Folder / ${name}`, w: "fill" }, [
+        r([icon("CHEVRON_DOWN", 16), icon("FOLDER", 16), text(name, { s: 14, lh: 20 })]),
+        col({ w: "fill", p: [0, 0, 0, 16] }, kids)]);
+      const file = (name, sel) => r([icon("FILE", 16, sel ? "accent_foreground" : "foreground"), text(name, { s: 14, lh: 20, c: sel ? "accent_foreground" : "foreground" })], sel);
+      return col({ name: "Demo", w: 320, p: [24, 0] }, [
+        folder("app", [file("layout.tsx"), file("page.tsx")]),
+        folder("components", [folder("ui", [file("button.tsx", true)]), file("login-form.tsx")])]);
+    } },
 
-  { name: "Prompt Input", file: "prompt_input", desc: "A message field with attachments and a send button.", build: () =>
-    col({ gap: 8 }, [
-      row({ gap: 8 }, [row({ gap: 6, p: [4, 8], r: "radius-md", stroke: "border" }, [icon("IMAGE", 14, "muted_foreground"), text("mockup.png", { s: 12 }), icon("X", 12, "muted_foreground")])]),
-      composer("Ask the agent to change your code...", { tools: [button("GPT-5", { kind: "ghost", size: "sm", trail: "CHEVRON_DOWN" })] })]) },
+    { name: "Inline Citation", file: "inline_citation", desc: "Sources cited right where a claim is made, as pills naming each source's site.", build: () => {
+      const cite = (host) => row({ name: `Citation / ${host}`, h: 24, p: [0, 11], r: "radius-full", fill: "secondary" }, [text(host, { s: 12, lh: 16, wt: "Medium", c: "secondary_foreground" })]);
+      const para = (parts) => row({ name: "Paragraph", w: "fill", wrap: true, gap: 3.5, rowGap: 0, align: "start" },
+        parts.flatMap((p) => (p.startsWith("@") ? [cite(p.slice(1))] : p.split(" ").map((w) => text(w, { s: 14, lh: 22.75 })))));
+      return col({ name: "Demo", w: W, gap: 12, p: [24, 0] }, [
+        para(["Next.js streams a route in chunks, so the page shows up before every request finishes.", "@nextjs.org"]),
+        para(["Wrap a slow part of the page in a Suspense boundary and React sends the fallback first. When the data resolves, the finished HTML streams into the same response and replaces the fallback, with no extra request from the browser.", "@react.dev",
+          "Server Components help here, because their code never ships to the browser.", "@react.dev"]),
+        para(["A loading.tsx file does the same for a whole route segment.", "@nextjs.org",
+          "It all runs over chunked transfer encoding, so there is nothing extra to set up.", "@developer.mozilla.org"]),
+      ]);
+    } },
 
-  { name: "Queue", file: "queue", desc: "The agent's todo list, split into what is left and what is done.", build: () =>
-    thread(userMsg("Add dark mode to the settings page.", W),
-      surface({ w: W, p: 0, gap: 0 }, [
-        col({ w: "fill", p: 14, gap: 8 }, [row({ gap: 8 }, [icon("LIST_TODO", 16, "muted_foreground"), text("Up next · 2", { s: 12, wt: "Medium", c: "muted_foreground" })]),
-          ...["Add a toggle to the settings page", "Check contrast on the charts"].map((s) => row({ gap: 8 }, [icon("CIRCLE", 16, "muted_foreground"), text(s, { s: 14 })]))]),
-        hr(),
-        col({ w: "fill", p: 14, gap: 8 }, [row({ gap: 8 }, [icon("LIST_CHECKS", 16, "muted_foreground"), text("Done · 2", { s: 12, wt: "Medium", c: "muted_foreground" })]),
-          ...["Add a dark variant to the theme tokens", "Read the theme from a cookie"].map((s) => row({ gap: 8 }, [icon("CIRCLE_CHECK", 16, "muted_foreground"), text(s, { s: 14, c: "muted_foreground", strike: true })]))])])) },
+    { name: "Message", file: "message", desc: "One turn: the person's message, and the agent's reply with its actions.", build: () =>
+      demo([
+        col({ w: "fill", gap: 8, align: "end" }, [bubble("How do I add a settings dialog? It should open from the gear icon in the header.", 448), actions(["COPY", "PENCIL"])]),
+        col({ w: "fill", gap: 8 }, [
+          col({ w: "fill", gap: 16 }, [
+            rich("Install Dialog, then open it from the gear button in `site-header.tsx`."),
+            codeBlock("bash", ["npx shadcn@latest add dialog"]),
+            rich("Wrap the button in a `DialogTrigger` and put the settings form in `DialogContent`. Focus moves into the dialog when it opens, and **Esc** closes it.")]),
+          actions(["COPY", "THUMBS_UP", "THUMBS_DOWN", "REFRESH_CCW"])]),
+      ], { w: 448, gap: 32 }) },
 
-  { name: "Reasoning", file: "reasoning", desc: "A model's reasoning, folded to a one-line summary when it finishes.", build: () =>
-    thread(userMsg("Why is the checkout deploy so slow?", W),
-      col({ w: W, gap: 8 }, [traceRow("Thought for 5s", { icon: "SPARKLES", open: true }), nested([text("The build log shows the image step taking most of the time. Each deploy gets a new build ID, and the optimizer keys its cache on it, so nothing carries over.", { s: 14, c: "muted_foreground", w: "fill", lh: 22 })])]),
-      agentMsg("The image cache is keyed on the build ID, so every deploy starts cold.", W)) },
+    { name: "Model Selector", file: "model_selector", desc: "Two menus in the prompt composer: the model the agent runs, and how hard it thinks.", build: () =>
+      col({ name: "Demo", w: 512 }, [composer("Ask the agent to change your code...", {
+        tools: [menuPill([pillText("GPT-5")]), menuPill([pillText("Effort"), pillText("Medium", "foreground")])] })]) },
 
-  { name: "Sources", file: "sources", desc: "The pages the agent read to write a reply.", build: () =>
-    thread(userMsg("How do I start an Astro project with pnpm?", W),
-      col({ w: W, gap: 8 }, [traceRow("Used 3 sources", { icon: "BOOK_OPEN", open: true }), nested(["Install Astro | docs.astro.build", "pnpm create | pnpm.io", "Project structure | docs.astro.build"].map((s) => row({ gap: 8 }, [icon("GLOBE", 14, "muted_foreground"), text(s, { s: 14, under: true })])))]),
-      agentMsg("Run pnpm create astro@latest, pick a template, then pnpm dev to start the dev server.", W)) },
+    { name: "Plan", file: "plan", desc: "The steps an agent plans to take, ticked off as it works, with a count of what's done.", build: () =>
+      demo([bubble("Migrate the dialog components to Base UI."),
+        reply([group([coll("Plan: migrate to Base UI", { icon: "ROUTE", desc: "4 of 4 done", open: true }, [
+          group(["Install @base-ui/react", "Replace the Radix imports", "Rename asChild to render", "Run the type checker"].map((s) => trace(s, { icon: "CIRCLE_CHECK" })))])]),
+        answer("Migrated Dialog and AlertDialog. The type checker passes.")]),
+        replay()]) },
 
-  { name: "Stack Trace", file: "stack_trace", desc: "A failed command and where it broke.", build: () =>
-    thread(userMsg("Reset the database and seed it.", W),
-      col({ w: W, gap: 8 }, [traceRow("Failed: relation \"users\" does not exist", { status: "failed", open: true }),
-        nested([codePanel(["$ pnpm db:seed", "error: relation \"users\" does not exist", "    at seed (scripts/seed.ts:14:9)", "    at main (scripts/seed.ts:42:3)"])])]),
-      agentMsg("The seed ran before the migrations. Run pnpm db:migrate first, then seed again.", W)) },
+    { name: "Prompt Input", file: "prompt_input", desc: "A message field with attachments, model and effort menus, and a send button.", build: () =>
+      col({ name: "Demo", w: 512, p: [24, 0] }, [composer("Ask the agent to change your code...", {
+        tools: [menuPill([pillText("GPT-5")]), menuPill([pillText("Effort"), pillText("Medium")])] })]) },
 
-  { name: "Subagent", file: "subagent", desc: "The work of a subagent the agent hands a task to.", build: () =>
-    thread(userMsg("Why does image optimization rerun on every deploy?", W),
-      col({ w: W, gap: 8 }, [traceRow("Ran the research subagent", { icon: "BOT", open: true }), nested([
-        traceRow("Ran rg cacheKey --type ts", { icon: "TERMINAL" }),
-        traceRow("Ran cat next.config.ts", { icon: "TERMINAL" }),
-        text("The cache key includes BUILD_ID, which changes each deploy.", { s: 14, c: "muted_foreground", w: "fill" })])]),
-      agentMsg("Because next.config.ts adds the build ID to the image cache key.", W)) },
+    { name: "Queue", file: "queue", desc: "The agent's todo list, split into what is left and what is done.", build: () =>
+      demo([bubble("Add dark mode to the settings page."),
+        reply([group([coll("4 completed", { icon: "LIST_CHECKS", open: true }, [
+          group(["Add a dark variant to the theme tokens", "Read the theme from a cookie", "Add a toggle to the settings page", "Check contrast on the charts"].map((s) => trace(s, { icon: "CIRCLE_CHECK" })))])]),
+        answer("Dark mode is in. The toggle is under Settings, Appearance.")]),
+        replay()]) },
 
-  { name: "Suggestion", file: "suggestion", desc: "Short prompts you can send to the agent in one click.", build: () =>
-    col({ w: W, gap: 12 }, [
-      row({ w: "fill", wrap: true, gap: 8, rowGap: 8 }, ["Add a dark mode toggle", "Fix the failing build", "Write tests for the form", "Upgrade to Next.js 16", "Add a loading state", "Find unused dependencies"].map((s) => button(s, { kind: "outline", size: "sm", r: "radius-full" }))),
-      composer()]) },
+    { name: "Reasoning", file: "reasoning", desc: "A model's reasoning, folded behind how long it took once the model finishes.", build: () =>
+      demo([bubble("Why is the checkout deploy so slow?"),
+        reply([group([coll("Thought for 5s", { open: true }, [col({ w: "fill" }, [
+          muted("The deploy log has three phases. Install takes 38s and next build takes 52s, both normal for this repo."),
+          text(" ", { s: 14, lh: 22.75 }),
+          muted("Image optimization takes 3m 50s. It reruns on every deploy because its cache key includes the commit hash, so the cache never hits.")])])]),
+        answer("Image optimization is the bottleneck. Key its cache on the lockfile and the image directory instead of the commit hash, and the deploy should take under two minutes.")]),
+        replay()]) },
 
-  { name: "Task", file: "task", desc: "A task an agent works through, step by step.", build: () =>
-    thread(userMsg("Add Open Graph metadata to the home page.", W),
-      col({ w: W, gap: 8 }, [traceRow("Updating the page metadata", { status: "running", open: true }), nested([
-        traceRow("Found the project files"), traceRow("Searched for generateMetadata"), traceRow("Read app/layout.tsx"),
-        traceRow("Editing app/layout.tsx", { status: "running" })])])) },
+    { name: "Sources", file: "sources", desc: "The pages the agent read to write a reply, counted in a trace row that opens on a link to each.", build: () =>
+      demo([bubble("How do I start an Astro project with pnpm?"),
+        reply([answer("Run pnpm create astro@latest and follow the prompts. It scaffolds the project and installs the dependencies."),
+          group([coll("Used 3 sources", { icon: "GLOBE", open: true }, [
+            group(["Install Astro | docs.astro.build", "create-astro | npmjs.com", "pnpm create | pnpm.io"].map((s) => trace(s, { ind: "ARROW_UP_RIGHT" })))])])]),
+        replay()]) },
 
-  { name: "Terminal", file: "terminal", desc: "A command the agent runs, with its output as it streams.", build: () =>
-    thread(userMsg("Run the checks, then build the app.", W),
-      col({ w: W, gap: 8 }, [traceRow("Ran pnpm build", { icon: "TERMINAL", open: true }), nested([codePanel(["$ pnpm build", "▲ Next.js 16.0.0", "✓ Compiled successfully in 4.2s", "Route (app)                Size  First Load JS", "┌ ○ /                     5.1 kB        108 kB", "└ ○ /settings             2.3 kB        105 kB"])])]),
-      agentMsg("Lint and tests pass, and the build compiled both routes.", W)) },
+    { name: "Stack Trace", file: "stack_trace", desc: "A failed command and where it broke: the error, your code's frames, and the framework's frames folded under one row.", build: () =>
+      demo([bubble("Reset the database and seed it."),
+        reply([group([
+          trace("Ran pnpm prisma migrate reset --skip-seed", { icon: "TERMINAL", open: false, max: 340 }),
+          coll("Failed: TypeError: Cannot read properties of undefined (reading 'email')", { icon: "TERMINAL", status: "error", open: true, max: 340 }, [
+            col({ w: "fill", gap: 8 }, [
+              text("TypeError: Cannot read properties of undefined (reading 'email')", { mono: true, s: 12, lh: 16, c: "destructive", w: "fill" }),
+              group([trace("seedUsers in prisma/seed.ts:27", { icon: "FILE_CODE" }), trace("main in prisma/seed.ts:51", { icon: "FILE_CODE" }),
+                trace("4 framework frames", { icon: "LAYERS", open: false })])])])]),
+        answer("The migrations ran, but the seed failed in seedUsers. One fixture has no profile, so profile.email is undefined.")]),
+        replay()]) },
 
-  { name: "Test Results", file: "test_results", desc: "A test run grouped by file, opened down to the failed test.", build: () =>
-    thread(userMsg("Run the checkout tests.", W),
-      col({ w: W, gap: 8 }, [traceRow("Ran pnpm test checkout", { icon: "FLASK_CONICAL", open: true }), nested([
-        row({ gap: 8 }, [badge("7 passed", "secondary"), badge("1 failed", "destructive"), badge("Skipped 1", "outline")]),
-        traceRow("cart.test.ts · 4 passed"),
-        traceRow("checkout.test.ts · 1 failed", { status: "failed", open: true }),
-        codePanel(["✕ applies the discount code", "  Expected: 90", "  Received: 100"])])])) },
+    { name: "Subagent", file: "subagent", desc: "The work of a subagent the agent hands a task to: its commands, then the report it sends back.", build: () =>
+      demo([bubble("Why does image optimization rerun on every deploy?"),
+        reply([group([coll("Ran the research subagent", { icon: "CIRCLE_CHECK", open: true }, [col({ w: "fill", gap: 12 }, [
+          group(["grep -rn cacheKey scripts", "sed -n 13,15p scripts/optimize-images.ts", "ls public/images | wc -l"].map((c) => trace(`Ran ${c}`, { icon: "CIRCLE_CHECK", open: false, max: 316 }))),
+          muted("The cache is keyed on the commit SHA, so every deploy misses it and optimizes all 1,240 images again.")])])]),
+        answer("Image optimization reruns because its cache is keyed on the commit SHA, which changes on every deploy. Key the cache on a hash of public/images instead, and unchanged images will be skipped.")]),
+        replay()]) },
 
-  { name: "Tool", file: "tool", desc: "A tool call: a trace row that runs, then opens on its input and output.", build: () =>
-    thread(userMsg("Which package managers are installed?", W),
-      col({ w: W, gap: 8 }, [traceRow("Ran which node npm pnpm", { icon: "TERMINAL", open: true }), nested([codePanel(["$ which node npm pnpm", "/usr/local/bin/node", "/usr/local/bin/npm", "pnpm not found"])])]),
-      agentMsg("Node 24 and npm 11 are installed. pnpm is not.", W)) },
-];
+    { name: "Suggestion", file: "suggestion", desc: "Short prompts above the composer that you can send to the agent in one click.", build: () =>
+      col({ name: "Demo", w: 512, gap: 8, p: [24, 0] }, [
+        row({ name: "Suggestions", w: "fill", gap: 8, clip: true }, ["Add a dark mode toggle", "Fix the failing build", "Write tests for the form", "Upgrade to Next.js 16", "Add a loading state", "Find unused dependencies"].map((s) => pill(s))),
+        composer("Ask the agent to change your code...")]) },
+
+    { name: "Task", file: "task", desc: "Tasks an agent works through, each open on its steps while it runs and folded when it finishes.", build: () =>
+      demo([bubble("Add Open Graph metadata to the home page."),
+        reply([group([trace("Found the project files", { icon: "CIRCLE_CHECK", open: false }), trace("Updated the page metadata", { icon: "CIRCLE_CHECK", open: false })]),
+          answer("Added Open Graph defaults to app/layout.tsx and a title, description and image for the home page in app/page.tsx.")]),
+        replay()]) },
+
+    { name: "Terminal", file: "terminal", desc: "The commands the agent runs, each a trace row that opens on its log.", build: () =>
+      demo([bubble("Run the checks, then build the app."),
+        reply([group([trace("Ran pnpm lint", { icon: "TERMINAL", open: false }), trace("Ran pnpm test", { icon: "TERMINAL", open: false }),
+          coll("Ran pnpm build", { icon: "TERMINAL", open: true }, [log(["> acme-chat@0.1.0 build", "> next build", "", "   ▲ Next.js 16.3.0", "   Creating an optimized production build ...",
+            " ✓ Compiled successfully in 4.2s", " ✓ Generating static pages (12/12)", "", "Route (app)                Size  First Load JS",
+            "┌ ○ /                     1.9 kB       112 kB", "└ ƒ /api/chat              141 B       102 kB"])])]),
+        answer("Lint and tests pass, and the build compiled both routes.")]),
+        replay()]) },
+
+    { name: "Test Results", file: "test_results", desc: "A test run grouped by file, opened down to the failed test and its error.", build: () =>
+      demo([bubble("Run the checkout tests."),
+        reply([group([coll("Ran 5 tests, 1 failed", { icon: "FLASK_CONICAL", status: "error", open: true }, [group([
+          trace("cart.test.ts, 3 tests", { icon: "FILE_CODE", open: false }),
+          coll("payment.test.ts, 2 tests, 1 failed", { icon: "FILE_CODE", status: "error", open: true }, [group([
+            trace("charges the saved card", { icon: "CHECK" }),
+            coll("retries a declined card", { icon: "X", status: "error", open: true }, [log(["Expected 2 charge attempts, received 1", "", "  at Object.<anonymous> (src/payment.test.ts:58:22)"])])])])])])]),
+        answer("One test failed. The payment client does not retry a declined card, so the second charge attempt never happens.")]),
+        replay()]) },
+
+    { name: "Tool", file: "tool", desc: "The tool calls an agent makes, each a trace row that opens on its output; a failed call shows its error.", build: () =>
+      demo([bubble("Which package managers are installed?"),
+        reply([group([trace("Ran node --version", { icon: "TERMINAL", open: false }), trace("Ran npm --version", { icon: "TERMINAL", open: false }),
+          coll("Failed to run pnpm --version", { icon: "TERMINAL", status: "error", open: true }, [log(["command not found: pnpm"])])]),
+        answer("Node 24 and npm 11 are installed. pnpm is not.")]),
+        replay()]) },
+  ];
+})();

@@ -1,5 +1,6 @@
 // Entry point: builds the Icons page, adds the missing registry/ui components to the Components
-// page, and draws the AI Elements and Crypto Elements pages. Safe to re-run: it replaces only what it drew before.
+// page, and draws the AI Elements, Crypto Elements, Forms, Blocks and Charts pages. Safe to re-run:
+// it replaces only what it drew before.
 
 const GAP = 120; // vertical space between components on a page
 const X = 240; // components start here; titles sit at x = 0, like the hand-made ones
@@ -55,7 +56,7 @@ function place(page, entry, dir, y) {
     node.layoutSizingVertical = "HUG";
     node.strokes = [paint("border")];
     node.dashPattern = [6, 4];
-    node.cornerRadius = 8;
+    setRadius(node, "radius-md");
   } else {
     const f = entry.build();
     page.appendChild(f);
@@ -87,6 +88,7 @@ async function buildIcons(after) {
       frame.remove();
       for (const n of comp.findAll(() => true)) {
         if ("strokes" in n && n.strokes.length) n.strokes = [paint("foreground")];
+        if ("fills" in n && n.fills.length) n.fills = [paint("foreground")]; // brand marks are filled
         if ("constraints" in n) n.constraints = { horizontal: "SCALE", vertical: "SCALE" };
       }
       comp.name = cname;
@@ -129,15 +131,30 @@ async function run() {
   const aiPage = await pageNamed("AI Elements", icons.page);
   const ai = await buildSection(aiPage, AI, "examples/ai", 0);
 
-  const cryptoPage = await pageNamed("Crypto Elements", aiPage);
-  const crypto = await buildSection(cryptoPage, CRYPTO, "examples/crypto", 0);
+  // Each page goes right after the one before it.
+  const counts = { ui: ui.count, ai: ai.count };
+  const failed = [...ui.failed, ...ai.failed];
+  let prev = aiPage;
+  for (const [key, title, entries, dir] of [
+    ["crypto", "Crypto Elements", CRYPTO, "examples/crypto"],
+    ["forms", "Forms", FORMS, "examples/form"],
+    ["blocks", "Blocks", BLOCKS, "examples/blocks"],
+    ["charts", "Charts", CHARTS, "examples/charts"],
+  ]) {
+    const page = await pageNamed(title, prev);
+    const r = await buildSection(page, entries, dir, 0);
+    counts[key] = r.count;
+    failed.push(...r.failed);
+    prev = page;
+  }
 
-  const failed = [...ui.failed, ...ai.failed, ...crypto.failed];
-  const msg = `hyuskui: ${icons.made} new icons, ${ui.count} components, ${ai.count} AI elements, ${crypto.count} crypto elements` + (failed.length ? `, ${failed.length} failed` : "");
+  const msg = `hyuskui: ${icons.made} new icons, ${counts.ui} components, ${counts.ai} AI elements, ${counts.crypto} crypto elements, ` +
+    `${counts.forms} forms, ${counts.blocks} blocks, ${counts.charts} charts` +
+    (CREATED_TOKENS.length ? `; added variables ${CREATED_TOKENS.join(", ")}` : "") + (failed.length ? `, ${failed.length} failed` : "");
   if (failed.length) console.error(failed.join("\n"));
   figma.notify(msg, { timeout: 8000 });
   await figma.setCurrentPageAsync(aiPage);
-  return { icons: icons.made, ui: ui.count, ai: ai.count, crypto: crypto.count, failed };
+  return { icons: icons.made, ...counts, created: CREATED_TOKENS, failed };
 }
 
 run().then((r) => figma.closePlugin(r.failed.length ? `Done with ${r.failed.length} failures; see the console.` : undefined))
