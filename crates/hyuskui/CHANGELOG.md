@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
+- iOS controls: Button, Text Field, Alert, Segmented Control, Slider, Stepper, Progress View, Activity Indicator ([#9](https://github.com/hyuskui/ui/pull/9))
+- touch input for desktop & web components ([#8](https://github.com/hyuskui/ui/pull/8))
 - a touch-first component set for iPhone, docs pages and Figma mockups ([#6](https://github.com/hyuskui/ui/pull/6))
 - a gallery app on GPUI's iOS backend, checked in CI ([#5](https://github.com/hyuskui/ui/pull/5))
 - compile the registry natively on Linux and Windows ([#4](https://github.com/hyuskui/ui/pull/4))
