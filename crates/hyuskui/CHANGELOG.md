@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.8](https://github.com/hyuskui/ui/compare/v0.0.7...v0.0.8) - 2026-12-02
+
+### Other
+
+- iOS controls: Button, Text Field, Alert, Segmented Control, Slider, Stepper, Progress View, Activity Indicator ([#9](https://github.com/hyuskui/ui/pull/9))
+- touch input for desktop & web components ([#8](https://github.com/hyuskui/ui/pull/8))
+- a touch-first component set for iPhone, docs pages and Figma mockups ([#6](https://github.com/hyuskui/ui/pull/6))
+- a gallery app on GPUI's iOS backend, checked in CI ([#5](https://github.com/hyuskui/ui/pull/5))
+- compile the registry natively on Linux and Windows ([#4](https://github.com/hyuskui/ui/pull/4))
+- add a Star History chart
+- print a star link once instead of starring with gh
+- ask once to star hyuskui/ui after the first init or add
+- Shimmer and Scroll Fade: shadcn's two utils as components
+
 ## [0.0.7](https://github.com/hyuskui/ui/compare/v0.0.6...v0.0.7) - 2026-12-02
 
 ### Other
