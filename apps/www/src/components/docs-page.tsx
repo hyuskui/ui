@@ -1,8 +1,8 @@
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronRight } from "lucide-react";
 import Link from "next/link";
 
 import { DocsToc } from "@/components/docs-toc";
-import { flatNav } from "@/lib/docs-nav";
+import { docsNav, flatNav } from "@/lib/docs-nav";
 
 export function DocsPage({
   href,
@@ -25,6 +25,7 @@ export function DocsPage({
     <div className="flex w-full">
       <article className="mx-auto w-full max-w-[640px] min-w-0 px-4 py-12 md:px-0">
         <header className="mb-8 flex flex-col gap-2">
+          <DocsBreadcrumb href={href} title={title} />
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-center gap-3">
               <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
@@ -57,6 +58,62 @@ export function DocsPage({
         <DocsToc />
       </aside>
     </div>
+  );
+}
+
+type Crumb = { title: string; href?: string };
+
+const DOCS_ROOT = "/docs";
+
+/** Name of the docs page routed at `path`, from the sidebar nav; undefined when none exists. */
+function navTitle(path: string) {
+  // A section whose first item is its index ("/docs/forms" is the "Overview" of "Forms") lends
+  // the section's name, so the crumb reads "Forms" rather than "Overview".
+  const section = docsNav.find((s) => s.items[0]?.href === path);
+  if (section && path !== DOCS_ROOT) return section.title;
+  return flatNav.find((item) => item.href === path)?.title;
+}
+
+// Each path segment between "/docs" and the page becomes a crumb, so "/docs/ai-elements/chat"
+// reads "Docs > AI Elements > Chat". A crumb links only when a docs page exists at its path.
+function crumbsFor(href: string, title: string): Crumb[] {
+  const crumbs: Crumb[] = [{ title: "Docs", href: href === DOCS_ROOT ? undefined : DOCS_ROOT }];
+  const segments = href.startsWith(`${DOCS_ROOT}/`) ? href.slice(DOCS_ROOT.length + 1).split("/") : [];
+  segments.slice(0, -1).forEach((segment, i) => {
+    const path = `${DOCS_ROOT}/${segments.slice(0, i + 1).join("/")}`;
+    const name = navTitle(path);
+    crumbs.push({ title: name ?? segment.replace(/-/g, " "), href: name ? path : undefined });
+  });
+  crumbs.push({ title });
+  return crumbs;
+}
+
+function DocsBreadcrumb({ href, title }: { href: string; title: string }) {
+  const crumbs = crumbsFor(href, title);
+  return (
+    <nav aria-label="Breadcrumb">
+      <ol className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
+        {crumbs.map((crumb, i) => {
+          const last = i === crumbs.length - 1;
+          return (
+            <li key={`${i}-${crumb.title}`} className="flex items-center gap-1.5">
+              {last ? (
+                <span aria-current="page" className="text-foreground">
+                  {crumb.title}
+                </span>
+              ) : crumb.href ? (
+                <Link href={crumb.href} className="transition-colors hover:text-foreground">
+                  {crumb.title}
+                </Link>
+              ) : (
+                <span className="capitalize">{crumb.title}</span>
+              )}
+              {!last && <ChevronRight aria-hidden className="size-3.5" />}
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
   );
 }
 
