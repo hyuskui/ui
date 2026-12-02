@@ -92,7 +92,7 @@ const CRYPTO = (() => {
 
   return [
     { name: "Onchain", file: "onchain", desc: "EIP-55 checksummed addresses, token amounts as integer base units with their decimals, and basis points.", build: () =>
-      col({ w: 420, fill: "card", stroke: "border", r: "radius-card", p: 24, gap: 16 }, [
+      col({ w: 480, fill: "card", stroke: "border", r: "radius-card", p: 24, gap: 16 }, [
         col({ w: "fill", gap: 8 }, [
           text("Address", { s: 14, wt: "Medium" }),
           field("0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed", { mono: true }),

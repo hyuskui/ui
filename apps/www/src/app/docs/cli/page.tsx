@@ -50,6 +50,14 @@ export default function CliPage() {
         The CLI ships the same components this site shows. This site also publishes them as JSON at{" "}
         <Code>/r/&lt;name&gt;.json</Code>, with the full list at <Code>/r/index.json</Code>.
       </P>
+
+      <H2>Starring the repo</H2>
+      <P>
+        After your first <Code>init</Code> or <Code>add</Code>, the CLI asks once whether to star hyuskui/ui on GitHub. It
+        stars only if you answer y, through your own GitHub CLI login (<Code>gh</Code>); without <Code>gh</Code> it prints
+        the link instead. It never asks again, and never in CI, without a terminal, or with <Code>HYUSKUI_NO_STAR</Code>{" "}
+        set.
+      </P>
     </DocsPage>
   );
 }

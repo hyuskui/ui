@@ -7,6 +7,7 @@ mod project;
 #[cfg(test)]
 mod readme_tests;
 mod registry;
+mod star;
 
 use std::path::PathBuf;
 
@@ -78,6 +79,7 @@ fn run(cli: Hyuskui) -> Result<()> {
             let project = Project::locate(cli.path)?;
             project.init()?;
             project.check_gpui();
+            star::ask_once();
             Ok(())
         }
         Command::Add { names, all, overwrite } => {
@@ -107,6 +109,7 @@ fn run(cli: Hyuskui) -> Result<()> {
             }
             project.add_crates(&items)?;
             project.check_gpui();
+            star::ask_once();
             Ok(())
         }
         Command::Diff { name } => {

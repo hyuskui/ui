@@ -41,6 +41,19 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-02",
+    title: "CLI: Star hyuskui From the Terminal",
+    summary: "After your first init or add, cargo hyuskui asks once whether to star hyuskui/ui with your gh login.",
+    body: (
+      <P>
+        After your first <Code>cargo hyuskui init</Code> or <Code>add</Code>, the CLI asks once whether to star
+        hyuskui/ui on GitHub. It stars only if you answer y, through your own GitHub CLI login; without <Code>gh</Code> it
+        prints the link instead. It never asks again, and never in CI or without a terminal. See the{" "}
+        <A href="/docs/cli">CLI page</A>.
+      </P>
+    ),
+  },
+  {
+    date: "2026-12-02",
     title: "Shimmer and Scroll Fade",
     summary:
       "Two new components from shadcn's utils: Shimmer sweeps a highlight across text, and Scroll Fade fades the edges of a scrolling region.",
