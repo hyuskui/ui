@@ -41,14 +41,13 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-02",
-    title: "CLI: Star hyuskui From the Terminal",
-    summary: "After your first init or add, cargo hyuskui asks once whether to star hyuskui/ui with your gh login.",
+    title: "CLI: A Link to Star hyuskui",
+    summary: "After your first init or add, cargo hyuskui prints a link to star hyuskui/ui on GitHub, once.",
     body: (
       <P>
-        After your first <Code>cargo hyuskui init</Code> or <Code>add</Code>, the CLI asks once whether to star
-        hyuskui/ui on GitHub. It stars only if you answer y, through your own GitHub CLI login; without <Code>gh</Code> it
-        prints the link instead. It never asks again, and never in CI or without a terminal. See the{" "}
-        <A href="/docs/cli">CLI page</A>.
+        After your first <Code>cargo hyuskui init</Code> or <Code>add</Code>, the CLI prints one line with a link to star
+        hyuskui/ui on GitHub, and <Code>cargo hyuskui --help</Code> ends with it. The line shows once per machine and
+        never in CI or without a terminal; the CLI never stars anything itself. See the <A href="/docs/cli">CLI page</A>.
       </P>
     ),
   },

@@ -23,7 +23,11 @@ enum Cargo {
 }
 
 #[derive(clap::Args)]
-#[command(version, about = "Copy hyuskui components into your GPUI project")]
+#[command(
+    version,
+    about = "Copy hyuskui components into your GPUI project",
+    after_help = "Like hyuskui? Star it on GitHub: https://github.com/hyuskui/ui"
+)]
 struct Hyuskui {
     /// Project directory (defaults to the nearest Cargo.toml above the current directory)
     #[arg(long, global = true)]

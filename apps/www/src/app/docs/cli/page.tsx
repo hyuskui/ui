@@ -53,10 +53,9 @@ export default function CliPage() {
 
       <H2>Starring the repo</H2>
       <P>
-        After your first <Code>init</Code> or <Code>add</Code>, the CLI asks once whether to star hyuskui/ui on GitHub. It
-        stars only if you answer y, through your own GitHub CLI login (<Code>gh</Code>); without <Code>gh</Code> it prints
-        the link instead. It never asks again, and never in CI, without a terminal, or with <Code>HYUSKUI_NO_STAR</Code>{" "}
-        set.
+        After your first <Code>init</Code> or <Code>add</Code>, the CLI prints one line with a link to star hyuskui/ui on
+        GitHub. It shows once per machine, never in CI or without a terminal, and not with <Code>HYUSKUI_NO_STAR</Code>{" "}
+        set. The CLI never stars anything itself.
       </P>
     </DocsPage>
   );
