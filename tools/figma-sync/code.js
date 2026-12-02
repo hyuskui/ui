@@ -3640,7 +3640,7 @@ function aboutPage(page) {
     url: SITE,
     kids: [
       block("What it is", [
-        para("hyuskui is a set of copy-and-own components for GPUI apps, written in Rust. It isn't a dependency: `cargo hyuskui add button` copies the component's source into your app, and from then on the code is yours to read and change.", { c: "foreground" }),
+        para("hyuskui is a set of copy-and-own components for GPUI apps, written in Rust. It isn't a dependency: cargo hyuskui add button copies the component's source into your app, and from then on the code is yours to read and change.", { c: "foreground" }),
         para("Each component has a page here, as on the docs site: its variants in a labelled grid, then the examples from registry/examples, with the description each example's source gives it."),
       ]),
       block("How the variables are organized", [
@@ -3765,12 +3765,14 @@ async function buildIcons() {
 // 0,0 on whatever page was open, untagged, so re-runs never removed them. Only these exact
 // frames, still at 0,0 and untagged, are removed: nothing anyone drew by hand.
 const LEFTOVERS = new Set(["Toast", "Badge / 1 of 3", "Badge / Confirmed", "Badge / Failed"]);
-async function removeLeftovers() {
+async function removeLeftovers(planned) {
   let n = 0;
   for (const page of figma.root.children) {
     if (isDivider(page)) continue;
     await page.loadAsync();
-    const owned = isOwned(page);
+    // A generated page that is no longer planned isn't wiped here: the stale-page rule in run()
+    // keeps it if anything on it is hand-made.
+    const owned = isOwned(page) && planned.has(page.name);
     for (const node of [...page.children]) {
       if (node.getPluginData(TAG) === "1") continue;
       if (owned || (node.type === "FRAME" && LEFTOVERS.has(node.name) && node.x === 0 && node.y === 0)) { node.remove(); n++; }
@@ -3823,14 +3825,17 @@ function plan(components) {
 }
 
 async function run() {
+  const started = Date.now();
   await loadTokens();
-  const leftovers = await removeLeftovers();
   const root = figma.root;
   const components = root.children.find((p) => p.name === "Components" && !isDivider(p));
   if (!components) throw new Error('No "Components" page. Run this in the hyuskui design file.');
+  const items = plan(components);
+  const leftovers = await removeLeftovers(new Set(["About the library", "AI Elements", ...items.map((it) => it[0])]));
   await components.loadAsync();
   // The old generated components went below the hand-made ones; their pages replace them.
   for (const n of tagged(components)) n.remove();
+  const missing = HANDMADE.filter((e) => !findMaster(components, e.name)).map((e) => e.name);
 
   // Work from a page the plugin owns, so anything a build leaves behind lands where the next run
   // clears it, never on the hand-made Cover, Foundations or Components.
@@ -3839,7 +3844,6 @@ async function run() {
 
   const icons = await buildIcons();
   const about = await pageNamed("About the library");
-  const items = plan(components);
   const pages = [];
   for (const [name, draw, kind] of items)
     pages.push(kind === "divider" ? dividerNamed(name) : name === "Components" ? components : await pageNamed(name));
@@ -3880,7 +3884,8 @@ async function run() {
   }
 
   const vars = `palette ${VARS_ADDED.palette} new, ${VARS_ADDED.aliased} aliased, spacing ${VARS_ADDED.spacing}, radius ${VARS_ADDED.radius}, typography ${VARS_ADDED.typography}`;
-  const msg = `hyuskui: ${icons.made} new icons, ${drawn} pages drawn; variables: ${vars}` +
+  const msg = `hyuskui: ${icons.made} new icons, ${drawn} pages drawn in ${Math.round((Date.now() - started) / 1000)} s; variables: ${vars}` +
+    (missing.length ? `; no hand-made master found on Components for ${missing.join(", ")}` : "") +
     (CREATED_TOKENS.length ? `; added ${CREATED_TOKENS.join(", ")}` : "") + (leftovers ? `; removed ${leftovers} stray nodes` : "") +
     (removed ? `; removed ${removed} old pages` : "") + (stale.length ? `; kept old pages with hand-made work: ${stale.join(", ")}` : "") +
     (failed.length ? `, ${failed.length} failed` : "");

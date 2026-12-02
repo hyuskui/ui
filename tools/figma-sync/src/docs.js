@@ -207,7 +207,7 @@ function aboutPage(page) {
     url: SITE,
     kids: [
       block("What it is", [
-        para("hyuskui is a set of copy-and-own components for GPUI apps, written in Rust. It isn't a dependency: `cargo hyuskui add button` copies the component's source into your app, and from then on the code is yours to read and change.", { c: "foreground" }),
+        para("hyuskui is a set of copy-and-own components for GPUI apps, written in Rust. It isn't a dependency: cargo hyuskui add button copies the component's source into your app, and from then on the code is yours to read and change.", { c: "foreground" }),
         para("Each component has a page here, as on the docs site: its variants in a labelled grid, then the examples from registry/examples, with the description each example's source gives it."),
       ]),
       block("How the variables are organized", [

@@ -191,11 +191,17 @@ function simulate({ extraVars }) {
   const kept = new Node("FRAME"); kept.name = "Toast"; kept.x = 400; kept.y = 80; pages[0].appendChild(kept);
   // An older run's AI Elements page, with a half-built entry left on it.
   const oldAi = page("AI Elements"); const junk = new Node("FRAME"); junk.name = "Half-built"; oldAi.appendChild(junk);
-  const root = new Node("DOCUMENT"); for (const p of [...pages, oldAi]) root.appendChild(p);
+  // Pages an older run generated that the plan no longer has: one holds only the plugin's nodes and
+  // must go; the other has a hand-made node on it and must stay, untouched.
+  const gone = page("Gone"); gone.setPluginData("hyuskui-sync", "page");
+  const goneKid = new Node("FRAME"); goneKid.setPluginData("hyuskui-sync", "1"); gone.appendChild(goneKid);
+  const keptPage = page("Kept"); keptPage.setPluginData("hyuskui-sync", "page");
+  const handOnKept = new Node("FRAME"); handOnKept.name = "My sketch"; keptPage.appendChild(handOnKept);
+  const root = new Node("DOCUMENT"); for (const p of [...pages, oldAi, gone, keptPage]) root.appendChild(p);
   // Figma's insertChild: takes the page out, then puts it at the index.
   root.insertChild = (i, c) => { if (c.parent === root) root.children.splice(root.children.indexOf(c), 1); c.parent = root; root.children.splice(i, 0, c); };
 
-  let closed = null;
+  let closed = null, notice = "";
   const errors = [];
   const figma = {
     root, currentPage: pages[0],
@@ -226,7 +232,7 @@ function simulate({ extraVars }) {
     createComponentFromNode: (n) => { if (n.type !== "FRAME") fail(`createComponentFromNode on ${n.type}`); const c = new Node("COMPONENT"); c.name = n.name; c._layoutMode = n._layoutMode; c.width = n.width; c.height = n.height; c._fills = n._fills; c._strokes = n._strokes; c._radii = n._radii; const p = n.parent; for (const ch of [...n.children]) c.appendChild(ch); n.remove(); if (p) p.appendChild(c); return c; },
     combineAsVariants: (comps, parent) => { for (const c of comps) { if (c.type !== "COMPONENT") fail("combineAsVariants needs components"); if (!/^\w+=\S/.test(c.name)) fail(`variant name "${c.name}"`); } const s = new Node("COMPONENT_SET"); parent.appendChild(s); for (const c of comps) s.appendChild(c); return s; },
     setCurrentPageAsync: async (p) => { if (p.isPageDivider) fail("can't open a divider"); figma.currentPage = p; },
-    notify: () => {},
+    notify: (m) => { notice = m; },
     closePlugin: (msg) => { closed = msg ?? "ok"; },
   };
   // Removing the open page throws in Figma.
@@ -234,12 +240,12 @@ function simulate({ extraVars }) {
   Node.prototype.remove = function () { if (this === figma.currentPage) fail("removed the current page"); nodeRemove.call(this); };
 
   const run = async () => {
-    closed = null; errors.length = 0; created.length = 0;
+    closed = null; notice = ""; errors.length = 0; created.length = 0;
     vm.runInNewContext(code, { figma, console: { ...console, error: (...a) => errors.push(a.join(" ")) } });
     for (let i = 0; i < 200 && closed === null; i++) await new Promise((r) => setTimeout(r, 10));
-    return { closed, errors: [...errors], created: [...created] };
+    return { closed, notice, errors: [...errors], created: [...created] };
   };
-  return { root, run, collections, vars, handMade };
+  return { root, run, collections, vars, handMade, handOnKept };
 }
 
 const problems = [];
@@ -267,6 +273,13 @@ for (const extraVars of [true, false]) {
     check(themeAdds.length === want, `${tag} run ${i + 1}: expected ${want} chart/market variables added, got ${themeAdds.join(", ")}`);
   }
   check(first.created.some((n) => n.includes("/tint/")), `${tag} expected tint variables`);
+  // Stale generated pages: removed when all theirs, kept (and reported) with hand-made work on them.
+  check(!root.children.some((p) => p.name === "Gone"), `${tag} stale page "Gone" (only plugin nodes) wasn't removed`);
+  const keptPage = root.children.find((p) => p.name === "Kept");
+  check(keptPage && keptPage.children.includes(world.handOnKept), `${tag} stale page "Kept" or its hand-made node was removed`);
+  check(first.notice.includes("Kept") && second.notice.includes("Kept"), `${tag} notification doesn't name the kept page: ${first.notice}`);
+  check(/pages drawn in \d+ s/.test(first.notice), `${tag} notification lacks the run time: ${first.notice}`);
+  check(!first.notice.includes("no hand-made master"), `${tag} masters not found: ${first.notice}`);
   check(second.created.length === 0, `${tag} second run created variables again: ${second.created.slice(0, 10).join(", ")}`);
   check(after1.pages === after2.pages, `${tag} pages changed on the second run:\n  ${after1.pages}\n  ${after2.pages}`);
   check(after1.vars === after2.vars, `${tag} variable counts changed on the second run: ${after1.vars} -> ${after2.vars}`);
@@ -348,7 +361,7 @@ for (const extraVars of [true, false]) {
 
   // Nothing left behind: Figma puts every new node on the current page, so a node a builder
   // makes but never places stays there, untagged, and piles up on every run.
-  const orphans = root.children.flatMap((p) => p.children.filter((n) => n.getPluginData(T) !== "1" && !(p.name === "Components" && handIds.includes(n.id)) && !(p.name === "Cover" && n.name === "Toast" && n.x === 400) && !(p.name === "Icons" && n.name.startsWith("Icon/"))).map((n) => `${p.name}: ${n.type} "${n.name}"`));
+  const orphans = root.children.flatMap((p) => p.children.filter((n) => n.getPluginData(T) !== "1" && !(p.name === "Components" && handIds.includes(n.id)) && !(p.name === "Cover" && n.name === "Toast" && n.x === 400) && !(p.name === "Icons" && n.name.startsWith("Icon/")) && !(p.name === "Kept" && n === world.handOnKept)).map((n) => `${p.name}: ${n.type} "${n.name}"`));
   const cover = root.children.find((p) => p.name === "Cover");
   check(cover.children.filter((n) => n.name === "Toast").map((n) => n.x).join() === "400", `${tag} leftover cleanup: Cover has Toast at x = ${cover.children.filter((n) => n.name === "Toast").map((n) => n.x).join()}, want only the hand-made one at 400`);
   check(orphans.length === 0, `${tag} ${orphans.length} stray nodes left on pages:\n  ${[...new Set(orphans)].slice(0, 40).join("\n  ")}`);
