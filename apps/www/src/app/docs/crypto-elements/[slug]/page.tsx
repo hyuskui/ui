@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 
 import { registry } from "@/__registry__";
 import { cryptoElements } from "@/__registry__/crypto";
+import { ApiReference } from "@/components/api-reference";
 import { CodeBlock, InlineCommand } from "@/components/code-block";
 import { ComponentPreview } from "@/components/component-preview";
 import { Code, DocsPage, H2, P, Step, Steps } from "@/components/docs-page";
@@ -34,6 +35,8 @@ export default async function CryptoElementPage({ params }: PageProps<"/docs/cry
     .filter((item) => item !== undefined);
   const command = `cargo hyuskui add ${[...components.map((item) => componentSlug(item.name)), ...(element.icons ? ["icons"] : [])].join(" ")}`;
   const file = `src/crypto/${element.name}.rs`;
+  // A component documented here rather than under Components (Onchain) keeps its API reference.
+  const library = registry.find((item) => item.type === "registry:ui" && item.name === element.name);
 
   return (
     <DocsPage href={cryptoElementHref(element.slug)} title={element.title} description={element.description}>
@@ -79,6 +82,7 @@ export default async function CryptoElementPage({ params }: PageProps<"/docs/cry
           <CodeBlock code={element.code} title={file} />
         </Step>
       </Steps>
+      <ApiReference api={library?.api} />
     </DocsPage>
   );
 }

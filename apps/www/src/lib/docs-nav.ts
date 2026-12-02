@@ -3,7 +3,7 @@ import { aiElements } from "@/__registry__/ai";
 import { cryptoElements } from "@/__registry__/crypto";
 import { aiElementHref } from "@/lib/ai-elements";
 import { cryptoElementHref } from "@/lib/crypto-elements";
-import { componentHref } from "@/lib/registry-types";
+import { componentHref, isComponentPage } from "@/lib/registry-types";
 
 /** `soon` marks a page for work that has not shipped yet. */
 export type NavItem = { title: string; href: string; soon?: boolean };
@@ -36,7 +36,7 @@ export const docsNav: NavSection[] = [
   {
     title: "Components",
     items: registry
-      .filter((item) => item.type === "registry:ui")
+      .filter(isComponentPage)
       .map((item) => ({ title: item.title, href: componentHref(item.name) }))
       .sort((a, b) => a.title.localeCompare(b.title)),
   },

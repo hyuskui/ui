@@ -12,13 +12,17 @@ const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
   async redirects() {
-    return registryNames
-      .filter((name) => name.includes("_"))
-      .map((name) => ({
-        source: `/docs/components/${name}`,
-        destination: `/docs/components/${name.replaceAll("_", "-")}`,
-        permanent: true,
-      }));
+    return [
+      ...registryNames
+        .filter((name) => name.includes("_"))
+        .map((name) => ({
+          source: `/docs/components/${name}`,
+          destination: `/docs/components/${name.replaceAll("_", "-")}`,
+          permanent: true,
+        })),
+      // Onchain's docs moved to Crypto Elements.
+      { source: "/docs/components/onchain", destination: "/docs/crypto-elements/onchain", permanent: true },
+    ];
   },
   partialPrefetching: true,
   experimental: {

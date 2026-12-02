@@ -5,6 +5,7 @@ import { registry } from "@/__registry__";
 import { CodeBlock, InlineCommand } from "@/components/code-block";
 import { GitHubIcon } from "@/components/github-icon";
 import { Showcase } from "@/components/showcase";
+import { isComponentPage } from "@/lib/registry-types";
 import { siteConfig } from "@/lib/utils";
 
 const features = [
@@ -35,7 +36,7 @@ const snippet = `Button::new("deploy", "Deploy")
     .on_click(|_, _, cx| deploy(cx))`;
 
 export default function Home() {
-  const count = registry.filter((item) => item.type === "registry:ui").length;
+  const count = registry.filter(isComponentPage).length;
 
   return (
     <main>

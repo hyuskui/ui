@@ -1,3 +1,11 @@
+//! Onchain
+//!
+//! The math under every crypto element: EIP-55 checksummed addresses, token amounts kept as
+//! integer base units with their decimals, and basis points. Type an address or an amount to see
+//! it parsed and formatted.
+//! @order 0
+//! @height 420
+
 use gpui::{div, prelude::*, px, Context, FontWeight, Window};
 
 use crate::theme::ActiveTheme;

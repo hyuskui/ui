@@ -41,6 +41,19 @@ export function componentSlug(name: string) {
   return name.replaceAll("_", "-");
 }
 
+/**
+ * Components whose docs live under Crypto Elements rather than Components: they install like a
+ * component, but they are the helpers the crypto patterns are built on.
+ */
+const CRYPTO_ELEMENT_COMPONENTS = new Set(["onchain"]);
+
+/** Whether a registry item gets its own page under /docs/components. */
+export function isComponentPage(item: { name: string; type: string }) {
+  return item.type === "registry:ui" && !CRYPTO_ELEMENT_COMPONENTS.has(item.name);
+}
+
 export function componentHref(name: string) {
-  return `/docs/components/${componentSlug(name)}`;
+  return CRYPTO_ELEMENT_COMPONENTS.has(name)
+    ? `/docs/crypto-elements/${componentSlug(name)}`
+    : `/docs/components/${componentSlug(name)}`;
 }

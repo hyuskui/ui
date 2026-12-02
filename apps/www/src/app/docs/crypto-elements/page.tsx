@@ -37,7 +37,7 @@ export default function CryptoElementsPage() {
       <H2>Amounts and addresses</H2>
       <P>
         Mistakes here cost money, so the patterns share one small module,{" "}
-        <Link href="/docs/components/onchain" className={link}>Onchain</Link>, with no floating point in it:
+        <Link href="/docs/crypto-elements/onchain" className={link}>Onchain</Link>, with no floating point in it:
       </P>
       <ul className="my-4 ml-6 list-disc text-sm leading-7 [&>li]:mt-1">
         <li>

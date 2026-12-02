@@ -27,8 +27,11 @@ const LIQUIDITY: [u32; BUCKETS] = [
     19, 15, 13, 11, 9, 8, 7, 6, 5, 4, 4,
 ];
 
-/// The sample pool's price moves between these to show both states.
-const PRICES_CENTS: [u128; 2] = [300_000, 372_500];
+/// The sample pool's price steps through these: inside the default range, above it, below it.
+const PRICES_CENTS: [u128; 3] = [300_000, 372_500, 227_500];
+/// The pair's base token is the one priced; the quote token is what it's priced in.
+const BASE: &str = "ETH";
+const QUOTE: &str = "USDC";
 const FEE_TIER_BPS: u128 = 30;
 
 pub struct LpRangePattern {
@@ -53,8 +56,12 @@ impl Render for LpRangePattern {
         let theme = cx.theme().clone();
         let (min_cents, max_cents) = (edge_cents(self.min), edge_cents(self.max));
         let price = PRICES_CENTS[self.price];
-        // Inclusive of the lower bound, exclusive of the upper, like a tick range.
-        let in_range = price >= min_cents && price < max_cents;
+        // Inclusive of the lower bound, exclusive of the upper, like a tick range. Outside it the
+        // position holds one token only: below the range all base (it sells as the price rises
+        // into the range), above it all quote.
+        let below = price < min_cents;
+        let above = price >= max_cents;
+        let in_range = !below && !above;
         let price_fraction = (price - LOW_CENTS) as f32 / (STEP_CENTS * BUCKETS as u128) as f32;
         let tallest = LIQUIDITY.iter().copied().max().unwrap_or(1).max(1) as f32;
 
@@ -130,7 +137,7 @@ impl Render for LpRangePattern {
                                 })),
                         ),
                 )
-                .child(div().text_xs().text_color(theme.muted_foreground).child("USDC per ETH"))
+                .child(div().text_xs().text_color(theme.muted_foreground).child(format!("{QUOTE} per {BASE}")))
         };
 
         div()
@@ -152,16 +159,18 @@ impl Render for LpRangePattern {
                         div()
                             .flex()
                             .flex_col()
-                            .child(div().text_base().font_weight(FontWeight::SEMIBOLD).child("ETH / USDC"))
+                            .child(div().text_base().font_weight(FontWeight::SEMIBOLD).child(format!("{BASE} / {QUOTE}")))
                             .child(div().text_xs().text_color(theme.muted_foreground).child(format!(
-                                "{} fee tier \u{00b7} sample pool",
+                                "Base {BASE} \u{00b7} Quote {QUOTE} \u{00b7} {} fee tier",
                                 format_bps(FEE_TIER_BPS)
                             ))),
                     )
                     .child(if in_range {
                         Badge::new("In range").variant(BadgeVariant::Secondary)
+                    } else if below {
+                        Badge::new(format!("{BASE} only")).variant(BadgeVariant::Destructive)
                     } else {
-                        Badge::new("Out of range").variant(BadgeVariant::Destructive)
+                        Badge::new(format!("{QUOTE} only")).variant(BadgeVariant::Destructive)
                     }),
             )
             .child(
@@ -170,7 +179,7 @@ impl Render for LpRangePattern {
                     .justify_between()
                     .text_xs()
                     .child(div().text_color(theme.muted_foreground).child("Current price"))
-                    .child(div().font_weight(FontWeight::MEDIUM).child(format!("{} USDC per ETH", format_usd_cents(price)))),
+                    .child(div().font_weight(FontWeight::MEDIUM).child(format!("{} {QUOTE} per {BASE}", format_usd_cents(price)))),
             )
             .child(histogram)
             .child(
@@ -205,17 +214,20 @@ impl Render for LpRangePattern {
                     .justify_between()
                     .text_xs()
                     .text_color(theme.muted_foreground)
-                    .child(if in_range {
-                        "Earning fees while the price stays in range."
+                    .gap_3()
+                    .child(div().flex_1().child(if in_range {
+                        format!("Earning fees. You deposit both {BASE} and {QUOTE}.")
+                    } else if below {
+                        format!("Below range, not earning fees. You deposit {BASE} only.")
                     } else {
-                        "Not earning fees: the price is outside the range."
-                    })
+                        format!("Above range, not earning fees. You deposit {QUOTE} only.")
+                    }))
                     .child(
-                        Button::new("move", if self.price == 0 { "Move price" } else { "Reset price" }).style(ButtonStyle::NewYork)
+                        Button::new("move", "Move price").style(ButtonStyle::NewYork)
                             .variant(ButtonVariant::Ghost)
                             .size(ButtonSize::Xs)
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.price = 1 - this.price;
+                                this.price = (this.price + 1) % PRICES_CENTS.len();
                                 cx.notify();
                             })),
                     ),
