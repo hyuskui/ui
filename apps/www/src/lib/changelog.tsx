@@ -41,6 +41,17 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-02",
+    title: "Docs: Breadcrumbs",
+    summary: "Every docs page now shows where it sits, like Docs > AI Elements > Chat, with links back to each section.",
+    body: (
+      <P>
+        Every docs page shows a breadcrumb above its title, such as Docs &gt; Components &gt; Button or Docs &gt; Crypto
+        Elements &gt; LP Position Range. Each part links back to its section&apos;s page.
+      </P>
+    ),
+  },
+  {
+    date: "2026-12-02",
     title: "Figma Plugin: Custom Colors and a How-To",
     summary:
       "hyuskui create can now use any color for the base, theme and chart colors, and the Figma page explains how to use the file and the plugin.",
