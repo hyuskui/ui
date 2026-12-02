@@ -756,6 +756,16 @@ impl RenderOnce for Modal {
                     let size = bounds.last().map(|bounds| bounds.size);
                     measure.update(cx, |state, _| state.panel_size = size);
                 });
+            // On a phone, panels keep clear of the status bar and the home indicator.
+            let safe = crate::touch::safe_area(window, cx);
+            let layout = match placement {
+                ModalPlacement::Top | ModalPlacement::Left | ModalPlacement::Right => layout.pt(safe.top),
+                _ => layout,
+            };
+            let layout = match placement {
+                ModalPlacement::Left | ModalPlacement::Right => layout.pb(safe.bottom),
+                _ => layout,
+            };
             let layout = match placement {
                 ModalPlacement::Center => layout.items_center().justify_center().p_4(),
                 ModalPlacement::Top => layout.flex_col().justify_start(),

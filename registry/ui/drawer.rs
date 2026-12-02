@@ -327,7 +327,13 @@ impl RenderOnce for Drawer {
             });
 
         let width = if horizontal { (viewport.width * 0.75).min(px(SIDE_WIDTH)) } else { viewport.width - inset * 2.0 };
-        let height = if horizontal { Some(viewport.height - inset * 2.0) } else { snapped.then_some(max_height) };
+        // On a phone the modal layer keeps a side drawer clear of the status bar and home indicator.
+        let safe = crate::touch::safe_area(window, cx);
+        let height = if horizontal {
+            Some(viewport.height - safe.top - safe.bottom - inset * 2.0)
+        } else {
+            snapped.then_some(max_height)
+        };
         // GPUI can't scale, so the covered drawer is laid out 5% smaller, keeps its edge-facing
         // side, and moves back by 5% of its size plus the peek; its content is hidden anyway.
         let shrink = 1.0 - STACK_STEP * stack;

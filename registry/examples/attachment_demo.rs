@@ -129,7 +129,7 @@ impl Render for AttachmentDemo {
 
         let composer = self.composer.clone();
         div()
-            .w(px(648.0))
+            .w_full().max_w(px(648.0))
             .flex()
             .flex_col()
             .gap_3()

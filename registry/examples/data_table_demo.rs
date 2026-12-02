@@ -106,6 +106,6 @@ impl Render for DataTableDemo {
             cx.notify();
         }));
 
-        div().w(px(574.0)).child(table)
+        div().w_full().max_w(px(574.0)).child(table)
     }
 }

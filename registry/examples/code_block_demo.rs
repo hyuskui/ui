@@ -14,7 +14,7 @@ impl RenderOnce for Greeting {
 }"#;
 
 pub fn code_block_demo() -> impl IntoElement {
-    div().w(px(620.0)).child(
+    div().w_full().max_w(px(620.0)).child(
         CodeBlock::new("greeting", CODE)
             .filename("src/greeting.rs")
             .line_numbers(true),

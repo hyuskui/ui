@@ -1,16 +1,19 @@
 use std::rc::Rc;
 
 use gpui::{
-    div, prelude::*, px, Along, AnyElement, App, Axis, CursorStyle, ElementId, EmptyView,
-    Hsla, Pixels, Window,
+    canvas, div, prelude::*, px, Along, AnyElement, App, Axis, Bounds, CursorStyle, ElementId, EmptyView,
+    Hsla, Pixels, Point, Window,
 };
 
 use crate::theme::ActiveTheme;
+use crate::touch::{listen_for_drag, DragInput, DragState, MIN_TAP};
 
 /// How far the grabbable area reaches past each side of the 1px divider.
 const HIT_SLOP: Pixels = px(4.0);
 
 type ResizeHandler = Rc<dyn Fn(&Vec<f32>, &mut Window, &mut App) + 'static>;
+/// Moves handle `ix` to the pointer, given the group's bounds.
+type ResizeTo = Rc<dyn Fn(usize, Point<Pixels>, Bounds<Pixels>, &mut Window, &mut App) + 'static>;
 
 /// Drag payload: the group and the handle index. `on_drag_move` fires for every listener of
 /// this type, so nested groups use the id to ignore each other's handles.
@@ -74,7 +77,9 @@ impl ResizablePanelGroup {
 }
 
 impl RenderOnce for ResizablePanelGroup {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        // A handle also drags with a finger; that needs the group's bounds for the math.
+        let group_bounds = window.use_keyed_state((self.id.clone(), "bounds"), cx, |_, _| Bounds::default());
         let theme = cx.theme();
         let (border, radius) = (theme.border, theme.radius);
         let axis = self.axis;
@@ -89,10 +94,41 @@ impl RenderOnce for ResizablePanelGroup {
             Axis::Vertical => CursorStyle::ResizeRow,
         };
 
+        let min = self.min_size;
+        let resize_to: Option<ResizeTo> = self.on_resize.clone().map(|on_resize| {
+            let sizes = sizes.clone();
+            Rc::new(move |ix: usize, position: Point<Pixels>, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
+                if ix + 1 >= sizes.len() {
+                    return;
+                }
+                let length = bounds.size.along(axis);
+                if length <= px(0.0) {
+                    return;
+                }
+                let total: f32 = sizes.iter().sum();
+                let pointer = (position.along(axis) - bounds.origin.along(axis)) / length * total;
+                let start: f32 = sizes[..ix].iter().sum();
+                let pair = sizes[ix] + sizes[ix + 1];
+                let min = min.min(pair / 2.0);
+                let first = (pointer - start).clamp(min, pair - min);
+                if (first - sizes[ix]).abs() < f32::EPSILON {
+                    return;
+                }
+                let mut next = sizes.clone();
+                next[ix] = first;
+                next[ix + 1] = pair - first;
+                on_resize(&next, window, cx);
+            }) as ResizeTo
+        });
+
         let mut children: Vec<AnyElement> = Vec::with_capacity(count * 2);
         for (ix, panel) in self.panels.into_iter().enumerate() {
             if ix > 0 {
-                children.push(handle(self.id.clone(), ix - 1, axis, self.with_handle, border, radius));
+                let finger = resize_to.clone().map(|resize_to| {
+                    let drag = window.use_keyed_state((self.id.clone(), gpui::SharedString::from(format!("touch-handle-{ix}"))), cx, |_, _| DragState::default());
+                    (resize_to, drag, group_bounds.clone())
+                });
+                children.push(handle(self.id.clone(), ix - 1, axis, self.with_handle, border, radius, finger));
             }
             // Growing from a zero basis in proportion to the sizes splits whatever space the
             // dividers leave, so the percentages hold at any group size.
@@ -110,40 +146,31 @@ impl RenderOnce for ResizablePanelGroup {
         }
 
         let id = self.id.clone();
-        let min = self.min_size;
+        let measure = group_bounds.clone();
         div()
-            .id(self.id)
             .flex()
             .size_full()
             .when(axis == Axis::Vertical, |this| this.flex_col())
-            .when_some(self.on_resize, |this, on_resize| {
+            .on_children_prepainted(move |bounds, _, cx| {
+                // The group spans its first child to its last.
+                if let (Some(first), Some(last)) = (bounds.first(), bounds.last()) {
+                    let union = first.union(last);
+                    measure.update(cx, |state, _| *state = union);
+                }
+            })
+            .id(self.id)
+            .when_some(resize_to, |this, resize_to| {
                 this.on_drag_move::<HandleDrag>(move |event, window, cx| {
                     let HandleDrag(drag_id, ix) = event.drag(cx);
                     let ix = *ix;
-                    if *drag_id != id || ix + 1 >= sizes.len() {
+                    if drag_id != &id {
                         return;
                     }
                     // The pointer leaves the thin divider mid-drag; keep the resize cursor anyway.
                     if cx.active_drag_cursor_style() != Some(cursor) {
                         cx.set_active_drag_cursor_style(cursor, window);
                     }
-                    let length = event.bounds.size.along(axis);
-                    if length <= px(0.0) {
-                        return;
-                    }
-                    let total: f32 = sizes.iter().sum();
-                    let pointer = (event.event.position.along(axis) - event.bounds.origin.along(axis)) / length * total;
-                    let start: f32 = sizes[..ix].iter().sum();
-                    let pair = sizes[ix] + sizes[ix + 1];
-                    let min = min.min(pair / 2.0);
-                    let first = (pointer - start).clamp(min, pair - min);
-                    if (first - sizes[ix]).abs() < f32::EPSILON {
-                        return;
-                    }
-                    let mut next = sizes.clone();
-                    next[ix] = first;
-                    next[ix + 1] = pair - first;
-                    on_resize(&next, window, cx);
+                    resize_to(ix, event.event.position, event.bounds, window, cx);
                 })
             })
             .children(children)
@@ -157,7 +184,11 @@ fn handle(
     with_grip: bool,
     border: Hsla,
     radius: Pixels,
+    finger: Option<(ResizeTo, gpui::Entity<DragState>, gpui::Entity<Bounds<Pixels>>)>,
 ) -> AnyElement {
+    let slop = HIT_SLOP;
+    // How far past the mouse strip a finger's 44pt strip reaches.
+    let finger_slop = px(MIN_TAP / 2.0) - HIT_SLOP;
     // nova's grip: a 4x24 bar in the border color, turned across a vertical group's handle.
     let grip = with_grip.then(|| {
         div()
@@ -175,14 +206,39 @@ fn handle(
         .id(("resize-handle", ix))
         .absolute()
         .map(|this| match axis {
-            Axis::Horizontal => this.top_0().bottom_0().left(-HIT_SLOP).right(-HIT_SLOP),
-            Axis::Vertical => this.left_0().right_0().top(-HIT_SLOP).bottom(-HIT_SLOP),
+            Axis::Horizontal => this.top_0().bottom_0().left(-slop).right(-slop),
+            Axis::Vertical => this.left_0().right_0().top(-slop).bottom(-slop),
         })
         .map(|this| match axis {
             Axis::Horizontal => this.cursor_col_resize(),
             Axis::Vertical => this.cursor_row_resize(),
         })
-        .on_drag(HandleDrag(group, ix), move |_, _, _, cx| cx.new(|_| EmptyView));
+        .on_drag(HandleDrag(group, ix), move |_, _, _, cx| cx.new(|_| EmptyView))
+        .children(finger.map(|(resize_to, drag, group_bounds)| {
+            // A finger drag turns into scrolling unless the handle claims it. Fingers get a full
+            // 44pt strip; the mouse keeps the narrow one above.
+            canvas(
+                |_, _, _| {},
+                move |bounds, _, window, _| {
+                    listen_for_drag(
+                        bounds,
+                        Vec::new(),
+                        DragInput::Touch,
+                        drag,
+                        move |update, window, cx| {
+                            let group = *group_bounds.read(cx);
+                            resize_to(ix, update.position, group, window, cx);
+                        },
+                        window,
+                    );
+                },
+            )
+            .absolute()
+            .map(|this| match axis {
+                Axis::Horizontal => this.top_0().bottom_0().left(-finger_slop).right(-finger_slop),
+                Axis::Vertical => this.left_0().right_0().top(-finger_slop).bottom(-finger_slop),
+            })
+        }));
 
     div()
         .relative()

@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use gpui::{
-    anchored, deferred, div, point, prelude::*, px, Anchor, AnyElement, App, Bounds, ElementId,
+    anchored, canvas, deferred, div, point, prelude::*, px, Anchor, AnyElement, App, Bounds, ElementId,
     FocusHandle, MouseButton, Pixels, Point, SharedString, Window,
 };
 
@@ -196,6 +196,31 @@ impl RenderOnce for ContextMenu {
         });
 
         let handler = on_open_change;
+        // On touch a held finger opens the menu where it rests, as right-click does with a mouse.
+        let long_press = {
+            let (state, handler) = (state.clone(), handler.clone());
+            canvas(
+                |_, _, _| {},
+                move |bounds, _, window, _| {
+                    crate::touch::listen_for_touch_long_press(
+                        bounds,
+                        move |position, window, cx| {
+                            state.update(cx, |state, _| {
+                                let origin = state.area.map_or(point(px(0.0), px(0.0)), |area| area.origin);
+                                state.position = position - origin;
+                            });
+                            if let Some(handler) = &handler {
+                                handler(&true, window, cx);
+                            }
+                            window.refresh();
+                        },
+                        window,
+                    );
+                },
+            )
+            .absolute()
+            .inset_0()
+        };
         let area_state = state.clone();
         div()
             .on_children_prepainted(move |bounds, _, cx| {
@@ -220,7 +245,9 @@ impl RenderOnce for ContextMenu {
                 // A menu that was already open must move to the new click, so force a redraw.
                 window.refresh();
             })
+            .relative()
             .children(self.trigger)
+            .child(long_press)
             .children(menu)
     }
 }

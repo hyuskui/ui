@@ -7,7 +7,7 @@ use crate::ui::empty::Empty;
 
 pub fn empty_demo(_window: &mut Window, cx: &mut App) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
-    div().w(px(638.0)).child(
+    div().w_full().max_w(px(638.0)).child(
         Empty::new("No Projects Yet")
             .description("You haven't created any projects yet. Get started by creating your first project.")
             .icon(TABLER_FOLDER_CODE)

@@ -154,7 +154,7 @@ impl Render for MessageScrollerDemo {
         });
 
         div()
-            .w(px(600.0))
+            .w_full().max_w(px(600.0))
             .h(px(312.0))
             .flex()
             .flex_col()
