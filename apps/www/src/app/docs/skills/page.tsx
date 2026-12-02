@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { skill } from "@/__registry__/skill";
 import { CodeBlock, InlineCommand } from "@/components/code-block";
+import { type AgentPrompt, CopyPrompt } from "@/components/copy-prompt";
 import { Code, DocsPage, H2, H3, P } from "@/components/docs-page";
 import { InstallTabs } from "@/components/install-tabs";
 import { pageMetadata } from "@/lib/metadata";
@@ -12,6 +13,17 @@ const description = "Give your AI assistant deep knowledge of hyuskui components
 export const metadata: Metadata = pageMetadata({ title: "Skills", description, path: "/docs/skills" });
 
 const SKILL_URL = "https://ui.hyuskui.com/skills/hyuskui/SKILL.md";
+
+const installPrompt = (agent: string, flag: string): AgentPrompt => ({
+  agent,
+  prompt: `Install the hyuskui skill for this project by running \`npx skills add ${SKILL_URL} -a ${flag} -y\`. Then read the installed SKILL.md and use it whenever you work on GPUI UI here: check Cargo.toml and src/ui/mod.rs first, add missing components with \`cargo hyuskui add <name>\` instead of writing them by hand, and style with cx.theme() tokens. Tell me when it's installed.`,
+});
+
+const agentPrompts = [
+  installPrompt("Claude Code", "claude-code"),
+  installPrompt("Codex", "codex"),
+  installPrompt("Cursor", "cursor"),
+];
 
 const prompts = [
   "Add a settings dialog with a name input and a save button.",
@@ -85,6 +97,9 @@ export default function SkillsPage() {
       </P>
 
       <H2>Install</H2>
+      <P>Paste a prompt into your assistant and it installs the skill for you:</P>
+      <CopyPrompt prompts={agentPrompts} />
+      <P>Or install it yourself:</P>
       <InstallTabs
         command={
           <>
