@@ -43,7 +43,11 @@ export default function FigmaPage() {
             Create
           </a>
           : base color, theme, chart colors, radius and font. Switch any frame between light and dark, and paste a
-          Create link to apply that theme in Figma. Waiting for Figma&apos;s review.
+          Create link to apply that theme in Figma. Waiting for Figma&apos;s review. Source:{" "}
+          <a href="https://github.com/hyuskui/figma-create" className={link}>
+            hyuskui/figma-create
+          </a>
+          .
         </li>
       </ul>
     </DocsPage>

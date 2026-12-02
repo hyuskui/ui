@@ -134,6 +134,8 @@ This README is also the crate's page on crates.io (`readme = "../../README.md"`)
 - `registry/`: component sources (`ui/*.rs`, `theme.rs`), usage examples, and `registry.json`
 - `crates/hyuskui`: the `cargo hyuskui` CLI (crate `hyuskui`, binary `cargo-hyuskui`). It bundles `registry/` at build time.
 - `apps/www`: the documentation site (Next.js). `scripts/build-registry.mjs` turns the registry into the site's data and `public/r/*.json`
+- `tools/figma-sync`: the Figma plugin that draws the design file from the registry
+- The **hyuskui create** Figma plugin, which re-themes that file like /create, lives in its own repo, [hyuskui/figma-create](https://github.com/hyuskui/figma-create). It builds against this repo's `apps/www/src/lib/create.ts` and `tools/figma-sync/src/palette.js`, so keep those paths.
 
 ### Develop the site
 
