@@ -40,6 +40,41 @@ function List({ items }: { items: React.ReactNode[] }) {
 
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-04",
+    title: "MCP Server",
+    summary:
+      "A hosted MCP server at ui.hyuskui.com/mcp lets AI assistants search the registry and read any component's API, examples and install command.",
+    body: (
+      <>
+        <P>
+          Connect Claude Code, Codex, Cursor or VS Code to <Code>https://ui.hyuskui.com/mcp</Code> and your assistant
+          can look up hyuskui as it works. Nothing to install, and no account:
+        </P>
+        <List
+          items={[
+            <>
+              <Code>search</Code> finds components, iOS components, AI and Crypto Elements, blocks and charts.
+            </>,
+            <>
+              <Code>get_component</Code> returns the API, example and <Code>cargo hyuskui add</Code> command.
+            </>,
+            <>
+              <Code>get_example</Code> returns the full source of a pattern, block or chart.
+            </>,
+            <>
+              <Code>get_setup</Code> returns the project setup and CLI guide from the{" "}
+              <A href="/docs/skills">skill</A>.
+            </>,
+          ]}
+        />
+        <P>
+          It&apos;s read-only and built from the same registry as this site. See <A href="/docs/mcp">MCP Server</A>{" "}
+          to connect.
+        </P>
+      </>
+    ),
+  },
+  {
     date: "2026-12-03",
     title: "iOS: Controls",
     summary:

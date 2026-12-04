@@ -20,6 +20,7 @@ export const docsNav: NavSection[] = [
       { title: "Icons", href: "/docs/icons" },
       { title: "CLI", href: "/docs/cli" },
       { title: "Skills", href: "/docs/skills" },
+      { title: "MCP Server", href: "/docs/mcp" },
       { title: "Figma", href: "/docs/figma" },
       { title: "Changelog", href: "/docs/changelog" },
     ],
