@@ -18,8 +18,8 @@ path = "src/main.rs"
 gpui = { git = "https://github.com/zed-industries/zed", rev = "a36d4850f3c087bfef8a3552e2e15d72d97efdf4" }
 # default-features off = single-threaded web: builds on stable, no COOP/COEP headers needed.
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "a36d4850f3c087bfef8a3552e2e15d72d97efdf4", default-features = false }
-# Keccak-256 for EIP-55 address checksums in registry/ui/onchain.rs. Pure Rust; builds for wasm32.
-sha3 = "0.10"
+# registry/ui/qr_code.rs encodes with hyuskui's own QR crate.
+hyuskui-qrcode = { path = "../../crates/hyuskui-qrcode" }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 wasm-bindgen = "0.2.120"

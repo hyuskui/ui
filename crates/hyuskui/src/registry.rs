@@ -11,7 +11,7 @@ pub struct Item {
     pub kind: &'static str,
     pub description: &'static str,
     pub dependencies: &'static [&'static str],
-    /// crates.io dependencies in `cargo add` syntax, such as `sha3@0.10`.
+    /// crates.io dependencies in `cargo add` syntax, such as `hyuskui-qrcode@=0.1.0`.
     pub crates: &'static [&'static str],
     pub files: &'static [File],
 }

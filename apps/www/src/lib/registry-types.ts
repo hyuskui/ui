@@ -6,7 +6,7 @@ export type RegistryItem = {
   title: string;
   description: string;
   dependencies: string[];
-  /** Crates the component needs in Cargo.toml, such as `sha3@0.10`. The CLI copies files only. */
+  /** Crates the component needs in Cargo.toml, such as `hyuskui-qrcode@=0.1.0`. The CLI copies files only. */
   crates?: string[];
   files: RegistryFile[];
   example?: string | null;

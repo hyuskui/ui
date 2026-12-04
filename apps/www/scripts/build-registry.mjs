@@ -339,7 +339,7 @@ await writeFile(
 
 // Crypto Elements: registry/examples/crypto/<pattern>.rs, wallet, token and DeFi patterns composed from
 // the components above, read the same way as AI Elements. `crates` collects the Cargo dependencies of
-// the components it uses (registry.json's `crates` field, e.g. sha3 for EIP-55 checksums).
+// the components it uses (registry.json's `crates` field, e.g. hyuskui-qrcode for QR Code).
 const cryptoDir = path.join(registryDir, "examples/crypto");
 const cratesOf = new Map(manifest.items.map((item) => [item.name, item.crates ?? []]));
 const cryptoElements = (

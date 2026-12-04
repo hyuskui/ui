@@ -74,12 +74,11 @@ export default function CryptoElementsPage() {
       <H2>Installation</H2>
       <Steps>
         <Step title="Add the components">
-          <P>Each pattern lists the components it uses. Most build on Onchain, Button and Card:</P>
-          <InlineCommand command="cargo hyuskui add onchain button card" />
           <P>
-            Onchain hashes addresses with Keccak-256, so the command also adds the <Code>sha3</Code> crate to your{" "}
-            <Code>Cargo.toml</Code>.
+            Each pattern lists the components it uses. Most build on Onchain, Button and Card. Onchain has no
+            crates.io dependencies: it implements the Keccak-256 behind EIP-55 checksums itself.
           </P>
+          <InlineCommand command="cargo hyuskui add onchain button card" />
         </Step>
         <Step title="Copy a pattern">
           <P>

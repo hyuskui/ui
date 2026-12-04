@@ -13,13 +13,12 @@ export type CryptoElement = {
   uses: string[];
   /** Whether it draws icons from `crate::icons`. */
   icons: boolean;
-  /** Crates those components need in Cargo.toml, e.g. `sha3@0.10`. */
+  /** Crates those components need in Cargo.toml, e.g. `hyuskui-qrcode@=0.1.0`. */
   crates: string[];
 };
 
 export const cryptoElementHref = (slug: string) => `/docs/crypto-elements/${slug}`;
 
-/** `sha3@0.10` as `cargo add sha3@0.10`. */
 /**
  * The `cargo add` command(s) for registry crate specs. A `wasm:` spec is needed only on the
  * web, so it is added under that target, as `cargo hyuskui add` does.

@@ -276,12 +276,12 @@ fn collect_crates(item: &Item, out: &mut Vec<&'static str>) {
     }
 }
 
-/// `sha3@0.10` -> `sha3`.
 /// Marks a registry crate spec as needed only on the web, e.g. `wasm:js-sys@0.3`.
 const WASM_PREFIX: &str = "wasm:";
 /// Browser wasm only: WASI targets have no JavaScript host for crates like js-sys.
 const WASM_TARGET: &str = "cfg(all(target_arch = \"wasm32\", target_os = \"unknown\"))";
 
+/// `hyuskui-qrcode@=0.1.0` -> `hyuskui-qrcode`, and `wasm:js-sys@0.3` -> `js-sys`.
 fn crate_name(spec: &str) -> &str {
     let spec = spec.strip_prefix(WASM_PREFIX).unwrap_or(spec);
     spec.split('@').next().unwrap_or(spec)
@@ -381,12 +381,12 @@ mod tests {
 
     #[test]
     fn collects_crates_from_dependencies() {
-        let onchain = registry::find("onchain").expect("registry has onchain");
+        let qr_code = registry::find("qr_code").expect("registry has qr_code");
         let mut specs = Vec::new();
-        collect_crates(onchain, &mut specs);
-        collect_crates(onchain, &mut specs);
-        assert_eq!(specs, ["sha3@0.10"]);
-        assert_eq!(crate_name("sha3@0.10"), "sha3");
+        collect_crates(qr_code, &mut specs);
+        collect_crates(qr_code, &mut specs);
+        assert_eq!(specs, ["hyuskui-qrcode@=0.1.0"]);
+        assert_eq!(crate_name("hyuskui-qrcode@=0.1.0"), "hyuskui-qrcode");
     }
 
     #[test]

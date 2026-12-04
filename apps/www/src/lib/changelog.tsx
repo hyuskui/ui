@@ -41,6 +41,93 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-04",
+    title: "Seven new Crypto Elements: passkey accounts to an explorer",
+    summary:
+      "Crypto Elements grows to 24 patterns covering the whole transaction flow: passkey accounts, recovery-phrase backup, receive with a QR code, an ETH send form, Bitcoin coin control, review before broadcast and a transaction explorer.",
+    body: (
+      <>
+        <H3>Crypto Elements</H3>
+        <List
+          items={[
+            <>
+              <A href="/docs/crypto-elements/passkey">Passkey</A> creates or restores EVM and Solana accounts with one
+              passkey prompt and keeps a signing session with a countdown. <A href="/docs/crypto-elements/create-wallet">Create Wallet</A>{" "}
+              is the recovery-phrase path: reveal, confirm three words, and a warning if backup is skipped.
+            </>,
+            <>
+              <A href="/docs/crypto-elements/receive">Receive</A> shows a QR code with an EIP-681, Solana Pay or BIP-21
+              link for the chosen network, the full address with its ends in bold, and an optional requested amount.
+            </>,
+            <>
+              <A href="/docs/crypto-elements/send-form">Send Form</A> resolves a pasted address or a name, flags a
+              first-time recipient and a bad EIP-55 checksum, and offers three fee speeds. Max leaves room for the fee.
+            </>,
+            <>
+              <A href="/docs/crypto-elements/coin-control">Coin Control</A> sends Bitcoin by picking whole coins,
+              automatically or by hand, with a fee rate in sat/vB. It shows any shortfall in sats, folds dust change
+              into the fee, and reviews the unsigned PSBT&apos;s inputs and outputs.
+            </>,
+            <>
+              <A href="/docs/crypto-elements/review-transaction">Review Transaction</A> leads with the simulated
+              balance changes and warns about new recipients, unlimited approvals and reverted simulations. Risky sends
+              confirm with press and hold.
+            </>,
+            <>
+              <A href="/docs/crypto-elements/tx-scanner">Transaction Scanner</A> searches an address, name, block or hash,
+              lists transactions with decoded methods, expands each into its inputs and token transfers, and shows new
+              transactions as they arrive. Solana rows show instructions; Bitcoin rows show inputs and outputs.
+            </>,
+          ]}
+        />
+      </>
+    ),
+  },
+  {
+    date: "2026-12-04",
+    title: "Coin and chain icons, Address, Token Amount and QR Code",
+    summary:
+      "Nine new components for wallets: coin, chain and asset icons, an address with copy, a token amount field, transaction hashes, a chain model for EVM, Solana and Bitcoin, and a QR code from hyuskui's own encoder.",
+    body: (
+      <>
+        <H3>Components</H3>
+        <List
+          items={[
+            <>
+              <A href="/docs/components/coin-icon">Coin Icon</A> and{" "}
+              <A href="/docs/components/chain-icon">Chain Icon</A> draw the major coins and chains on their brand
+              colors, from Simple Icons (CC0) and web3icons (MIT). <A href="/docs/components/asset-icon">Asset Icon</A>{" "}
+              puts the chain as a badge on the coin, so USDC on Base reads differently from USDC on Ethereum.
+            </>,
+            <>
+              <A href="/docs/components/address">Address</A> shows an identicon, a name, the truncated address and a
+              copy button, with the full address on hover. It recognizes EVM, Solana and Bitcoin addresses.
+            </>,
+            <>
+              <A href="/docs/components/token-amount">Token Amount</A> is an amount field that knows its token&apos;s
+              decimals and balance, with Max and a fiat estimate. <A href="/docs/components/tx-hash">Tx Hash</A>{" "}
+              shortens a hash, links to the explorer and shows the transaction&apos;s status.
+            </>,
+            <>
+              <A href="/docs/components/chains">Chains</A> holds 18 chains with their CAIP-2 ids, native coins and
+              explorer links.
+            </>,
+            <>
+              <A href="/docs/components/qr-code">QR Code</A> encodes with <Code>hyuskui-qrcode</Code>, a QR encoder
+              with no dependencies that hyuskui maintains, so a payment address never passes through third-party
+              code.
+            </>,
+          ]}
+        />
+        <H3>Onchain</H3>
+        <P>
+          <A href="/docs/components/onchain">Onchain</A> now implements Keccak-256 itself and no longer needs the{" "}
+          <Code>sha3</Code> crate.
+        </P>
+      </>
+    ),
+  },
+  {
+    date: "2026-12-04",
     title: "MCP Server",
     summary:
       "A hosted MCP server at ui.hyuskui.com/mcp lets AI assistants search the registry and read any component's API, examples and install command.",

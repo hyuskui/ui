@@ -17,7 +17,7 @@ struct Item {
     kind: String,
     description: String,
     dependencies: Vec<String>,
-    /// crates.io dependencies, in `cargo add` syntax such as `sha3@0.10`.
+    /// crates.io dependencies, in `cargo add` syntax such as `hyuskui-qrcode@=0.1.0`.
     #[serde(default)]
     crates: Vec<String>,
     files: Vec<String>,

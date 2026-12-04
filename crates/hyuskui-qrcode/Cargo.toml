@@ -1,0 +1,16 @@
+[package]
+name = "hyuskui-qrcode"
+version = "0.1.0"
+edition = "2024"
+description = "A QR code encoder with no dependencies and no unsafe code, for showing wallet addresses in hyuskui"
+license = "MIT"
+repository = "https://github.com/hyuskui/ui"
+homepage = "https://ui.hyuskui.com"
+documentation = "https://docs.rs/hyuskui-qrcode"
+readme = "README.md"
+keywords = ["qrcode", "qr", "no-std", "encoder", "hyuskui"]
+categories = ["encoding", "multimedia::images", "no-std"]
+include = ["src/**", "README.md", "LICENSE"]
+
+# No [dependencies], on purpose: a QR code for a receive address is only as trustworthy as the
+# code that drew it, so the whole encoder lives in this crate where it can be read in one sitting.
