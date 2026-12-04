@@ -41,6 +41,29 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-04",
+    title: "App Menu and System Notification",
+    summary:
+      "Two components for desktop apps: App Menu puts your menus in the macOS menu bar, and System Notification posts to the operating system's notification center.",
+    body: (
+      <>
+        <P>
+          <A href="/docs/components/app-menu">App Menu</A> builds the File, Edit and View menus from your actions. On
+          macOS, <Code>set_app_menus</Code> installs them in the system menu bar, with their shortcuts bound and shown,
+          Cut, Copy and Paste wired to the system&apos;s own commands, and items greyed out while nothing handles them. Where
+          there is no system menu bar, <Code>AppMenubar</Code> draws the same menus with the{" "}
+          <A href="/docs/components/menubar">Menubar</A>.
+        </P>
+        <P>
+          <A href="/docs/components/system-notification">System Notification</A> posts to the notification center on
+          macOS, Windows and Linux, with buttons, replacing by tag, and clicks routed back to{" "}
+          <Code>on_notification_response</Code>. Where the system can&apos;t show it, such as on the web or a macOS binary
+          run outside an app bundle, <Code>notify</Code> shows a <A href="/docs/components/toast">Toast</A> instead.
+        </P>
+      </>
+    ),
+  },
+  {
+    date: "2026-12-04",
     title: "Seven new Crypto Elements: passkey accounts to an explorer",
     summary:
       "Crypto Elements grows to 24 patterns covering the whole transaction flow: passkey accounts, recovery-phrase backup, receive with a QR code, an ETH send form, Bitcoin coin control, review before broadcast and a transaction explorer.",
