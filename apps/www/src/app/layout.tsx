@@ -20,6 +20,7 @@ export const metadata: Metadata = {
   description: tagline,
   openGraph: { title: homeTitle, description: tagline, url: "/", siteName, type: "website", images: [homeImage] },
   twitter: { card: "summary_large_image", title: homeTitle, description: tagline, images: [homeImage.url] },
+  other: { "google-adsense-account": "ca-pub-1467530008981019" },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
