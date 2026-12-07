@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.9](https://github.com/hyuskui/ui/compare/v0.0.8...v0.0.9) - 2026-12-06
+
+### Other
+
+- forge-style layout
+- App Menu and System Notification components
+- Crypto Elements: coin and chain icons, Address, Token Amount, Tx Hash, QR Code (hyuskui-qrcode), and seven new patterns
+- Star History first, under the badges
+
 ## [0.0.8](https://github.com/hyuskui/ui/compare/v0.0.7...v0.0.8) - 2026-12-02
 
 ### Other
