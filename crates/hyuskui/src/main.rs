@@ -48,9 +48,12 @@ enum Command {
         /// Add every component
         #[arg(long, conflicts_with = "names")]
         all: bool,
-        /// Replace files that already exist
+        /// Replace files that already exist, after warning about any you have edited
         #[arg(long)]
         overwrite: bool,
+        /// With --overwrite, replace edited files without asking
+        #[arg(long, short, requires = "overwrite")]
+        yes: bool,
     },
     /// List available components
     List,
@@ -94,7 +97,12 @@ fn run(cli: Hyuskui) -> Result<()> {
             star::ask_once();
             Ok(())
         }
-        Command::Add { names, all, overwrite } => {
+        Command::Add {
+            names,
+            all,
+            overwrite,
+            yes,
+        } => {
             let names: Vec<String> = if all {
                 registry::components().map(|item| item.name.to_string()).collect()
             } else {
@@ -112,11 +120,14 @@ fn run(cli: Hyuskui) -> Result<()> {
             }
 
             let project = Project::locate(cli.path)?;
-            project.init()?;
             let items: Vec<_> = names
                 .iter()
                 .map(|name| registry::find(name).expect("checked above"))
                 .collect();
+            if overwrite && !yes {
+                confirm_overwrite(&project, &items)?;
+            }
+            project.init()?;
             for item in &items {
                 project.add(item, overwrite)?;
             }
@@ -132,4 +143,41 @@ fn run(cli: Hyuskui) -> Result<()> {
             Project::locate(cli.path)?.diff(item)
         }
     }
+}
+
+/// Components are yours to edit, so `--overwrite` names the files you changed and asks before
+/// replacing them. Without a terminal to ask on, it stops unless `--yes` is passed.
+fn confirm_overwrite(project: &Project, items: &[&registry::Item]) -> Result<()> {
+    use std::io::{BufRead, IsTerminal, Write};
+
+    let mut edited: Vec<&str> = Vec::new();
+    for item in items {
+        for target in project.edited_files(item) {
+            if !edited.contains(&target) {
+                edited.push(target);
+            }
+        }
+    }
+    if edited.is_empty() {
+        return Ok(());
+    }
+    eprintln!(
+        "warning: --overwrite will replace {} file(s) you have edited:",
+        edited.len()
+    );
+    for target in &edited {
+        eprintln!("  {target}");
+    }
+    eprintln!("Your changes in them will be lost. `cargo hyuskui diff <name>` shows what they are.");
+    if !std::io::stdin().is_terminal() {
+        bail!("nothing was replaced. Pass --yes to replace the edited files anyway.");
+    }
+    eprint!("Replace them? [y/N] ");
+    std::io::stderr().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().lock().read_line(&mut answer)?;
+    if matches!(answer.trim(), "y" | "Y" | "yes" | "Yes") {
+        return Ok(());
+    }
+    bail!("nothing was replaced.");
 }

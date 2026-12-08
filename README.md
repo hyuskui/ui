@@ -98,7 +98,7 @@ fn main() {
 | Command | What it does | shadcn/ui |
 |---|---|---|
 | `cargo hyuskui init` | Writes `src/theme.rs`, creates `src/ui/mod.rs`, and declares both modules in `main.rs` or `lib.rs` | `npx shadcn init` |
-| `cargo hyuskui add <name...>` | Copies components into `src/ui/` with everything they depend on, and registers them in `mod.rs`. `--all` adds every component; `--overwrite` replaces files you already have | `npx shadcn add` |
+| `cargo hyuskui add <name...>` | Copies components into `src/ui/` with everything they depend on, and registers them in `mod.rs`. `--all` adds every component. Files you have edited are kept; `--overwrite` replaces them after listing them and asking (`--yes` skips the question) | `npx shadcn add` |
 | `cargo hyuskui add icons` | Adds `src/icons.rs` on its own | — |
 | `cargo hyuskui list` | Lists every component | `npx shadcn list` |
 | `cargo hyuskui diff <name>` | Shows how your copy differs from the registry, before you overwrite it | `npx shadcn diff` |

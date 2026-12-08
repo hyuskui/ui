@@ -205,13 +205,39 @@ impl Project {
         bail!("found neither src/lib.rs nor src/main.rs in {}", self.root.display())
     }
 
+    /// The files of `item` and what it depends on that you have edited: they exist and differ
+    /// from the registry, so `add --overwrite` would replace your changes.
+    pub fn edited_files(&self, item: &Item) -> Vec<&'static str> {
+        let mut edited = Vec::new();
+        self.collect_edited(item, &mut edited);
+        edited
+    }
+
+    fn collect_edited(&self, item: &Item, edited: &mut Vec<&'static str>) {
+        for dependency in item.dependencies {
+            // `add` skips the theme too: `init` owns it.
+            if let Some(dep) = registry::find(dependency).filter(|dep| dep.name != "theme") {
+                self.collect_edited(dep, edited);
+            }
+        }
+        for file in item.files {
+            let path = self.root.join(file.target);
+            let differs = path.exists() && fs::read_to_string(&path).map_or(true, |existing| existing != file.content);
+            if differs && !edited.contains(&file.target) {
+                edited.push(file.target);
+            }
+        }
+    }
+
     fn write_new(&self, target: &str, content: &str, overwrite: bool) -> Result<()> {
         let path = self.root.join(target);
         if path.exists() && !overwrite {
             if fs::read_to_string(&path).is_ok_and(|existing| existing == content) {
                 return Ok(());
             }
-            println!("skipped {target}: it exists and differs from the registry (use --overwrite to replace it)");
+            println!(
+                "kept your copy of {target}: it differs from the registry (`cargo hyuskui diff` shows how; --overwrite replaces it)"
+            );
             return Ok(());
         }
         let existed = path.exists();
@@ -387,6 +413,28 @@ mod tests {
         collect_crates(qr_code, &mut specs);
         assert_eq!(specs, ["hyuskui-qrcode@=0.1.0"]);
         assert_eq!(crate_name("hyuskui-qrcode@=0.1.0"), "hyuskui-qrcode");
+    }
+
+    #[test]
+    fn finds_only_edited_files() {
+        let dir = std::env::temp_dir().join(format!("hyuskui-edited-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let project = Project { root: dir.clone() };
+        let label = registry::find("label").expect("registry has label");
+        let file = &label.files[0];
+        assert!(project.edited_files(label).is_empty(), "a missing file is not an edit");
+
+        let path = dir.join(file.target);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, file.content).unwrap();
+        assert!(
+            project.edited_files(label).is_empty(),
+            "the registry's own copy is not an edit"
+        );
+
+        fs::write(&path, format!("{}\n// mine\n", file.content)).unwrap();
+        assert_eq!(project.edited_files(label), [file.target]);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
