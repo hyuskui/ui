@@ -41,6 +41,41 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-12",
+    title: "Sound",
+    summary:
+      "A new Sound component: 19 short interface cues synthesized on the fly, with app-wide volume, a mute toggle and slider ticks.",
+    body: (
+      <>
+        <P>
+          <A href="/docs/components/sound">Sound</A> gives controls a short audio cue: a tap for a press, a rise and fall
+          for a toggle, two notes up for success. Each cue is a few oscillators, a filter and an envelope rendered to
+          samples when it plays, so there are no audio files to ship.
+        </P>
+        <List
+          items={[
+            <>
+              <Code>Sound::Success.play(cx)</Code> from any handler, or <Code>.sound(Sound::Select)</Code> on any
+              element to play when it is pressed.
+            </>,
+            <>
+              <Code>row_pitch</Code>, <Code>digit_pitch</Code> and <Code>value_pitch</Code> pitch menu rows, code
+              digits and slider values apart, and <Code>SliderSound</Code> ticks through a drag.
+            </>,
+            <>
+              <Code>set_sound_volume</Code>, <Code>set_sound_muted</Code> and the <Code>SoundToggle</Code> button
+              apply to every cue in the app.
+            </>,
+            <>
+              Plays through Web Audio in the browser, AudioToolbox on macOS, <Code>PlaySound</Code> on Windows and
+              PulseAudio on Linux, with no new crates.
+            </>,
+          ]}
+        />
+      </>
+    ),
+  },
+  {
+    date: "2026-12-12",
     title: "Fewer Redraws",
     summary:
       "Components that kept the window redrawing while nothing changed now let it rest: the live Order Book, Navigation Menu, Trace, Input OTP, Code Block and QR Code. Radar chart tooltips now follow the hovered spoke.",
