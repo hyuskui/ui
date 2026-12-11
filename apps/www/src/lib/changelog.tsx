@@ -43,7 +43,7 @@ export const changelog: ChangelogEntry[] = [
     date: "2026-12-12",
     title: "Fewer Redraws",
     summary:
-      "Components that kept the window redrawing while nothing changed now let it rest: the live Order Book, Navigation Menu, Trace, Input OTP, Code Block and QR Code.",
+      "Components that kept the window redrawing while nothing changed now let it rest: the live Order Book, Navigation Menu, Trace, Input OTP, Code Block and QR Code. Radar chart tooltips now follow the hovered spoke.",
     body: (
       <>
         <P>
@@ -53,8 +53,8 @@ export const changelog: ChangelogEntry[] = [
         <List
           items={[
             <>
-              The live <Code>OrderBook</Code> pulses its LIVE dot once per update instead of every frame, and its
-              ticker stops when <Code>live</Code> is turned off.
+              The live <Code>OrderBook</Code> fades its LIVE dot in and out like spectrum-ui's, stepped 20 times a
+              second instead of every frame, and its ticker stops when <Code>live</Code> is turned off.
             </>,
             <>
               <A href="/docs/components/navigation-menu">Navigation Menu</A> no longer redraws forever after you
@@ -73,7 +73,15 @@ export const changelog: ChangelogEntry[] = [
               <A href="/docs/components/qr-code">QR Code</A> keep their highlighting and encoded symbol between
               redraws.
             </>,
-            <>Hover Card, Message Scroller and the iOS nav stack no longer refresh the window on every scroll.</>,
+            <>
+              Hover Card, Message Scroller and the iOS nav stack no longer refresh the window on every scroll. A
+              scroll that moved nothing no longer stops the next hover from opening a Hover Card.
+            </>,
+            <>
+              <A href="/charts/radar">Radar charts</A> show their tooltip as Recharts does: only inside the radar,
+              10px past the hovered spoke at the pointer's distance, flipped to stay in the chart and gliding
+              between spokes.
+            </>,
           ]}
         />
       </>

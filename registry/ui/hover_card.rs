@@ -342,6 +342,12 @@ impl RenderOnce for HoverCard {
                     }
                     let hovered = hitbox.is_hovered_at(event.position, window);
                     move_state.update(cx, |state, cx| {
+                        // A scroll waiting for its re-check re-checks here instead: a scroll that
+                        // moved nothing draws no frame, and its position would go stale, then
+                        // un-hover the trigger on the frame this hover draws.
+                        if state.scrolled_at.is_some() {
+                            state.scrolled_at = Some(event.position);
+                        }
                         if hovered != state.trigger_hovered {
                             state.trigger_hovered = hovered;
                             state.sync(cx);

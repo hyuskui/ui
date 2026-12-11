@@ -1877,7 +1877,7 @@ fn paint_dot(window: &mut Window, cx: f32, cy: f32, size: f32, color: Hsla, ring
     });
 }
 
-/// How far the hovered or active slice grows outward: shadcn's `activeShape` draws it at
+/// How far the active slice grows outward: shadcn's `activeShape` draws it at
 /// `outerRadius + 10`.
 const HOVER_GROW: f32 = 10.0;
 /// Recharts' default label line: 20px out from the slice's edge.
@@ -1999,7 +1999,7 @@ impl PieChart {
     }
 
     /// Hole size as a share of the radius: 0 is a pie, 0.6 a donut. A donut shows the total
-    /// in the middle, or the hovered or active slice.
+    /// in the middle, or the active slice.
     pub fn inner_radius(mut self, ratio: f32) -> Self {
         self.inner_radius = ratio.clamp(0.0, 0.95);
         self
@@ -2441,13 +2441,25 @@ const RADAR_MARGIN: f32 = 5.0;
 /// How far past the outer ring Recharts' angle axis puts its tick labels.
 const SPOKE_LABEL_OFFSET: f32 = 8.0;
 
+/// The radar's hover and its tooltip's placement.
+#[derive(Default)]
+struct RadarState {
+    hover: Option<usize>,
+    /// The pointer's distance from the centre, where the tooltip sits along the hovered spoke.
+    radius: f32,
+    /// The tooltip's size from the last frame, for flipping it at the plot's edges.
+    tip_size: Option<gpui::Size<Pixels>>,
+    /// The tooltip's glide between positions, as in [`ChartState`].
+    tip_motion: Option<([f32; 2], [f32; 2], Duration)>,
+}
+
 impl RenderOnce for RadarChart {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let hover = window.use_keyed_state(self.id.clone(), cx, |_, _| None::<usize>);
+        let hover = window.use_keyed_state(self.id.clone(), cx, |_, _| RadarState::default());
         let theme = cx.theme().clone();
         let palette = palette(cx);
         let count = self.categories.len();
-        let hovered = hover.read(cx).filter(|&ix| ix < count);
+        let hovered = hover.read(cx).hover.filter(|&ix| ix < count);
         let colors: Vec<Hsla> =
             self.series.iter().enumerate().map(|(s, series)| series.color.unwrap_or(palette[s % palette.len()])).collect();
         let values: Vec<Vec<f64>> = self
@@ -2648,18 +2660,27 @@ impl RenderOnce for RadarChart {
             .size_full()
         };
 
+        let margin = self.margin;
+        // The radar's outer radius in a plot of `size`, as the paint above works it out.
+        let outer_radius = move |size: gpui::Size<Pixels>| (f32::from(size.width.min(size.height)) - 2.0 * margin) / 2.0 * 0.8;
         let pointer = {
             let hover = hover.clone();
             move |position: gpui::Point<Pixels>, cx: &mut App| {
                 let Some(b) = bounds.get() else { return };
                 let dx = f32::from(position.x - b.center().x);
                 let dy = f32::from(position.y - b.center().y);
-                // The nearest spoke to the pointer's angle.
+                let r = dx.hypot(dy);
+                // The nearest spoke to the pointer's angle, and only inside the radar, as
+                // Recharts' polar charts hit-test.
                 let turn = dx.atan2(-dy).rem_euclid(TAU) / TAU;
-                let next = (count > 0).then(|| ((turn * count as f32).round() as usize) % count);
-                hover.update(cx, |hover, cx| {
-                    if *hover != next {
-                        *hover = next;
+                let next = (count > 0 && r <= outer_radius(b.size)).then(|| ((turn * count as f32).round() as usize) % count);
+                hover.update(cx, |state, cx| {
+                    if state.hover != next || (next.is_some() && state.radius != r) {
+                        if next.is_none() {
+                            state.tip_motion = None;
+                        }
+                        state.hover = next;
+                        state.radius = r;
                         cx.notify();
                     }
                 });
@@ -2667,11 +2688,54 @@ impl RenderOnce for RadarChart {
         };
         let clear = hover.clone();
 
-        let tooltip = hovered.map(|ix| {
-            div()
-                .absolute()
-                .top_0()
-                .right_0()
+        // Recharts anchors a polar tooltip on the hovered spoke at the pointer's distance from
+        // the centre, then puts the card 10px past it, flipped to stay inside the chart's box
+        // and gliding between positions over 400ms.
+        let plot_size = f32::from(self.size);
+        let tip_target = hovered.map(|ix| {
+            let now = crate::ui::popover::animation_clock(cx);
+            let (target, measured, moving) = hover.update(cx, |state, _| {
+                let a = angle(ix);
+                let (x, y) = (plot_size / 2.0 + state.radius * a.sin(), plot_size / 2.0 - state.radius * a.cos());
+                let measured = state.tip_size.is_some();
+                let size = state.tip_size.map_or((128.0, 60.0), |size| (f32::from(size.width), f32::from(size.height)));
+                const OFFSET: f32 = 10.0;
+                let place = |at: f32, extent: f32| {
+                    if at + OFFSET + extent > plot_size { (at - OFFSET - extent).max(0.0) } else { at + OFFSET }
+                };
+                let target = [place(x, size.0), place(y, size.1)];
+                if !measured {
+                    state.tip_motion = None;
+                    return (target, false, false);
+                }
+                let current = match state.tip_motion {
+                    // Shown again after hiding: it appears in place.
+                    None => target,
+                    Some((from, to, since)) => {
+                        let t = (now.saturating_sub(since).as_secs_f32() / TIP_GLIDE.as_secs_f32()).min(1.0);
+                        let e = crate::ui::popover::ease(t);
+                        let at = [from[0] + (to[0] - from[0]) * e, from[1] + (to[1] - from[1]) * e];
+                        if to == target {
+                            return (at, true, t < 1.0);
+                        }
+                        at
+                    }
+                };
+                state.tip_motion = Some((current, target, now));
+                (current, true, current != target)
+            });
+            // Unmeasured, it is drawn hidden to learn its size: draw again to show it.
+            if moving || !measured {
+                window.request_animation_frame();
+            }
+            (target, measured)
+        });
+
+        let tooltip = hovered.zip(tip_target).map(|(ix, ([x, y], measured))| {
+            let measure = hover.clone();
+            let card = div()
+                .relative()
+                .whitespace_nowrap()
                 .min_w(px(128.0))
                 .flex()
                 .flex_col()
@@ -2693,7 +2757,23 @@ impl RenderOnce for RadarChart {
                         .children(swatch(Indicator::Dot, colors[s]))
                         .child(div().flex_1().text_color(theme.muted_foreground).child(series.label.clone()))
                         .child(div().pl_4().font_family(MONO).font_weight(FontWeight::MEDIUM).text_color(theme.foreground).child(value_text(values[s][ix])))
-                }))
+                }));
+            // Measured on its first frame before it is shown, so it can flip correctly.
+            div()
+                .absolute()
+                .left(px(x))
+                .top(px(y))
+                .when(!measured, |this| this.invisible())
+                .on_children_prepainted(move |bounds, _, cx| {
+                    let Some(size) = bounds.first().map(|b| b.size) else { return };
+                    measure.update(cx, |state, cx| {
+                        if state.tip_size != Some(size) {
+                            state.tip_size = Some(size);
+                            cx.notify();
+                        }
+                    });
+                })
+                .child(card)
         });
 
         // shadcn's radar legends (`ChartLegend className="mt-8"` with the chart's -40/-10 margins)
@@ -2748,17 +2828,18 @@ impl RenderOnce for RadarChart {
                             .on_mouse_move(move |event, _, cx| pointer(event.position, cx))
                             .on_hover(move |hovered, _, cx| {
                                 if !*hovered {
-                                    clear.update(cx, |hover, cx| {
-                                        if hover.take().is_some() {
+                                    clear.update(cx, |state, cx| {
+                                        state.tip_motion = None;
+                                        if state.hover.take().is_some() {
                                             cx.notify();
                                         }
                                     });
                                 }
                             })
                             .child(grow_in(div().size_full(), plot, progress, grow_key, GROW))
-                            .children(legend_row),
-                    )
-                    .children(tooltip),
+                            .children(legend_row)
+                            .children(tooltip),
+                    ),
             )
     }
 }
@@ -3796,10 +3877,17 @@ struct BookState {
     hover: Option<(BookSide, usize)>,
     tick: u32,
     ticker: Option<gpui::Task<()>>,
+    /// Steps the LIVE dot's fade while live.
+    pulse: Option<gpui::Task<()>>,
 }
 
 const BOOK_ROW: f32 = 22.0;
 const BOOK_FLASH: Duration = Duration::from_millis(520);
+/// spectrum-ui's LIVE dot: opacity 0 to 1 over 1.1s with `ease-in-out`, then back.
+const BOOK_PULSE: Duration = Duration::from_millis(1100);
+/// How often the LIVE dot's fade steps. A slow fade looks smooth at 20 frames a second, and
+/// the window then redraws a fraction as often as every frame would.
+const BOOK_PULSE_STEP: Duration = Duration::from_millis(50);
 
 /// A trading ladder: asks above, bids below, a spread row between them, and a bar behind each
 /// level for the cumulative size out to it. Hovering a level highlights the depth up to it.
@@ -3842,7 +3930,10 @@ impl RenderOnce for OrderBook {
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| BookState::default());
         // Dropping the task stops it, so a book switched off `live` stops waking the window.
         if !self.live && state.read(cx).ticker.is_some() {
-            state.update(cx, |state, _| state.ticker = None);
+            state.update(cx, |state, _| {
+                state.ticker = None;
+                state.pulse = None;
+            });
         }
         if self.live && state.read(cx).ticker.is_none() {
             let interval = self.interval;
@@ -3855,6 +3946,14 @@ impl RenderOnce for OrderBook {
                             cx.notify();
                         });
                         if ticked.is_err() {
+                            break;
+                        }
+                    }
+                }));
+                state.pulse = Some(cx.spawn(async move |this, cx| {
+                    loop {
+                        cx.background_executor().timer(BOOK_PULSE_STEP).await;
+                        if this.update(cx, |_, cx| cx.notify()).is_err() {
                             break;
                         }
                     }
@@ -4025,14 +4124,14 @@ impl RenderOnce for OrderBook {
                                 .gap(px(4.0))
                                 .text_size(px(9.0))
                                 .text_color(theme.muted_foreground)
-                                // One pulse per update, in step with the row flashes, so the
-                                // window is idle between ticks instead of animating forever.
-                                .child(div().size(px(6.0)).rounded_full().bg(up).with_animation(
-                                    ElementId::NamedInteger("book-live".into(), u64::from(tick)),
-                                    Animation::new(BOOK_FLASH)
-                                        .with_easing(|t| 1.0 - 0.75 * (t * std::f32::consts::PI).sin()),
-                                    |this, t| this.opacity(t),
-                                ))
+                                // The fade alternates like CSS `infinite alternate`, read off the
+                                // clock on each step the pulse task draws.
+                                .child(div().size(px(6.0)).rounded_full().bg(up).opacity({
+                                    let period = BOOK_PULSE.as_secs_f32();
+                                    let phase = (crate::ui::popover::animation_clock(cx).as_secs_f32() / period) % 2.0;
+                                    let t = if phase < 1.0 { phase } else { 2.0 - phase };
+                                    cubic_bezier(0.42, 0.0, 0.58, 1.0, t)
+                                }))
                                 .child("LIVE"),
                         )
                     }),
