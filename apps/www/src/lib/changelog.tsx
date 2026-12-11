@@ -40,6 +40,46 @@ function List({ items }: { items: React.ReactNode[] }) {
 
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-12",
+    title: "Fewer Redraws",
+    summary:
+      "Components that kept the window redrawing while nothing changed now let it rest: the live Order Book, Navigation Menu, Trace, Input OTP, Code Block and QR Code.",
+    body: (
+      <>
+        <P>
+          GPUI redraws the whole window whenever anything asks for a frame, so one element that keeps asking slows
+          every view around it. An audit of every component removed the cases that did so while idle:
+        </P>
+        <List
+          items={[
+            <>
+              The live <Code>OrderBook</Code> pulses its LIVE dot once per update instead of every frame, and its
+              ticker stops when <Code>live</Code> is turned off.
+            </>,
+            <>
+              <A href="/docs/components/navigation-menu">Navigation Menu</A> no longer redraws forever after you
+              switch between open panels.
+            </>,
+            <>
+              <A href="/docs/components/trace">Trace</A> spins its icons the way{" "}
+              <A href="/docs/components/spinner">Spinner</A> does, without rendering the view again each frame.
+            </>,
+            <>
+              <A href="/docs/components/input-otp">Input OTP</A> blinks its caret on a timer, animating only the
+              fades. <Code>TextInput</Code> stops blinking while its window is in the background.
+            </>,
+            <>
+              <A href="/docs/components/code-block">Code Block</A> and{" "}
+              <A href="/docs/components/qr-code">QR Code</A> keep their highlighting and encoded symbol between
+              redraws.
+            </>,
+            <>Hover Card, Message Scroller and the iOS nav stack no longer refresh the window on every scroll.</>,
+          ]}
+        />
+      </>
+    ),
+  },
+  {
     date: "2026-12-04",
     title: "App Menu and System Notification",
     summary:
