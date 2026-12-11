@@ -13,9 +13,9 @@ use std::{ops::Range, time::Duration};
 
 use gpui::{
     canvas, deferred, div, prelude::*, px, svg, Animation, AnimationExt, App, Bounds, ClipboardItem,
-    Context, ElementInputHandler, EntityInputHandler, EventEmitter, FocusHandle, Focusable,
+    Context, ElementId, ElementInputHandler, EntityInputHandler, EventEmitter, FocusHandle, Focusable,
     KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Point, SharedString, SpringAnimation,
-    SpringConfig, UTF16Selection, Window,
+    SpringConfig, Task, UTF16Selection, Window,
 };
 
 use crate::icons::MINUS;
@@ -23,6 +23,8 @@ use crate::theme::ActiveTheme;
 
 /// shadcn's `caret-blink`: visible, fade out by 20%, hidden until 50%, back by 70%.
 const CARET_BLINK: Duration = Duration::from_millis(1250);
+/// Each fade takes a fifth of the blink; the caret holds still in between.
+const CARET_FADE: Duration = Duration::from_millis(250);
 /// Critically damped and quick (~150ms), like the CSS transition on shadcn's slots.
 const SLOT_SPRING: SpringConfig = SpringConfig::new(900.0, 60.0, 1.0);
 /// shadcn's nova slot: `size-8`.
@@ -47,6 +49,14 @@ pub struct InputOtp {
     slot_size: Option<(Pixels, Pixels)>,
     slot_text_size: Option<Pixels>,
     separator_gap: Pixels,
+    /// Wakes every half blink to flip the caret, and only while a caret shows.
+    blink_task: Option<Task<()>>,
+    /// Counts half blinks; each one gets its own short fade, keyed by this.
+    blink_step: u64,
+    /// Whether the current half blink fades the caret out (else in).
+    blink_out: bool,
+    /// The value length the blink started at, so typing restarts it.
+    blink_for: usize,
 }
 
 impl InputOtp {
@@ -63,6 +73,10 @@ impl InputOtp {
             slot_size: None,
             slot_text_size: None,
             separator_gap: px(0.),
+            blink_task: None,
+            blink_step: 0,
+            blink_out: true,
+            blink_for: 0,
         }
     }
 
@@ -325,8 +339,29 @@ impl Render for InputOtp {
         let invalid = self.invalid;
         let (slot_width, slot_height) = self.slot_size.unwrap_or((SLOT_SIZE, SLOT_SIZE));
         let slot_text_size = self.slot_text_size;
-        // Restarts the blink on every keystroke, so the caret is visible right after typing.
-        let caret_cycle = self.value.len();
+        // The caret shows in the active slot until every slot is filled. Rather than a repeating
+        // animation, which would redraw the window every frame, a timer flips it each half blink
+        // and only the fades animate. Typing restarts the blink so the caret shows right away.
+        let caret_shown = active.is_some() && self.value.len() < self.length;
+        if !caret_shown {
+            self.blink_task = None;
+        } else if self.blink_task.is_none() || self.blink_for != self.value.len() {
+            self.blink_for = self.value.len();
+            self.blink_step += 1;
+            self.blink_out = true;
+            self.blink_task = Some(cx.spawn(async move |this, cx| loop {
+                cx.background_executor().timer(CARET_BLINK / 2).await;
+                let alive = this.update(cx, |this, cx| {
+                    this.blink_step += 1;
+                    this.blink_out = !this.blink_out;
+                    cx.notify();
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }));
+        }
+        let (caret_step, caret_out) = (self.blink_step, self.blink_out);
 
         let slot = |ix: usize| {
             let first = ix % group_size == 0;
@@ -360,9 +395,9 @@ impl Render for InputOtp {
                             .h(px(16.))
                             .bg(foreground)
                             .with_animation(
-                                ("caret", caret_cycle),
-                                Animation::new(CARET_BLINK).repeat(),
-                                |caret, t| caret.opacity(caret_blink(t)),
+                                ElementId::NamedInteger("caret".into(), caret_step),
+                                Animation::new(CARET_FADE),
+                                move |caret, t| caret.opacity(caret_fade(t, caret_out)),
                             ),
                     )
                 })
@@ -465,13 +500,8 @@ impl Render for InputOtp {
     }
 }
 
-/// Opacity at `t` (0..1) through shadcn's caret-blink keyframes, eased out within each step.
-fn caret_blink(t: f32) -> f32 {
-    let ease_out = |x: f32| 1.0 - (1.0 - x) * (1.0 - x);
-    match t {
-        t if t < 0.2 => 1.0 - ease_out(t / 0.2),
-        t if t < 0.5 => 0.0,
-        t if t < 0.7 => ease_out((t - 0.5) / 0.2),
-        _ => 1.0,
-    }
+/// Opacity at `t` (0..1) through one fade of shadcn's caret-blink keyframes, eased out.
+fn caret_fade(t: f32, out: bool) -> f32 {
+    let eased = 1.0 - (1.0 - t) * (1.0 - t);
+    if out { 1.0 - eased } else { eased }
 }

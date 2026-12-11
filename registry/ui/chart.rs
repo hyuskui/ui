@@ -24,7 +24,7 @@ use gpui::{
 use crate::theme::{ActiveTheme, Theme};
 
 use self::scale::{BandScale, LinearScale};
-use self::shape::{rounded_sector, sector, slice_at, trace};
+use self::shape::{rounded_sector, sector, trace};
 pub use self::shape::Curve;
 
 const MONO: &str = "Geist Mono";
@@ -2078,8 +2078,7 @@ impl PieChart {
 }
 
 impl RenderOnce for PieChart {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let hover = window.use_keyed_state(self.id.clone(), cx, |_, _| None::<usize>);
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme().clone();
         let palette = palette(cx);
         let pie = Ring::new(&self.slices, &palette);
@@ -2234,28 +2233,6 @@ impl RenderOnce for PieChart {
                 )
         });
 
-        let pointer = {
-            let (hover, ends) = (hover.clone(), pie.ends.clone());
-            move |position: gpui::Point<Pixels>, cx: &mut App| {
-                let Some(b) = bounds.get() else { return };
-                let dx = f32::from(position.x - b.center().x);
-                let dy = f32::from(position.y - b.center().y);
-                let (_, pie_outer, pie_inner) = radii(b);
-                let r = dx.hypot(dy);
-                let next = if r > pie_outer + HOVER_GROW || r < pie_inner {
-                    None
-                } else {
-                    slice_at((std::f32::consts::FRAC_PI_2 - dx.atan2(-dy)).rem_euclid(TAU), &ends)
-                };
-                hover.update(cx, |hover, cx| {
-                    if *hover != next {
-                        *hover = next;
-                        cx.notify();
-                    }
-                });
-            }
-        };
-        let clear = hover.clone();
 
         // shadcn's pie legend: inside the chart's square box, under a pie that gives up the
         // room (`flex-wrap gap-2 *:basis-1/4 *:justify-center`, nudged up 8px). Each item takes
@@ -2294,15 +2271,6 @@ impl RenderOnce for PieChart {
                     .relative()
                     .w(self.size)
                     .h(px(size - legend_height))
-                    .on_mouse_move(move |event, _, cx| pointer(event.position, cx))
-                    .on_hover(move |hovered, _, cx| {
-                        if !*hovered {
-                            clear.update(cx, |hover, cx| {
-                                *hover = None;
-                                cx.notify();
-                            });
-                        }
-                    })
                     .child(grow_in(div().size_full(), plot, progress, grow_key, GROW))
                     .children(center),
             )
@@ -2781,8 +2749,9 @@ impl RenderOnce for RadarChart {
                             .on_hover(move |hovered, _, cx| {
                                 if !*hovered {
                                     clear.update(cx, |hover, cx| {
-                                        *hover = None;
-                                        cx.notify();
+                                        if hover.take().is_some() {
+                                            cx.notify();
+                                        }
                                     });
                                 }
                             })
@@ -3871,6 +3840,10 @@ impl OrderBook {
 impl RenderOnce for OrderBook {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| BookState::default());
+        // Dropping the task stops it, so a book switched off `live` stops waking the window.
+        if !self.live && state.read(cx).ticker.is_some() {
+            state.update(cx, |state, _| state.ticker = None);
+        }
         if self.live && state.read(cx).ticker.is_none() {
             let interval = self.interval;
             state.update(cx, |state, cx| {
@@ -4020,8 +3993,9 @@ impl RenderOnce for OrderBook {
             .on_hover(move |hovered, _, cx| {
                 if !*hovered {
                     clear.update(cx, |state, cx| {
-                        state.hover = None;
-                        cx.notify();
+                        if state.hover.take().is_some() {
+                            cx.notify();
+                        }
                     });
                 }
             })
@@ -4051,11 +4025,12 @@ impl RenderOnce for OrderBook {
                                 .gap(px(4.0))
                                 .text_size(px(9.0))
                                 .text_color(theme.muted_foreground)
+                                // One pulse per update, in step with the row flashes, so the
+                                // window is idle between ticks instead of animating forever.
                                 .child(div().size(px(6.0)).rounded_full().bg(up).with_animation(
-                                    "book-live",
-                                    Animation::new(Duration::from_millis(2_200))
-                                        .repeat()
-                                        .with_easing(gpui::pulsating_between(0.0, 1.0)),
+                                    ElementId::NamedInteger("book-live".into(), u64::from(tick)),
+                                    Animation::new(BOOK_FLASH)
+                                        .with_easing(|t| 1.0 - 0.75 * (t * std::f32::consts::PI).sin()),
                                     |this, t| this.opacity(t),
                                 ))
                                 .child("LIVE"),
@@ -4406,8 +4381,9 @@ impl RenderOnce for PortfolioChart {
                     .on_hover(move |hovered, _, cx| {
                         if !*hovered {
                             clear.update(cx, |state, cx| {
-                                state.hover = None;
-                                cx.notify();
+                                if state.hover.take().is_some() {
+                                    cx.notify();
+                                }
                             });
                         }
                     })

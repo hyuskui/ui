@@ -325,8 +325,15 @@ impl RenderOnce for HoverCard {
                     if phase != DispatchPhase::Bubble {
                         return;
                     }
-                    scroll_state.update(cx, |state, _| state.scrolled_at = Some(event.position));
-                    window.refresh();
+                    // A scroll that moves content already redraws the window, so only an open
+                    // card asks for a frame here, and a closed one just notes the position.
+                    let showing = scroll_state.update(cx, |state, _| {
+                        state.scrolled_at = Some(event.position);
+                        state.open || state.visible || state.pending.is_some()
+                    });
+                    if showing {
+                        window.refresh();
+                    }
                 });
                 let move_state = move_state.clone();
                 window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {

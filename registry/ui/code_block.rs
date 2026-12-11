@@ -1,4 +1,4 @@
-use std::{ops::Range, time::Duration};
+use std::{ops::Range, rc::Rc, time::Duration};
 
 use gpui::{
     div, hsla, prelude::*, px, svg, App, ClipboardItem, Context, ElementId, HighlightStyle, Hsla,
@@ -36,6 +36,50 @@ impl CopyState {
             .ok();
         }));
     }
+}
+
+type HighlightedLines = Rc<[(SharedString, Vec<(Range<usize>, HighlightStyle)>)]>;
+
+/// The last highlighted source, so a redraw doesn't lex the code again.
+#[derive(Default)]
+struct HighlightCache {
+    code: SharedString,
+    language: Option<Language>,
+    dark: bool,
+    lines: Option<HighlightedLines>,
+}
+
+/// Splits the code into lines, each with its token colors.
+fn highlight_lines(code: &str, language: Language, palette: &Palette) -> HighlightedLines {
+    // Tabs are expanded before lexing so token ranges index the text that is drawn.
+    let source = code.replace('\t', TAB);
+    let tokens = highlight(&source, language);
+    let mut lines = Vec::new();
+    let mut start = 0;
+    let mut next_token = 0;
+    for raw in source.split_inclusive('\n') {
+        let line = raw.strip_suffix('\n').unwrap_or(raw);
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        let end = start + line.len();
+        // A token can span lines (block comments, multi-line strings), so clip it to each.
+        while next_token < tokens.len() && tokens[next_token].0.end <= start {
+            next_token += 1;
+        }
+        let highlights: Vec<(Range<usize>, HighlightStyle)> = tokens[next_token..]
+            .iter()
+            .take_while(|(range, _)| range.start < end)
+            .filter_map(|(range, token)| {
+                let clipped = range.start.max(start)..range.end.min(end);
+                (!clipped.is_empty()).then(|| {
+                    let style = HighlightStyle { color: Some(palette.color(*token)), ..Default::default() };
+                    (clipped.start - start..clipped.end - start, style)
+                })
+            })
+            .collect();
+        lines.push((SharedString::from(line.to_string()), highlights));
+        start += raw.len();
+    }
+    lines.into()
 }
 
 /// How much room the block takes.
@@ -149,35 +193,26 @@ impl RenderOnce for CodeBlock {
             .language
             .or_else(|| self.filename.as_deref().and_then(Language::from_filename))
             .unwrap_or_default();
-        let palette = Palette::for_theme(theme);
-        // Tabs are expanded before lexing so token ranges index the text that is drawn.
-        let source = self.code.replace('\t', TAB);
-        let tokens = highlight(&source, language);
-        let mut lines: Vec<StyledText> = Vec::new();
-        let mut start = 0;
-        let mut next_token = 0;
-        for raw in source.split_inclusive('\n') {
-            let line = raw.strip_suffix('\n').unwrap_or(raw);
-            let line = line.strip_suffix('\r').unwrap_or(line);
-            let end = start + line.len();
-            // A token can span lines (block comments, multi-line strings), so clip it to each.
-            while next_token < tokens.len() && tokens[next_token].0.end <= start {
-                next_token += 1;
-            }
-            let highlights: Vec<(Range<usize>, HighlightStyle)> = tokens[next_token..]
-                .iter()
-                .take_while(|(range, _)| range.start < end)
-                .filter_map(|(range, token)| {
-                    let clipped = range.start.max(start)..range.end.min(end);
-                    (!clipped.is_empty()).then(|| {
-                        let style = HighlightStyle { color: Some(palette.color(*token)), ..Default::default() };
-                        (clipped.start - start..clipped.end - start, style)
-                    })
-                })
-                .collect();
-            lines.push(StyledText::new(SharedString::from(line.to_string())).with_highlights(highlights));
-            start += raw.len();
+        // Lexing runs only when the code, language or light/dark palette changes; any other
+        // redraw of the window (a caret blink, a hover) reuses the highlighted lines.
+        let dark = theme.background.l < 0.5;
+        let cache = window.use_keyed_state((self.id.clone(), "highlight"), cx, |_, _| HighlightCache::default());
+        let stale = {
+            let cache = cache.read(cx);
+            cache.code != self.code || cache.language != Some(language) || cache.dark != dark || cache.lines.is_none()
+        };
+        if stale {
+            let lines = highlight_lines(&self.code, language, &Palette::for_theme(cx.theme()));
+            cache.update(cx, |cache, _| {
+                *cache = HighlightCache { code: self.code.clone(), language: Some(language), dark, lines: Some(lines) };
+            });
         }
+        let highlighted = cache.read(cx).lines.clone().unwrap_or_default();
+        let theme = cx.theme();
+        let lines: Vec<StyledText> = highlighted
+            .iter()
+            .map(|(text, highlights)| StyledText::new(text.clone()).with_highlights(highlights.iter().cloned()))
+            .collect();
         // Each line number shares a row with its line, so a wrapped line pushes the numbers
         // below it down with it. Every number gets the widest one's width, right-aligned.
         let font_size = px(if small { 12.0 } else { 13.0 });

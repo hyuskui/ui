@@ -356,9 +356,9 @@ impl RenderOnce for MessageScroller {
         let measure = state.clone();
         let mut root = div().relative().flex().flex_col().overflow_hidden();
         root.style().refine(&self.style);
-        // The jump button and the anchor hold follow the scroll position, so draw again.
-        root.on_scroll(move |_, window, _| window.refresh())
-        .on_children_prepainted(move |_, window, cx| {
+        // The jump button and the anchor hold follow the scroll position. A scroll that moves
+        // the viewport already redraws its view, so no refresh of the whole window here.
+        root.on_children_prepainted(move |_, window, cx| {
             let changed = measure.update(cx, |state, _| {
                 let offset = state.handle.offset();
                 let max = state.handle.max_offset();

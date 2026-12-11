@@ -174,7 +174,12 @@ impl NavigationMenuState {
 
     fn geometry(&self, now: Duration) -> Geometry {
         let t = now.saturating_sub(self.since).as_secs_f32() / MORPH.as_secs_f32();
-        self.from.lerp(self.to, ease_out_quint(t.min(1.0)))
+        // Land exactly on `to`: a lerp at t = 1 can miss by a bit in f32, and the caller keeps
+        // requesting frames until the geometry equals `to`.
+        if t >= 1.0 {
+            return self.to;
+        }
+        self.from.lerp(self.to, ease_out_quint(t))
     }
 }
 

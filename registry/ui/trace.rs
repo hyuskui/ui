@@ -1,11 +1,11 @@
 use std::{
-    f32::consts::{FRAC_PI_2, TAU},
+    f32::consts::FRAC_PI_2,
     time::Duration,
 };
 
 use gpui::{
-    div, prelude::*, px, radians, relative, svg, Animation, AnimationExt, AnyElement, App,
-    ClickEvent, ElementId, SharedString, Transformation, Window,
+    div, prelude::*, px, radians, relative, svg, AnyElement, App,
+    ClickEvent, ElementId, SharedString, TimedTransformation, Transformation, Window,
 };
 
 use crate::theme::ActiveTheme;
@@ -176,10 +176,10 @@ impl RenderOnce for TraceLine {
         let spin = self.spin;
         let leading = self.icon.map(|data| {
             if spin {
+                // A timed transformation turns the painted sprite each frame without
+                // re-rendering the view, as `Spinner` does.
                 icon(data)
-                    .with_animation("spin", Animation::new(SPIN).repeat(), |this, turn| {
-                        this.with_transformation(Transformation::rotate(radians(turn * TAU)))
-                    })
+                    .with_timed_transformation(TimedTransformation::rotation(SPIN, Transformation::default()))
                     .into_any_element()
             } else {
                 icon(data).into_any_element()

@@ -207,14 +207,13 @@ impl NavStack {
                     ),
             );
 
-        let notify = cx.listener(|_, _: &gpui::ScrollEvent, _, cx| cx.notify());
         let content = div()
             .id(("nav-content", ix))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            // Scrolling redraws this view, which recomputes the bar fill and inline title.
             .track_scroll(&page.scroll)
-            .on_scroll(notify)
             .when(page.large_title, |this| {
                 this.child(
                     div()

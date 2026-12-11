@@ -1,6 +1,8 @@
+use std::{collections::HashMap, rc::Rc};
+
 use gpui::{
-    canvas, div, fill, point, prelude::*, px, AnyElement, App, Bounds, Hsla, Pixels, SharedString,
-    Window,
+    canvas, div, fill, point, prelude::*, px, AnyElement, App, Bounds, Global, Hsla, Pixels,
+    SharedString, Window,
 };
 use hyuskui_qrcode as qr;
 
@@ -15,6 +17,40 @@ const DEFAULT_QUIET_ZONE: usize = 2;
 /// be lost; a square this size hides under 5% of the modules, which leaves room for smudges and
 /// glare as well.
 const LOGO_SHARE: f32 = 0.22;
+
+/// The dark modules of a symbol, row by row, and its side in modules.
+struct Modules {
+    size: usize,
+    dark: Vec<bool>,
+}
+
+/// Recently encoded symbols, so a redraw doesn't run the encoder again. A `QrCode` has no id to
+/// key element state by, and the same text gives the same symbol anyway.
+#[derive(Default)]
+struct QrCache(HashMap<(SharedString, Ecc), Option<Rc<Modules>>>);
+
+impl Global for QrCache {}
+
+/// Enough for every code on a screen; past it the cache starts over.
+const QR_CACHE_LIMIT: usize = 64;
+
+fn encode(data: &SharedString, ecc: Ecc, cx: &mut App) -> Option<Rc<Modules>> {
+    let key = (data.clone(), ecc);
+    if let Some(found) = cx.try_global::<QrCache>().and_then(|cache| cache.0.get(&key)) {
+        return found.clone();
+    }
+    let modules = qr::QrCode::encode(data.as_bytes(), ecc).ok().map(|code| {
+        let size = code.size();
+        let dark = (0..size * size).map(|ix| code.module(ix % size, ix / size)).collect();
+        Rc::new(Modules { size, dark })
+    });
+    let cache = cx.default_global::<QrCache>();
+    if cache.0.len() >= QR_CACHE_LIMIT {
+        cache.0.clear();
+    }
+    cache.0.insert(key, modules.clone());
+    modules
+}
 
 /// A QR code drawn from its text, for things like a wallet's receive address.
 ///
@@ -94,9 +130,9 @@ impl QrCode {
 }
 
 impl RenderOnce for QrCode {
-    fn render(self, window: &mut Window, _cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let ecc = if self.logo.is_some() { Ecc::High } else { self.ecc };
-        let code = qr::QrCode::encode(self.data.as_bytes(), ecc).ok();
+        let code = encode(&self.data, ecc, cx);
         let side = f32::from(self.size);
         let scale = window.scale_factor();
         let snap = move |v: f32| (v * scale).round() / scale;
@@ -112,7 +148,7 @@ impl RenderOnce for QrCode {
             return container;
         };
 
-        let n = code.size();
+        let n = code.size;
         let total = n + 2 * self.quiet_zone;
         let module = ((side * scale / total as f32).floor().max(1.0)) / scale;
         // Top-left of the first module, relative to the box.
@@ -134,12 +170,12 @@ impl RenderOnce for QrCode {
         for y in 0..n {
             let mut x = 0;
             while x < n {
-                if !code.module(x, y) || in_hole(x, y) {
+                if !code.dark[y * n + x] || in_hole(x, y) {
                     x += 1;
                     continue;
                 }
                 let run_start = x;
-                while x < n && code.module(x, y) && !in_hole(x, y) {
+                while x < n && code.dark[y * n + x] && !in_hole(x, y) {
                     x += 1;
                 }
                 runs.push((
