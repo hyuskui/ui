@@ -1995,8 +1995,13 @@ dependencies = [
  "gpui",
  "gpui_ios",
  "gpui_platform",
+ "hyuskui-qrcode",
  "sha3",
 ]
+
+[[package]]
+name = "hyuskui-qrcode"
+version = "0.1.0"
 
 [[package]]
 name = "iana-time-zone"

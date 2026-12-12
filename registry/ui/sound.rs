@@ -1,8 +1,8 @@
 //! Short interface sounds, synthesized on the fly: a tap for a press, a rise and fall for a
 //! toggle, two notes up for success. Nothing to load: each cue is a few oscillators, a filter and
 //! an envelope, rendered to samples when it plays and sent to the system's audio output (Web
-//! Audio in the browser, AudioToolbox on macOS, `PlaySound` on Windows, PulseAudio on Linux, where
-//! it stays silent if PulseAudio isn't there).
+//! Audio in the browser, AudioToolbox on macOS and iOS, `PlaySound` on Windows, PulseAudio on
+//! Linux, where it stays silent if PulseAudio isn't there).
 //!
 //! ```ignore
 //! use crate::ui::sound::{Sound, SoundExt};
@@ -690,7 +690,7 @@ mod output {
         call(&source, "start", &[]);
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     pub fn play(layers: &'static [Layer], cue: Cue) {
         use std::ffi::c_void;
         use std::ptr::null_mut;
@@ -829,7 +829,7 @@ mod output {
         }
     }
 
-    #[cfg(all(unix, not(target_os = "macos"), not(target_arch = "wasm32")))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios")), not(target_arch = "wasm32")))]
     pub fn play(layers: &'static [Layer], cue: Cue) {
         use std::ffi::{c_char, c_int, c_void};
         use std::sync::OnceLock;
@@ -930,8 +930,9 @@ mod output {
     #[cfg(not(any(
         all(target_arch = "wasm32", target_os = "unknown"),
         target_os = "macos",
+        target_os = "ios",
         windows,
-        all(unix, not(target_os = "macos"), not(target_arch = "wasm32"))
+        all(unix, not(any(target_os = "macos", target_os = "ios")), not(target_arch = "wasm32"))
     )))]
     pub fn play(_layers: &'static [Layer], _cue: Cue) {}
 }

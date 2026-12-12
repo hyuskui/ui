@@ -88,7 +88,7 @@ export const changelog: ChangelogEntry[] = [
         <List
           items={[
             <>
-              The live <Code>OrderBook</Code> fades its LIVE dot in and out like spectrum-ui's, stepped 20 times a
+              The live <Code>OrderBook</Code> fades its LIVE dot in and out like spectrum-ui&apos;s, stepped 20 times a
               second instead of every frame, and its ticker stops when <Code>live</Code> is turned off.
             </>,
             <>
@@ -114,7 +114,7 @@ export const changelog: ChangelogEntry[] = [
             </>,
             <>
               <A href="/charts/radar">Radar charts</A> show their tooltip as Recharts does: only inside the radar,
-              10px past the hovered spoke at the pointer's distance, flipped to stay in the chart and gliding
+              10px past the hovered spoke at the pointer&apos;s distance, flipped to stay in the chart and gliding
               between spokes.
             </>,
           ]}
