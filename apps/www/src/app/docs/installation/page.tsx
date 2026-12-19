@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 
 import { pageMetadata } from "@/lib/metadata";
 
@@ -14,11 +15,8 @@ export const metadata: Metadata = pageMetadata({
 });
 
 const cargoToml = `[dependencies]
-gpui = { git = "https://github.com/zed-industries/zed", rev = "a36d4850f3c087bfef8a3552e2e15d72d97efdf4" }
-gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "a36d4850f3c087bfef8a3552e2e15d72d97efdf4" }`;
-
-const toolchain = `[toolchain]
-channel = "1.100.0"`;
+gpui = "0.3"
+gpui_platform = { version = "0.3", features = ["font-kit", "wayland", "x11"] }`;
 
 const modRs = `// src/ui/mod.rs
 pub mod button;
@@ -58,7 +56,7 @@ fn main() {
             },
             |_, cx| cx.new(|_| HelloWorld),
         )
-        .unwrap();
+        .detach_and_log_err(cx);
     });
 }`;
 
@@ -73,10 +71,10 @@ export default function InstallationPage() {
         <Step title="Add GPUI">
           <CodeBlock code={cargoToml} lang="toml" title="Cargo.toml" />
           <P>
-            The crates.io release of GPUI lags behind, so hyuskui is tested against a pinned Zed commit. Zed builds
-            with a specific Rust version; pin the same one:
+            <Code>font-kit</Code> draws text on macOS, and <Code>wayland</Code> and <Code>x11</Code> open windows on
+            Linux. GPUI 0.3 needs a recent Rust. hyuskui is tested with 1.100, so if{" "}
+            <Code>rustc --version</Code> shows an older one, run <Code>rustup update stable</Code> first.
           </P>
-          <CodeBlock code={toolchain} lang="toml" title="rust-toolchain.toml" />
         </Step>
         <Step title="Install the CLI">
           <InlineCommand command="cargo install hyuskui" />
@@ -101,6 +99,10 @@ export default function InstallationPage() {
         <Step title="Use it">
           <CodeBlock code={mainRs} title="src/main.rs" />
           <InlineCommand command="cargo run" />
+          <P>
+            To see edits in the running window without restarting it, set up{" "}
+            <Link href="/docs/hot-reload" className="font-medium underline underline-offset-4">hot reload</Link>.
+          </P>
         </Step>
       </Steps>
 

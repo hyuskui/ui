@@ -40,6 +40,43 @@ function List({ items }: { items: React.ReactNode[] }) {
 
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-19",
+    title: "GPUI 0.3 and Hot Reload",
+    summary:
+      "hyuskui now builds on GPUI 0.3 from crates.io instead of a pinned Zed commit, and works with GPUI's hot reload. Inputs with a larger font size no longer cut off their text.",
+    body: (
+      <>
+        <P>
+          GPUI 0.3 is published on crates.io, so <A href="/docs/installation">Installation</A> is two ordinary dependency lines.
+          No git pin. GPUI 0.3 needs a recent Rust (hyuskui is tested with 1.100), so run{" "}
+          <Code>rustup update stable</Code> first.
+        </P>
+        <List
+          items={[
+            <>
+              <A href="/docs/hot-reload">Hot Reload</A>: save a component, your theme or a view and the running window
+              redraws with it, keeping its state.
+            </>,
+            <>
+              To move an existing app to 0.3, change the two lines in <Code>Cargo.toml</Code>, then end{" "}
+              <Code>cx.open_window(...)</Code> with <Code>.detach_and_log_err(cx)</Code> instead of{" "}
+              <Code>.unwrap()</Code>. It now returns a task.
+            </>,
+            <>
+              <A href="/docs/components/input">Input</A>: with <Code>font_size</Code> above the default, the line stayed
+              20px tall and cut off the tails of letters like g and y. The line and the field now grow with the text.
+              Run <Code>cargo hyuskui diff input</Code> to see the fix against your copy. A new Sizes example shows it.
+            </>,
+            <>
+              <A href="/docs/crypto-elements/swap-card">Swap Card</A>: the button between the two amounts is no longer
+              half hidden.
+            </>,
+          ]}
+        />
+      </>
+    ),
+  },
+  {
     date: "2026-12-12",
     title: "Sound",
     summary:

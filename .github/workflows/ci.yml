@@ -87,7 +87,7 @@ jobs:
         working-directory: apps/previews
         run: cargo check --locked
 
-  # GPUI's iOS backend (gpui_ios) behaves differently from desktop, so build the whole registry
+  # GPUI's iOS backend (gpui_platform_ios) behaves differently from desktop, so build the whole registry
   # for it too, through the apps/ios gallery. runtime_shaders means no Metal Toolchain is needed.
   registry-ios:
     name: Registry (iOS Simulator)

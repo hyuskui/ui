@@ -52,16 +52,17 @@ export default function IosPage() {
       <P>Add one with the CLI. Every iOS component also brings the shared kit it builds on.</P>
       <InlineCommand command="cargo hyuskui add ios/nav-stack ios/list ios/tab-bar" />
       <P>
-        Then build your app for iOS with GPUI&apos;s iOS backend, <Code>gpui_ios</Code>. It needs Rust 1.100. Turn on{" "}
+        Then build your app for iOS with GPUI&apos;s iOS backend, <Code>gpui_platform_ios</Code>. It needs Rust 1.100. Turn on{" "}
         <Code>runtime_shaders</Code> if you don&apos;t have Xcode&apos;s Metal Toolchain installed:
       </P>
       <CodeBlock
         title="Cargo.toml"
         code={`[dependencies]
-gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "a36d4850f3c087bfef8a3552e2e15d72d97efdf4", features = ["runtime_shaders"] }
+gpui = "0.3"
+gpui_platform = { version = "0.3", features = ["runtime_shaders"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
-gpui_ios = { git = "https://github.com/zed-industries/zed", rev = "a36d4850f3c087bfef8a3552e2e15d72d97efdf4" }`}
+gpui_platform_ios = "0.3"`}
       />
 
       <H2>Try the gallery</H2>

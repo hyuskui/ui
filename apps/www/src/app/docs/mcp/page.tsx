@@ -42,7 +42,7 @@ const tools: [string, React.ReactNode][] = [
   [
     "get_setup",
     <>
-      Project setup (the pinned Zed commit and <Code>theme::init</Code>), the CLI, component patterns and theming:
+      Project setup (the GPUI version and <Code>theme::init</Code>), the CLI, component patterns and theming:
       the same guide as the <Link href="/docs/skills" className="font-medium underline underline-offset-4">hyuskui skill</Link>.
     </>,
   ],

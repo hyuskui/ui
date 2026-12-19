@@ -8,8 +8,8 @@ use similar::TextDiff;
 
 use crate::registry::{self, Item};
 
-/// The GPUI version the registry is checked against. Bump together.
-const TESTED_ZED_REV: &str = "a36d4850f3c087bfef8a3552e2e15d72d97efdf4";
+/// The GPUI release and Rust version the registry is checked against. Bump together.
+const TESTED_GPUI: &str = "0.3";
 const TESTED_RUST: &str = "1.100.0";
 
 const UI_MOD_HEADER: &str = "//! Components added with `cargo hyuskui add`. They are yours: edit freely.\n\n// Components expose more options than any one app uses.\n#![allow(dead_code)]\n\n";
@@ -187,10 +187,10 @@ impl Project {
         let manifest = fs::read_to_string(self.root.join("Cargo.toml")).unwrap_or_default();
         if !declares_dependency(&manifest, "gpui") {
             println!(
-                "\nnote: this crate does not depend on gpui yet. The components are tested against this \
-                 Zed commit (build it with Rust {TESTED_RUST}):\n\n  \
-                 gpui = {{ git = \"https://github.com/zed-industries/zed\", rev = \"{TESTED_ZED_REV}\" }}\n  \
-                 gpui_platform = {{ git = \"https://github.com/zed-industries/zed\", rev = \"{TESTED_ZED_REV}\" }}"
+                "\nnote: this crate does not depend on gpui yet. The components are tested against GPUI \
+                 {TESTED_GPUI} and Rust {TESTED_RUST}. Add it under [dependencies]:\n\n  \
+                 gpui = \"{TESTED_GPUI}\"\n  \
+                 gpui_platform = {{ version = \"{TESTED_GPUI}\", features = [\"font-kit\", \"wayland\", \"x11\"] }}"
             );
         }
     }

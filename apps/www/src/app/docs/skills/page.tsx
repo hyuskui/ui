@@ -37,7 +37,7 @@ const included: [string, React.ReactNode][] = [
   [
     "Project Context",
     <>
-      Checks that <Code>gpui</Code> is pinned to the tested Zed commit, which components are listed in{" "}
+      Checks that <Code>gpui</Code> is at the tested version, which components are listed in{" "}
       <Code>src/ui/mod.rs</Code>, and that <Code>theme::init</Code> runs at startup, before it writes any UI code.
     </>,
   ],

@@ -29,17 +29,13 @@ It installs `cargo-hyuskui`, so you run it as `cargo hyuskui`.
 
 ## Quick start
 
-The crates.io release of GPUI lags behind, so hyuskui is tested against a pinned Zed commit and Rust version:
+hyuskui is built on [GPUI](https://crates.io/crates/gpui) 0.3 from crates.io, and tested with Rust 1.100. On an older Rust GPUI fails to compile, so run `rustup update stable` first:
 
 ```toml
 # Cargo.toml
 [dependencies]
-gpui = { git = "https://github.com/zed-industries/zed", rev = "a36d4850f3c087bfef8a3552e2e15d72d97efdf4" }
-gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "a36d4850f3c087bfef8a3552e2e15d72d97efdf4" }
-
-# rust-toolchain.toml
-[toolchain]
-channel = "1.100.0"
+gpui = "0.3"
+gpui_platform = { version = "0.3", features = ["font-kit", "wayland", "x11"] }
 ```
 
 Then, in your project:
@@ -80,7 +76,7 @@ fn main() {
             WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), ..Default::default() },
             |_, cx| cx.new(|_| Hello),
         )
-        .unwrap();
+        .detach_and_log_err(cx);
     });
 }
 ```
@@ -120,7 +116,8 @@ Run it anywhere inside your project; it finds the nearest `Cargo.toml`. Pass `--
 
 | Guide | Contents |
 |---|---|
-| [Installation](https://ui.hyuskui.com/docs/installation) | Setting up GPUI, the pinned Zed commit and toolchain, and `cargo hyuskui init` |
+| [Installation](https://ui.hyuskui.com/docs/installation) | Setting up GPUI and `cargo hyuskui init` |
+| [Hot Reload](https://ui.hyuskui.com/docs/hot-reload) | Save a file and see it in the running window, with its state kept |
 | [CLI](https://ui.hyuskui.com/docs/cli) | Every command and flag |
 | [Theming](https://ui.hyuskui.com/docs/theming) | The `theme.rs` tokens, light and dark, and how components read them |
 | [Icons](https://ui.hyuskui.com/docs/icons) | The Lucide set and brand marks in `src/icons.rs` |
@@ -132,7 +129,7 @@ Run it anywhere inside your project; it finds the nearest `Cargo.toml`. Pass `--
 
 ## Status
 
-hyuskui is pre-1.0 and tracks GPUI's `main`: each release is tested against the Zed commit pinned in [Installation](https://ui.hyuskui.com/docs/installation), and a GPUI API change can mean a component update. Since your copy is yours, `cargo hyuskui diff <name>` shows what changed upstream before you pull it in.
+hyuskui is pre-1.0: each release is tested against the GPUI version in [Installation](https://ui.hyuskui.com/docs/installation), and a new GPUI release can mean a component update. Since your copy is yours, `cargo hyuskui diff <name>` shows what changed upstream before you pull it in.
 
 ## Contributing
 
@@ -142,6 +139,7 @@ This README is also the crate's page on crates.io (`readme = "../../README.md"`)
 |---|---|
 | `registry/` | Component sources (`ui/*.rs`, `theme.rs`), usage examples, and `registry.json` |
 | `crates/hyuskui` | The `cargo hyuskui` CLI (crate `hyuskui`, binary `cargo-hyuskui`). It bundles `registry/` at build time |
+| `apps/previews` | Every demo, compiled with the real components: to WebAssembly for the site, and natively. `./dev.sh button` opens one in a window that hot reloads as you edit `registry/` |
 | `apps/www` | The documentation site (Next.js). `scripts/build-registry.mjs` turns the registry into the site's data and `public/r/*.json`. Run it with `pnpm install && pnpm dev` |
 | `apps/ios` | A gallery of every demo on GPUI's iOS backend. Boot a simulator, then run `apps/ios/run-simulator.sh` (optionally with a demo name, e.g. `calendar`) |
 | `tools/figma-sync` | The Figma plugin that draws the design file from the registry |

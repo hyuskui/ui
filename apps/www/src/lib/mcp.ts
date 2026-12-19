@@ -292,7 +292,7 @@ const tools = [
     name: "get_setup",
     title: "Set up hyuskui",
     description:
-      "How to set up a GPUI project for hyuskui (the pinned Zed commit, theme init), the CLI commands, component patterns, theming and the component index. Read once before writing hyuskui UI.",
+      "How to set up a GPUI project for hyuskui (the GPUI version, theme init), the CLI commands, component patterns, theming and the component index. Read once before writing hyuskui UI.",
     inputSchema: { type: "object", properties: {} },
     run: () => text(skill.replace(/^---[\s\S]*?---\s*/, "")),
   },

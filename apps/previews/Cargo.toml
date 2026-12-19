@@ -13,13 +13,19 @@ build = "build.rs"
 name = "previews"
 path = "src/main.rs"
 
-# GPUI's web backend is not on crates.io; pin the Zed commit hyuskui-landing uses.
+[features]
+# `./dev.sh` turns this on: save a registry file and the running window updates in place.
+hot-reload = ["gpui/hot-reload", "dep:log"]
+
 [dependencies]
-gpui = { git = "https://github.com/zed-industries/zed", rev = "a36d4850f3c087bfef8a3552e2e15d72d97efdf4" }
+gpui = "0.3"
 # default-features off = single-threaded web: builds on stable, no COOP/COEP headers needed.
-gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "a36d4850f3c087bfef8a3552e2e15d72d97efdf4", default-features = false }
+# font-kit draws text on macOS; wayland and x11 open windows on Linux.
+gpui_platform = { version = "0.3", default-features = false, features = ["font-kit", "wayland", "x11"] }
 # registry/ui/qr_code.rs encodes with hyuskui's own QR crate.
 hyuskui-qrcode = { path = "../../crates/hyuskui-qrcode" }
+# Prints what GPUI's hot reloading reports; see src/main.rs.
+log = { version = "0.4", optional = true }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 wasm-bindgen = "0.2.120"
@@ -27,19 +33,11 @@ js-sys = "0.3"
 futures = "0.3"
 web-sys = { version = "0.3", features = ["console", "Window", "Location", "UrlSearchParams", "MessageEvent"] }
 # For its Fetch HTTP client, so demos can load remote images such as avatar photos.
-gpui_web = { git = "https://github.com/zed-industries/zed", rev = "a36d4850f3c087bfef8a3552e2e15d72d97efdf4", default-features = false }
+gpui_platform_web = { version = "0.3", default-features = false }
 
-# Mirrors Zed's workspace patches so git dependents resolve the same crates.
+# Two small web fixes that aren't upstream yet; see vendor/gpui_platform_web/Cargo.toml.
 [patch.crates-io]
-async-task = { git = "https://github.com/smol-rs/async-task", rev = "41fd3359c75e221bd8b187a8ee361aa309c1714c" }
-async-process = { git = "https://github.com/zed-industries/async-process.git", rev = "0b6d6713570af61806e1e5cb40e0f757cb93fd9d" }
-calloop = { git = "https://github.com/zed-industries/calloop", rev = "3759371fee14c40066d64777e2a36b6ffcc22590" }
-
-# hyuskui patch of gpui_web: transparent canvas support, so full-page overlays in the docs
-# previews can let the page show through. See vendor/gpui_web/src/window.rs.
-[patch."https://github.com/zed-industries/zed"]
-gpui_web = { path = "vendor/gpui_web" }
-gpui_wgpu = { path = "vendor/gpui_wgpu" }
+gpui_platform_web = { path = "vendor/gpui_platform_web" }
 
 [profile.release]
 opt-level = "z"

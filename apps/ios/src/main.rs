@@ -33,10 +33,10 @@ impl Gallery {
         self.dark = dark;
         cx.set_global(if dark { Theme::dark() } else { Theme::light() });
         #[cfg(target_os = "ios")]
-        gpui_ios::ios::set_status_bar_style(if dark {
-            gpui_ios::StatusBarContentStyle::Light
+        gpui_platform_ios::ios::set_status_bar_style(if dark {
+            gpui_platform_ios::StatusBarContentStyle::Light
         } else {
-            gpui_ios::StatusBarContentStyle::Dark
+            gpui_platform_ios::StatusBarContentStyle::Dark
         });
         cx.notify();
     }
@@ -201,11 +201,11 @@ fn main() {
         load_fonts(cx);
         cx.set_global(Theme::light());
         #[cfg(target_os = "ios")]
-        gpui_ios::ios::set_status_bar_style(gpui_ios::StatusBarContentStyle::Dark);
+        gpui_platform_ios::ios::set_status_bar_style(gpui_platform_ios::StatusBarContentStyle::Dark);
         // HYUSKUI_DEMO opens one demo at launch, for screenshots; HYUSKUI_DARK starts dark.
         let start = std::env::var("HYUSKUI_DEMO").ok().filter(|s| !s.is_empty());
         let dark = std::env::var("HYUSKUI_DARK").is_ok_and(|s| !s.is_empty());
-        cx.open_window(WindowOptions::default(), |_, cx| {
+        cx.open_window(WindowOptions::default(), move |_, cx| {
             cx.new(|cx| {
                 let mut gallery = Gallery {
                     open: None,
@@ -221,7 +221,7 @@ fn main() {
                 gallery
             })
         })
-        .unwrap();
+        .detach_and_log_err(cx);
         cx.activate(true);
     });
 }

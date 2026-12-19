@@ -8,8 +8,10 @@ use std::{
 
 fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
-    let registry = manifest_dir
-        .join("../../registry")
+    // dev.sh builds from a copy inside this crate, the only place `dx` watches for changes.
+    println!("cargo:rerun-if-env-changed=HYUSKUI_REGISTRY");
+    let registry = env::var_os("HYUSKUI_REGISTRY")
+        .map_or_else(|| manifest_dir.join("../../registry"), PathBuf::from)
         .canonicalize()
         .expect("registry/ not found");
     // A directory's mtime changes when files are added or removed, but cargo only checks

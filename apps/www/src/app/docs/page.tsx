@@ -32,7 +32,7 @@ export default function IntroductionPage() {
     >
       <P>
         hyuskui is a set of components for{" "}
-        <a href="https://github.com/zed-industries/zed/tree/main/crates/gpui" className="font-medium underline underline-offset-4">
+        <a href="https://github.com/zed-industries/gpui" className="font-medium underline underline-offset-4">
           GPUI
         </a>
         , the GPU-accelerated UI framework behind the Zed editor. It is not a crate you depend on. You add a

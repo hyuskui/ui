@@ -13,12 +13,12 @@ Docs: https://ui.hyuskui.com/docs. Every component's source, API and examples: `
 
 Before writing UI code, check the project:
 
-1. `Cargo.toml` depends on `gpui` and `gpui_platform` from git, pinned to the Zed commit hyuskui is tested against:
+1. `Cargo.toml` depends on `gpui` and `gpui_platform` from crates.io, at the version hyuskui is tested against:
    ```toml
-   gpui = { git = "https://github.com/zed-industries/zed", rev = "{{zed_rev}}" }
-   gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "{{zed_rev}}" }
+   gpui = "{{gpui_version}}"
+   gpui_platform = { version = "{{gpui_version}}", features = ["font-kit", "wayland", "x11"] }
    ```
-   `rust-toolchain.toml` pins the Rust version Zed builds with (`channel = "1.100.0"`). The crates.io release of GPUI is older, and the components don't build against it.
+   `font-kit` draws text on macOS; `wayland` and `x11` open windows on Linux. Without them an app builds but shows no text, or no window. GPUI 0.3 needs a recent Rust (tested with 1.100): an error such as `use of unstable library feature` in `gpui-macros` means `rustup update stable`. A project that still takes GPUI from the Zed git repository should move to these lines. In GPUI 0.3, `cx.open_window(...)` returns a `Task`: end it with `.detach_and_log_err(cx)`, not `.unwrap()`, and make its closure `move` if it captures anything.
 2. `src/theme.rs` holds the design tokens. `theme::init(cx)` must run once at startup, before the first window opens.
 3. `src/ui/mod.rs` declares one `pub mod` per installed component. Read it to see what's installed. Don't assume a component exists.
 4. `main.rs` (or `lib.rs`) declares `mod theme;` and `mod ui;`.
@@ -69,6 +69,17 @@ Patterns all components follow:
   Store the `Entity<TextInput>` on your view and render it directly with `.child(self.email.clone())`. Read it with `email.read(cx).text()`, or subscribe to `InputEvent::Change` / `InputEvent::Submit`. Use `InputGroup::new(entity)` to add icons or buttons around it.
 - **Toasts.** Render `Toaster::new()` once at the root of the window. Then call `toast(Toast::new("Saved"), cx)` from anywhere.
 - **Overlays.** Dialogs, sheets, drawers and menus are rendered inline, where they're used. They use GPUI's `deferred` to draw above the rest of the window, so you don't need to add them to a portal or root layer.
+
+## Hot reload
+
+GPUI can patch a running debug app when a file is saved, keeping its state. It needs the Dioxus CLI (`cargo install dioxus-cli --version 0.7.10 --locked`) and a feature in the app's `Cargo.toml`:
+
+```toml
+[features]
+hot-reload = ["gpui/hot-reload"]
+```
+
+Run it with `~/.cargo/bin/dx serve --hot-patch --platform macos --features hot-reload` (or `linux`, `windows`). Use the full path: Deno also installs a program named `dx`. Changes to code that `render` calls show up in place. Changes to a struct's fields, to `main` or to `Cargo.toml` need a restart. Details: https://ui.hyuskui.com/docs/hot-reload.
 
 ## Theming
 
@@ -143,6 +154,6 @@ Chart::new("visitors", ChartKind::Area)
 
 - Check `src/ui/mod.rs` before importing a component. If it's missing, `cargo hyuskui add` it instead of writing a substitute.
 - Components are the user's code. When a component can't do what's needed, edit its file in `src/ui/`. Don't wrap it in layers of workarounds.
-- Keep the GPUI rev in `Cargo.toml` at the one shown above unless the user asks to change it. Components are only tested against that commit.
+- Keep GPUI at the version shown above unless the user asks to change it. Components are only tested against that release.
 - For a component's full API, fetch `https://ui.hyuskui.com/r/<name>.json`. Its `api` field lists the builder methods, and `examples` holds working code.
 - For a theme, use Create's Get Code rather than inventing token values. For a whole screen or an AI, crypto or form flow, start from the matching pattern page.

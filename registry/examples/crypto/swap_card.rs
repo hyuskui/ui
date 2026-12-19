@@ -281,7 +281,8 @@ impl Render for SwapCardPattern {
             theme.muted_foreground,
         );
 
-        let flip = div().h_0().flex().justify_center().relative().child(
+        // On the gap between the two boxes, painted after both so neither covers it.
+        let flip = div().absolute().top(px(-4.0)).left_0().right_0().h_0().flex().justify_center().child(
             div()
                 .id("flip")
                 .absolute()
@@ -362,7 +363,7 @@ impl Render for SwapCardPattern {
             .border_color(theme.border)
             .bg(theme.card)
             .child(header)
-            .child(div().flex().flex_col().gap_1().child(pay).child(flip).child(receive))
+            .child(div().flex().flex_col().gap_2().child(pay).child(div().relative().child(receive).child(flip)))
             .children(details)
             .child(div().w_full().flex().flex_col().child(swap))
             .child(Toaster::new())

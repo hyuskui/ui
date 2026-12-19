@@ -391,7 +391,7 @@ fn run(app: gpui::Application) {
                 preview
             },
         )
-        .unwrap();
+        .detach_and_log_err(cx);
         cx.activate(true);
     });
 }
@@ -703,8 +703,32 @@ fn log_error(message: &str) {
     eprintln!("{message}");
 }
 
+/// Prints GPUI's log, where hot reloading reports its connection and each patch it applied or
+/// couldn't apply.
+#[cfg(feature = "hot-reload")]
+struct PrintLog;
+
+#[cfg(feature = "hot-reload")]
+impl log::Log for PrintLog {
+    fn enabled(&self, metadata: &log::Metadata) -> bool {
+        metadata.level() <= log::Level::Warn || metadata.target().starts_with("gpui::hot_reload")
+    }
+
+    fn log(&self, record: &log::Record) {
+        if self.enabled(record.metadata()) {
+            println!("{}", record.args());
+        }
+    }
+
+    fn flush(&self) {}
+}
+
 #[cfg(not(target_family = "wasm"))]
 fn main() {
+    #[cfg(feature = "hot-reload")]
+    if log::set_logger(&PrintLog).is_ok() {
+        log::set_max_level(log::LevelFilter::Info);
+    }
     run(gpui_platform::application());
 }
 
@@ -714,6 +738,6 @@ pub fn start() {
     gpui_platform::web_init();
     let app = gpui_platform::single_threaded_web();
     // Without an HTTP client, `img()` with a URL never loads, so avatars fell back to initials.
-    let http = gpui_web::FetchHttpClient::new(app.foreground_executor().to_send());
+    let http = gpui_platform_web::FetchHttpClient::new(app.foreground_executor().to_send());
     run(app.with_http_client(std::sync::Arc::new(http)));
 }

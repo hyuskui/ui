@@ -203,8 +203,9 @@ impl RenderOnce for InputGroup {
             .flex_col()
             .w_full()
             .min_w_0()
-            // Without block addons or a textarea the group is 32px tall, like a plain input.
-            .when(!has_block && !multi_line, |this| this.h(height))
+            // Without block addons or a textarea the group is 32px tall, like a plain input, or
+            // taller when the input's `font_size` needs it.
+            .when(!has_block && !multi_line, |this| this.min_h(height))
             .rounded(radius)
             .border_1()
             .bg(fill)

@@ -4,3 +4,5 @@ node_modules/
 target/
 .DS_Store
 .claude/
+# apps/previews/dev.sh: its working copy of registry/
+apps/previews/hot-registry/

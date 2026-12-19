@@ -397,14 +397,14 @@ await writeFile(
     `export const icons: { name: string; kind: "lucide" | "brand"; svg: string }[] = ${JSON.stringify(icons, null, 2)};\n`,
 );
 
-// The agent skill. The template's {{components}} and {{zed_rev}} come from the registry and the CLI,
-// so the published skill never lists a component that doesn't exist or a GPUI rev nobody tests.
-const zedRev = (
+// The agent skill. The template's {{components}} and {{gpui_version}} come from the registry and the CLI,
+// so the published skill never lists a component that doesn't exist or a GPUI version nobody tests.
+const gpuiVersion = (
   await readFile(
     path.resolve(www, "../../crates/hyuskui/src/project.rs"),
     "utf8",
   )
-).match(/TESTED_ZED_REV: &str = "([0-9a-f]+)"/)[1];
+).match(/TESTED_GPUI: &str = "([0-9.]+)"/)[1];
 const componentList = manifest.items
   .filter((item) => item.type === "registry:ui")
   .map((item) => `- \`${item.name}\`: ${item.description}`)
@@ -412,7 +412,7 @@ const componentList = manifest.items
 const skill = (
   await readFile(path.resolve(www, "../../skills/hyuskui/SKILL.md"), "utf8")
 )
-  .replaceAll("{{zed_rev}}", zedRev)
+  .replaceAll("{{gpui_version}}", gpuiVersion)
   .replace("{{components}}", componentList);
 await mkdir(path.join(www, "public/skills/hyuskui"), { recursive: true });
 await writeFile(path.join(www, "public/skills/hyuskui/SKILL.md"), skill);

@@ -204,7 +204,8 @@ impl Render for Crypto01 {
             None,
             &theme,
         );
-        let flip = div().h_0().flex().justify_center().relative().child(
+        // On the gap between the two boxes, painted after both so neither covers it.
+        let flip = div().absolute().top(px(-4.0)).left_0().right_0().h_0().flex().justify_center().child(
             div()
                 .id("flip")
                 .absolute()
@@ -289,7 +290,7 @@ impl Render for Crypto01 {
                             .leading(icon(SETTINGS_2).size(px(16.0)).text_color(theme.muted_foreground)),
                     ),
             )
-            .child(div().flex().flex_col().gap_1().child(pay).child(flip).child(receive))
+            .child(div().flex().flex_col().gap_2().child(pay).child(div().relative().child(receive).child(flip)))
             .children(details)
             .child(
                 div().flex().flex_col().child(

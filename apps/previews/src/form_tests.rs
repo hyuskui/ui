@@ -869,3 +869,55 @@ fn async_checks_on_one_field_run_in_order(cx: &mut TestAppContext) {
     assert_eq!(run(CriteriaMode::All, cx), ["Taken.", "Reserved."]);
     assert_eq!(*log.borrow(), ["first started", "first done", "second started"]);
 }
+
+/// Text is clipped to its line, so a line shorter than the font cuts the tails off g, p and y.
+#[gpui::test]
+fn input_grows_to_fit_its_font_size(cx: &mut TestAppContext) {
+    use crate::ui::{input::TextInput, input_group::InputGroup};
+    use gpui::{Context, IntoElement, ParentElement, Render, Window, div, px};
+
+    struct Fields(Vec<(&'static str, Entity<TextInput>, bool)>);
+    impl Render for Fields {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().children(self.0.iter().map(|(name, input, group)| {
+                let field = match group {
+                    true => InputGroup::new(input.clone()).into_any_element(),
+                    false => input.clone().into_any_element(),
+                };
+                gpui::InteractiveElement::debug_selector(div(), || name.to_string()).child(field)
+            }))
+        }
+    }
+
+    cx.update(|cx| cx.set_global(crate::theme::Theme::light()));
+    let (_, cx) = cx.add_window_view(|_, cx| {
+        let mut field = |size: f32, bare: bool| {
+            cx.new(|cx| {
+                let input = TextInput::new(cx).font_size(px(size));
+                if bare { input.bare() } else { input }
+            })
+        };
+        Fields(vec![
+            ("framed-14", field(14., false), false),
+            ("framed-20", field(20., false), false),
+            ("framed-28", field(28., false), false),
+            ("bare-14", field(14., true), false),
+            ("bare-28", field(28., true), false),
+            ("group-14", field(14., false), true),
+            ("group-28", field(28., false), true),
+        ])
+    });
+    cx.run_until_parked();
+    let mut height = |name: &'static str| f32::from(cx.debug_bounds(name).unwrap().size.height);
+
+    // The default size keeps shadcn's heights.
+    assert_eq!(
+        (height("framed-14"), height("bare-14"), height("group-14")),
+        (32., 20., 32.)
+    );
+    // Geist needs 1.3 times the font size; a frame adds 4px of padding and 1px of border each side.
+    assert!(height("framed-20") >= 20. * 1.3 + 10.);
+    assert!(height("framed-28") >= 28. * 1.3 + 10.);
+    assert!(height("bare-28") >= 28. * 1.3);
+    assert!(height("group-28") >= 28. * 1.3 + 10.);
+}

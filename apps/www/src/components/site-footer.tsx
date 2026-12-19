@@ -6,7 +6,7 @@ export function SiteFooter() {
       <div className="mx-auto flex max-w-screen-2xl flex-col gap-2 px-4 md:flex-row md:items-center md:justify-between md:px-8">
         <p>
           Built for{" "}
-          <a href="https://github.com/zed-industries/zed/tree/main/crates/gpui" className="underline underline-offset-4 hover:text-foreground">
+          <a href="https://github.com/zed-industries/gpui" className="underline underline-offset-4 hover:text-foreground">
             GPUI
           </a>
           . Source on{" "}

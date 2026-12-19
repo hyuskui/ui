@@ -16,7 +16,7 @@ use gpui::{
     WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowControls,
     WindowDecorations, WindowInsets, WindowParams, WindowVisibility, px,
 };
-use gpui_wgpu::{WgpuContext, WgpuRenderer, WgpuSurfaceConfig, wgpu};
+use gpui_renderer_wgpu::{WgpuContext, WgpuRenderer, WgpuSurfaceConfig, wgpu};
 use wasm_bindgen::prelude::*;
 
 #[derive(Default)]
@@ -37,6 +37,7 @@ pub(crate) struct WebWindowCallbacks {
 
 pub(crate) struct WebWindowMutableState {
     pub(crate) renderer: WgpuRenderer,
+    background_appearance: WindowBackgroundAppearance,
     pub(crate) bounds: Bounds<Pixels>,
     pub(crate) scale_factor: f32,
     pub(crate) max_texture_dimension: u32,
@@ -188,6 +189,7 @@ impl WebWindow {
 
         let mutable_state = WebWindowMutableState {
             renderer,
+            background_appearance: WindowBackgroundAppearance::Opaque,
             bounds: initial_bounds,
             scale_factor: dpr,
             max_texture_dimension,
@@ -474,10 +476,10 @@ impl WebWindowInner {
         closure
     }
 
-    /// Draws now if a frame is waiting. GPUI hit-tests pointer events against the last frame
-    /// it drew, and this backend draws only on `requestAnimationFrame`, so a press that comes
-    /// right after a change to the layout (a click that shows errors, say) would land on where
-    /// things used to be. Browsers update layout before hit-testing input; this does the same.
+    /// hyuskui patch: draws now if a frame is waiting. GPUI hit-tests pointer events against the
+    /// last frame it drew, and this backend draws only on `requestAnimationFrame`, so a press that
+    /// comes right after a change to the layout (a click that shows errors, say) would land on
+    /// where things used to be. Browsers update layout before hit-testing input; so does this.
     pub(crate) fn flush_pending_frame(&self) {
         if self.raf_id.get().is_none() {
             return;
@@ -913,7 +915,7 @@ impl PlatformWindow for WebWindow {
     }
 
     fn background_appearance(&self) -> WindowBackgroundAppearance {
-        WindowBackgroundAppearance::Opaque
+        self.inner.state.borrow().background_appearance
     }
 
     fn set_title(&mut self, title: &str) {
@@ -923,15 +925,12 @@ impl PlatformWindow for WebWindow {
         }
     }
 
-    // hyuskui patch: honour transparency so a page behind the canvas can show through.
-    // Upstream gpui_web always draws an opaque canvas.
     fn set_background_appearance(&self, background: WindowBackgroundAppearance) {
-        let transparent = !matches!(background, WindowBackgroundAppearance::Opaque);
-        self.inner.state.borrow_mut().renderer.update_transparency(transparent);
-        let style = self.inner.canvas.style();
-        style
-            .set_property("background-color", if transparent { "transparent" } else { "" })
-            .ok();
+        let mut state = self.inner.state.borrow_mut();
+        state.background_appearance = background;
+        state
+            .renderer
+            .update_transparency(background != WindowBackgroundAppearance::Opaque);
     }
 
     fn minimize(&self) {

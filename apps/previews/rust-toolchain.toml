@@ -1,5 +1,5 @@
 [toolchain]
-# Matches the Zed commit GPUI is pinned to.
+# The version hyuskui is tested with; TESTED_RUST in crates/hyuskui/src/project.rs says the same.
 channel = "1.100.0"
 profile = "minimal"
 targets = ["wasm32-unknown-unknown"]
