@@ -40,6 +40,41 @@ function List({ items }: { items: React.ReactNode[] }) {
 
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-21",
+    title: "Theme Provider",
+    summary:
+      "A new Theme Provider component: light, dark or system mode for the whole app, following the OS as it changes, with your own themes and shadcn's mode toggle.",
+    body: (
+      <>
+        <P>
+          <A href="/docs/components/theme-provider">Theme Provider</A> does for a GPUI app what{" "}
+          <Code>next-themes</Code> does for shadcn/ui. Add it with <Code>cargo hyuskui add theme_provider</Code>.
+        </P>
+        <List
+          items={[
+            <>
+              <Code>ThemeProvider::new(ThemeMode::System).install(cx)</Code> picks Light, Dark or System at startup.
+              Call <Code>follow_system_appearance</Code> in each window and System switches when the OS does, or when{" "}
+              <Code>prefers-color-scheme</Code> changes in the browser.
+            </>,
+            <>
+              <Code>set_theme_mode</Code> switches from any control and redraws every window. <Code>theme_mode</Code> and{" "}
+              <Code>is_dark</Code> read it back, and <Code>on_change</Code> lets you save the choice.
+            </>,
+            <>
+              <Code>ModeToggle</Code> is shadcn&apos;s mode toggle: a sun or moon button with a menu of Light, Dark and
+              System. <Code>show_selection</Code> marks the chosen mode.
+            </>,
+            <>
+              <Code>.light(...)</Code> and <Code>.dark(...)</Code> take your own themes, and installing a provider again
+              restyles the running app. <A href="/docs/theming">Theming</A> now shows the provider.
+            </>,
+          ]}
+        />
+      </>
+    ),
+  },
+  {
     date: "2026-12-19",
     title: "GPUI 0.3 and Hot Reload",
     summary:
