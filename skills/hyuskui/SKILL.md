@@ -121,7 +121,7 @@ The hyuskui Design System file on Figma Community (https://ui.hyuskui.com/docs/f
 
 ## Native iOS and Android
 
-hyuskui also has native SwiftUI and Jetpack Compose components, separate from this GPUI set: https://ui.hyuskui.com/docs/ios and https://ui.hyuskui.com/docs/android. This skill and the CLI cover the GPUI components only.
+hyuskui also has touch-first sets for phones, separate from the desktop and web components: iOS (https://ui.hyuskui.com/docs/ios, `cargo hyuskui add ios/<name>`, on GPUI's iOS backend) and Android (https://ui.hyuskui.com/docs/android, not released yet). GPUI has no Android backend of its own, so the Android set runs on the community gpui-mobile platform layer (https://github.com/itsbalamurali/gpui-mobile).
 
 ## Icons
 

@@ -40,6 +40,22 @@ function List({ items }: { items: React.ReactNode[] }) {
 
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-22",
+    title: "Android on gpui-mobile",
+    summary:
+      "GPUI has no Android backend yet, so hyuskui's Android set will run on gpui-mobile, a community platform layer for GPUI 0.3.",
+    body: (
+      <>
+        <P>
+          GPUI does not support Android yet. The <A href="/docs/android">Android</A> page now says how hyuskui gets there:
+          the Android set is GPUI and Rust, like the iOS set, running on{" "}
+          <A href="https://github.com/itsbalamurali/gpui-mobile">gpui-mobile</A>, which draws with wgpu on Vulkan or GL ES.
+          It replaces the earlier plan to use Jetpack Compose. No Android components are released yet.
+        </P>
+      </>
+    ),
+  },
+  {
     date: "2026-12-21",
     title: "Theme Provider",
     summary:
