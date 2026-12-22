@@ -3,11 +3,11 @@ import Link from "next/link";
 /**
  * The component pages cover desktop and web together: the same GPUI code draws the same
  * component on macOS, Windows, Linux and in the browser (WebGPU or WebGL2). iOS has its own
- * touch-first set, and Android will too, so they link out to their own pages.
+ * touch-first set, and so does Android, so they link out to their own pages.
  */
 const mobile = [
   { label: "iOS", href: "/docs/ios", soon: false },
-  { label: "Android", href: "/docs/android", soon: true },
+  { label: "Android", href: "/docs/android", soon: false },
 ] as const;
 
 export function PlatformTabs() {

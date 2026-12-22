@@ -1,0 +1,43 @@
+plugins {
+    id("com.android.application")
+}
+
+// gpui-mobile's Java host classes ship inside the crate. run-emulator.sh passes the checkout cargo
+// resolved, so the Java and the Rust always come from the same revision.
+val gpuiMobile = file(
+    providers.gradleProperty("gpuiMobileDir").orNull
+        ?: error("Pass -PgpuiMobileDir=<gpui-mobile checkout>; run-emulator.sh does this."),
+)
+
+android {
+    namespace = "com.hyuskui.gallery"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "com.hyuskui.gallery"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.1.0"
+        ndk { abiFilters += listOf("arm64-v8a") }
+    }
+
+    sourceSets {
+        getByName("main") {
+            jniLibs.srcDirs("src/main/jniLibs")
+            java.srcDir(File(gpuiMobile, "src/android/java"))
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_1_8
+        targetCompatibility = JavaVersion.VERSION_1_8
+    }
+
+    lint { abortOnError = false }
+}
+
+dependencies {
+    // GpuiActivity holds the splash screen until the native side is up.
+    implementation("androidx.core:core-splashscreen:1.0.1")
+}

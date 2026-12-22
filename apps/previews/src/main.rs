@@ -24,10 +24,11 @@ fn stage_padding(name: &str) -> f32 {
     // their frame; the chart page's step examples sit 40px in, as wide demos do there.
     // The chat fills its frame too. With padding it measured the padded frame and asked for
     // 80px more each frame, so it grew without end.
-    // The iOS set fills the docs site's phone frame edge to edge, like an app fills the screen.
+    // The phone sets fill the docs site's phone frame edge to edge, like an app fills the screen.
     if name.starts_with("blocks/")
         || name.starts_with("charts/")
         || name.starts_with("ios/")
+        || name.starts_with("android/")
         || name == "chart"
         || name == "ai/chat"
     {
@@ -330,6 +331,9 @@ fn load_fonts(cx: &App) {
         Cow::Borrowed(include_bytes!("../assets/fonts/Geist-Medium.ttf")),
         Cow::Borrowed(include_bytes!("../assets/fonts/Geist-SemiBold.ttf")),
         Cow::Borrowed(include_bytes!("../assets/fonts/GeistMono-Regular.ttf")),
+        // The Android set draws in Roboto, as Android does.
+        Cow::Borrowed(include_bytes!("../assets/fonts/Roboto-Regular.ttf")),
+        Cow::Borrowed(include_bytes!("../assets/fonts/Roboto-Medium.ttf")),
     ];
     if let Err(error) = cx.text_system().add_fonts(fonts) {
         log_error(&format!("failed to load fonts: {error:#}"));
@@ -370,6 +374,15 @@ fn run(app: gpui::Application) {
             cx.set_global(ios::kit::SafeAreaOverride(gpui::Edges {
                 top: px(59.),
                 bottom: px(34.),
+                left: px(0.),
+                right: px(0.),
+            }));
+        }
+        if name.starts_with("android/") {
+            // The docs site draws an Android phone's 24dp status bar and gesture bar over the frame.
+            cx.set_global(touch::SafeAreaOverride(gpui::Edges {
+                top: px(24.),
+                bottom: px(24.),
                 left: px(0.),
                 right: px(0.),
             }));

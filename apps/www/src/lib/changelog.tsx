@@ -41,16 +41,42 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-22",
-    title: "Android on gpui-mobile",
+    title: "Android",
     summary:
-      "GPUI has no Android backend yet, so hyuskui's Android set will run on gpui-mobile, a community platform layer for GPUI 0.3.",
+      "An Android set of seven Material 3 Expressive components: List, Top App Bar, Navigation Bar, Bottom Sheet, Dialog, Switch and Swipe to Dismiss. GPUI has no Android backend yet, so it runs on gpui-mobile.",
     body: (
       <>
         <P>
-          GPUI does not support Android yet. The <A href="/docs/android">Android</A> page now says how hyuskui gets there:
-          the Android set is GPUI and Rust, like the iOS set, running on{" "}
-          <A href="https://github.com/itsbalamurali/gpui-mobile">gpui-mobile</A>, which draws with wgpu on Vulkan or GL ES.
-          It replaces the earlier plan to use Jetpack Compose. No Android components are released yet.
+          The <A href="/docs/android">Android set</A> is to Android what the iOS set is to iPhone: Material 3 Expressive
+          shapes and color roles, Roboto, 48dp touch targets, Back that closes a sheet or dialog, and rows you swipe
+          away. Add them with <Code>cargo hyuskui add android/&lt;name&gt;</Code>.
+        </P>
+        <List
+          items={[
+            <>
+              <A href="/docs/android/list">List</A> and <A href="/docs/android/switch">Switch</A>: rows in rounded groups,
+              with icons, avatars and a trailing switch whose thumb grows when pressed.
+            </>,
+            <>
+              <A href="/docs/android/top-app-bar">Top App Bar</A>: the large title shrinks into the bar as the page
+              scrolls. <A href="/docs/android/navigation-bar">Navigation Bar</A>: a pill under the current place, and
+              badges.
+            </>,
+            <>
+              <A href="/docs/android/bottom-sheet">Bottom Sheet</A> and <A href="/docs/android/dialog">Dialog</A>, which
+              close on Back, a tap outside or, for the sheet, a drag down.
+            </>,
+            <>
+              <A href="/docs/android/swipe-to-dismiss">Swipe to Dismiss</A>: an action pulls out from the row&apos;s edge,
+              and a snackbar offers Undo.
+            </>,
+          ]}
+        />
+        <P>
+          GPUI does not support Android yet, so the set runs on{" "}
+          <A href="https://github.com/itsbalamurali/gpui-mobile">gpui-mobile</A>, a community platform layer for GPUI 0.3
+          that draws with wgpu on Vulkan or GL ES. It replaces the earlier plan to use Jetpack Compose.{" "}
+          <Code>apps/android</Code> runs every demo on a phone or the emulator.
         </P>
       </>
     ),

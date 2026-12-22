@@ -1,0 +1,26 @@
+[package]
+name = "hyuskui-android"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+# The previews' build script mounts registry/ as crate::ui::*, crate::examples::* and builds demo().
+build = "../previews/build.rs"
+
+# A gallery of every registry demo on Android, through gpui-mobile (GPUI has no Android backend of
+# its own yet). CI checks it for aarch64-linux-android; run it locally with ./run-emulator.sh.
+[lib]
+name = "hyuskui_android"
+crate-type = ["cdylib", "lib"]
+path = "src/lib.rs"
+
+[dependencies]
+gpui = { version = "=0.3.0", default-features = false }
+# registry/ui/qr_code.rs encodes with hyuskui's own QR crate.
+hyuskui-qrcode = { path = "../../crates/hyuskui-qrcode" }
+log = "0.4"
+
+[target.'cfg(target_os = "android")'.dependencies]
+gpui-mobile = { git = "https://github.com/itsbalamurali/gpui-mobile", rev = "a6d4262a4d2b5cb75faf609b9e325e4df08f78c4", default-features = false }
+android_logger = "0.15"
+android-activity = { version = "0.6.1", features = ["native-activity"] }

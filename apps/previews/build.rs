@@ -21,6 +21,7 @@ fn main() {
         registry.clone(),
         registry.join("ui"),
         registry.join("ios"),
+        registry.join("android"),
         registry.join("examples"),
     ]
     .into_iter()
@@ -58,6 +59,16 @@ fn main() {
     // The iOS set, as `crate::ios::*`, the path `cargo hyuskui add ios/<name>` produces.
     out.push_str("#[allow(dead_code)]\npub mod ios {\n");
     for (stem, path) in rust_files(&registry.join("ios")) {
+        out.push_str(&format!(
+            "    #[path = {:?}]\n    pub mod {stem};\n",
+            path.display().to_string()
+        ));
+    }
+    out.push_str("}\n\n");
+
+    // The Android set, as `crate::android::*`, the path `cargo hyuskui add android/<name>` produces.
+    out.push_str("#[allow(dead_code)]\npub mod android {\n");
+    for (stem, path) in rust_files(&registry.join("android")) {
         out.push_str(&format!(
             "    #[path = {:?}]\n    pub mod {stem};\n",
             path.display().to_string()

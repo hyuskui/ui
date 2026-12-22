@@ -121,7 +121,7 @@ The hyuskui Design System file on Figma Community (https://ui.hyuskui.com/docs/f
 
 ## Native iOS and Android
 
-hyuskui also has touch-first sets for phones, separate from the desktop and web components: iOS (https://ui.hyuskui.com/docs/ios, `cargo hyuskui add ios/<name>`, on GPUI's iOS backend) and Android (https://ui.hyuskui.com/docs/android, not released yet). GPUI has no Android backend of its own, so the Android set runs on the community gpui-mobile platform layer (https://github.com/itsbalamurali/gpui-mobile).
+hyuskui also has touch-first sets for phones, separate from the desktop and web components: iOS (https://ui.hyuskui.com/docs/ios, `cargo hyuskui add ios/<name>`, on GPUI's iOS backend) and Android (https://ui.hyuskui.com/docs/android, `cargo hyuskui add android/<name>`, Material 3 Expressive). GPUI has no Android backend of its own, so the Android set runs on the community gpui-mobile platform layer (https://github.com/itsbalamurali/gpui-mobile); the docs page has the tested Cargo.toml and `android_main`.
 
 ## Icons
 

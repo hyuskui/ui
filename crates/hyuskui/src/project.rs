@@ -13,6 +13,7 @@ const TESTED_GPUI: &str = "0.3";
 const TESTED_RUST: &str = "1.100.0";
 
 const UI_MOD_HEADER: &str = "//! Components added with `cargo hyuskui add`. They are yours: edit freely.\n\n// Components expose more options than any one app uses.\n#![allow(dead_code)]\n\n";
+const ANDROID_MOD_HEADER: &str = "//! Android components added with `cargo hyuskui add android/<name>`. They are yours: edit freely.\n\n// Components expose more options than any one app uses.\n#![allow(dead_code)]\n\n";
 const IOS_MOD_HEADER: &str = "//! iOS components added with `cargo hyuskui add ios/<name>`. They are yours: edit freely.\n\n// Components expose more options than any one app uses.\n#![allow(dead_code)]\n\n";
 
 pub struct Project {
@@ -102,6 +103,12 @@ impl Project {
             let module = item.name.trim_start_matches("ios/");
             self.register_module("src/ios/mod.rs", IOS_MOD_HEADER, module)?;
             return self.declare_root_modules(&["ios"]);
+        }
+        if item.kind == "registry:android" {
+            // `android/list` lives at src/android/list.rs, as `crate::android::list`.
+            let module = item.name.trim_start_matches("android/");
+            self.register_module("src/android/mod.rs", ANDROID_MOD_HEADER, module)?;
+            return self.declare_root_modules(&["android"]);
         }
         // Shared code lives at the crate root, as src/<name>.rs.
         let modules: Vec<&str> = item

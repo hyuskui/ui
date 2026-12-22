@@ -3,7 +3,7 @@ import { aiElements } from "@/__registry__/ai";
 import { cryptoElements } from "@/__registry__/crypto";
 import { aiElementHref } from "@/lib/ai-elements";
 import { cryptoElementHref } from "@/lib/crypto-elements";
-import { componentHref, iosHref, isComponentPage, isIosPage } from "@/lib/registry-types";
+import { androidHref, componentHref, iosHref, isAndroidPage, isComponentPage, isIosPage } from "@/lib/registry-types";
 
 /** `soon` marks a page for work that has not shipped yet. */
 export type NavItem = { title: string; href: string; soon?: boolean };
@@ -68,8 +68,11 @@ export const docsNav: NavSection[] = [
     ],
   },
   {
-    title: "Platforms",
-    items: [{ title: "Android", href: "/docs/android", soon: true }],
+    title: "Android",
+    items: [
+      { title: "Introduction", href: "/docs/android" },
+      ...registry.filter(isAndroidPage).map((item) => ({ title: item.title, href: androidHref(item.name) })),
+    ],
   },
 ];
 

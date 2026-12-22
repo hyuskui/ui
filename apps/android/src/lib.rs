@@ -1,0 +1,289 @@
+//! hyuskui on Android: a gallery of every registry demo, run through gpui-mobile, since GPUI has no
+//! Android backend of its own yet. The Android set (registry/android) comes first and fills the
+//! screen; the iOS and the desktop and web sets follow.
+
+include!(concat!(env!("OUT_DIR"), "/registry.rs"));
+
+use std::borrow::Cow;
+
+use gpui::{AnyElement, AnyView, App, Context, Render, Window, WindowOptions, div, prelude::*, px};
+use theme::{ActiveTheme, Theme};
+
+/// Wraps a stateless demo function in a view, as apps/previews does.
+struct Stateless(Box<dyn Fn(&mut Window, &mut App) -> AnyElement>);
+
+impl Render for Stateless {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        (self.0)(window, cx)
+    }
+}
+
+fn stateless(cx: &mut App, render: impl Fn(&mut Window, &mut App) -> AnyElement + 'static) -> AnyView {
+    cx.new(|_| Stateless(Box::new(render))).into()
+}
+
+struct Gallery {
+    open: Option<(String, AnyView)>,
+    dark: bool,
+    /// Launched straight into a demo for a screenshot: no way back to the list.
+    chromeless: bool,
+}
+
+impl Gallery {
+    fn set_dark(&mut self, dark: bool, cx: &mut Context<Self>) {
+        self.dark = dark;
+        cx.set_global(if dark { Theme::dark() } else { Theme::light() });
+        set_system_bars(dark);
+        cx.notify();
+    }
+
+    fn open(&mut self, name: &str, cx: &mut Context<Self>) {
+        if let Some(view) = demo(name, cx) {
+            self.open = Some((name.to_string(), view));
+            cx.notify();
+        }
+    }
+
+    fn close(&mut self, cx: &mut Context<Self>) {
+        self.open = None;
+        cx.notify();
+    }
+}
+
+impl Render for Gallery {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let safe = window.insets().safe_area;
+        let root = div()
+            .relative()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(theme.background)
+            .text_color(theme.foreground)
+            .font_family("Geist")
+            .text_size(px(14.));
+
+        // The phone sets fill the screen edge to edge and handle the safe areas themselves.
+        if let Some((name, view)) = &self.open
+            && (name.starts_with("android/") || name.starts_with("ios/"))
+        {
+            return root
+                .child(view.clone())
+                .when(!self.chromeless, |this| {
+                    this.child(
+                        div()
+                            .id("gallery")
+                            .absolute()
+                            .left(px(12.))
+                            .bottom(safe.bottom + px(64.))
+                            .px_3()
+                            .py_1p5()
+                            .rounded_full()
+                            .bg(theme.foreground.opacity(0.75))
+                            .text_color(theme.background)
+                            .text_size(px(13.))
+                            .child("‹ Gallery")
+                            .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
+                    )
+                })
+                .into_any_element();
+        }
+
+        let pill = |id: &'static str, label: &'static str| {
+            div()
+                .id(id)
+                .px_3()
+                .py_1p5()
+                .rounded(px(8.))
+                .border_1()
+                .border_color(theme.border)
+                .text_size(px(15.))
+                .child(label)
+        };
+        let title = self
+            .open
+            .as_ref()
+            .map(|(name, _)| name.clone())
+            .unwrap_or_else(|| "hyuskui".into());
+        let header = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .px_4()
+            .py_2()
+            .border_b_1()
+            .border_color(theme.border)
+            .child(if self.open.is_some() {
+                pill("back", "‹ Back")
+                    .on_click(cx.listener(|this, _, _, cx| this.close(cx)))
+                    .into_any_element()
+            } else {
+                div().w(px(60.)).into_any_element()
+            })
+            .child(
+                div()
+                    .text_size(px(17.))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(title),
+            )
+            .child(
+                pill("theme", if self.dark { "Light" } else { "Dark" })
+                    .on_click(cx.listener(|this, _, _, cx| this.set_dark(!this.dark, cx))),
+            );
+
+        let body = match &self.open {
+            Some((_, view)) => div().id("demo").flex_1().overflow_y_scroll().p_4().child(view.clone()),
+            None => {
+                let mut list = div().id("list").flex_1().overflow_y_scroll();
+                for (label, prefix) in [
+                    ("Android", Some("android/")),
+                    ("iOS", Some("ios/")),
+                    ("Desktop & Web", None),
+                ] {
+                    list = list.child(
+                        div()
+                            .px_4()
+                            .pt_6()
+                            .pb_2()
+                            .text_size(px(20.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme.foreground)
+                            .child(label),
+                    );
+                    for (ix, name) in DEMOS.iter().enumerate().filter(|(_, name)| match prefix {
+                        Some(prefix) => name.starts_with(prefix),
+                        None => !name.starts_with("android/") && !name.starts_with("ios/"),
+                    }) {
+                        let name: &'static str = name;
+                        list = list.child(
+                            div()
+                                .id(ix)
+                                .px_4()
+                                .py_3()
+                                .border_b_1()
+                                .border_color(theme.border)
+                                .text_size(px(16.))
+                                .child(name)
+                                .on_click(cx.listener(move |this, _, _, cx| this.open(name, cx))),
+                        );
+                    }
+                }
+                list
+            }
+        };
+
+        root.pt(safe.top)
+            .pb(safe.bottom)
+            .pl(safe.left)
+            .pr(safe.right)
+            .child(header)
+            .child(body)
+            .into_any_element()
+    }
+}
+
+/// Light status and navigation bar icons on the dark theme, dark ones on the light theme.
+fn set_system_bars(dark: bool) {
+    #[cfg(target_os = "android")]
+    {
+        let icons = if dark {
+            gpui_mobile::StatusBarContentStyle::Light
+        } else {
+            gpui_mobile::StatusBarContentStyle::Dark
+        };
+        gpui_mobile::set_system_chrome_with_navigation_bar_style(
+            &gpui_mobile::SystemChromeStyle {
+                status_bar_style: icons,
+                ..Default::default()
+            },
+            icons,
+        );
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = dark;
+}
+
+fn load_fonts(cx: &App) {
+    let fonts: Vec<Cow<'static, [u8]>> = vec![
+        Cow::Borrowed(include_bytes!("../../previews/assets/fonts/Geist-Regular.ttf")),
+        Cow::Borrowed(include_bytes!("../../previews/assets/fonts/Geist-Medium.ttf")),
+        Cow::Borrowed(include_bytes!("../../previews/assets/fonts/Geist-SemiBold.ttf")),
+        Cow::Borrowed(include_bytes!("../../previews/assets/fonts/GeistMono-Regular.ttf")),
+        // The Android set draws in Roboto, as Android does.
+        Cow::Borrowed(include_bytes!("../../previews/assets/fonts/Roboto-Regular.ttf")),
+        Cow::Borrowed(include_bytes!("../../previews/assets/fonts/Roboto-Medium.ttf")),
+    ];
+    if let Err(error) = cx.text_system().add_fonts(fonts) {
+        eprintln!("failed to load fonts: {error:#}");
+    }
+}
+
+fn open_gallery(cx: &mut App, start: Option<String>, dark: bool) {
+    load_fonts(cx);
+    cx.set_global(Theme::light());
+    set_system_bars(false);
+    cx.open_window(WindowOptions::default(), move |_, cx| {
+        cx.new(|cx| {
+            let mut gallery = Gallery {
+                open: None,
+                dark: false,
+                chromeless: start.is_some(),
+            };
+            if dark {
+                gallery.set_dark(true, cx);
+            }
+            if let Some(name) = start {
+                gallery.open(&name, cx);
+            }
+            gallery
+        })
+    })
+    .detach_and_log_err(cx);
+    cx.activate(true);
+}
+
+/// Called by android-activity on its native thread once the library loads. Returns when the
+/// activity is destroyed.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+fn android_main(app: android_activity::AndroidApp) {
+    use gpui_mobile::android::jni;
+
+    android_logger::init_once(
+        android_logger::Config::default()
+            .with_max_level(log::LevelFilter::Info)
+            .with_tag("hyuskui"),
+    );
+    jni::install_panic_hook();
+
+    // run-emulator.sh can open one demo, light or dark, for screenshots.
+    let (start, dark) = launch_extras(&app);
+    jni::init_platform(&app);
+    let Some(platform) = jni::shared_platform() else {
+        log::error!("gpui-mobile did not create a platform");
+        return;
+    };
+    gpui::Application::with_platform(platform.into_rc()).run(move |cx: &mut App| open_gallery(cx, start, dark));
+}
+
+/// The demo to open at launch and the theme, from the `debug.hyuskui.demo` and `debug.hyuskui.dark`
+/// system properties that run-emulator.sh sets.
+#[cfg(target_os = "android")]
+fn launch_extras(_app: &android_activity::AndroidApp) -> (Option<String>, bool) {
+    fn property(name: &str) -> Option<String> {
+        unsafe extern "C" {
+            fn __system_property_get(name: *const std::ffi::c_char, value: *mut std::ffi::c_char) -> i32;
+        }
+        let name = std::ffi::CString::new(name).ok()?;
+        // PROP_VALUE_MAX
+        let mut value = [0 as std::ffi::c_char; 92];
+        let len = unsafe { __system_property_get(name.as_ptr(), value.as_mut_ptr()) };
+        let value = unsafe { std::ffi::CStr::from_ptr(value.as_ptr()) }
+            .to_string_lossy()
+            .into_owned();
+        (len > 0 && !value.is_empty()).then_some(value)
+    }
+    (property("debug.hyuskui.demo"), property("debug.hyuskui.dark").is_some())
+}

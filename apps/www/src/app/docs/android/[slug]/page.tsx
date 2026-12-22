@@ -1,0 +1,90 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+
+import { registry } from "@/__registry__";
+import { ApiReference } from "@/components/api-reference";
+import { CodeBlock, InlineCommand } from "@/components/code-block";
+import { Code, DocsPage, H2, P } from "@/components/docs-page";
+import { AndroidPreview, AndroidScreenshot } from "@/components/android-preview";
+import { StarNote } from "@/components/star-note";
+import { pageMetadata } from "@/lib/metadata";
+import { androidHref, androidSlug, isAndroidPage } from "@/lib/registry-types";
+
+const components = registry.filter(isAndroidPage);
+
+export function generateStaticParams() {
+  return components.map((item) => ({ slug: androidSlug(item.name) }));
+}
+
+export async function generateMetadata({ params }: PageProps<"/docs/android/[slug]">): Promise<Metadata> {
+  const { slug } = await params;
+  const item = components.find((c) => androidSlug(c.name) === slug);
+  return item
+    ? pageMetadata({ title: `${item.title} (Android)`, description: item.description, path: androidHref(item.name) })
+    : {};
+}
+
+/** The example's `//!` header: its first line is the title, the rest says what to try. */
+function exampleNote(code: string) {
+  const header = code
+    .split("\n")
+    .filter((line) => line.startsWith("//!"))
+    .map((line) => line.replace(/^\/\/! ?/, ""))
+    .filter((line) => line && !line.startsWith("@"));
+  return header.slice(1).join(" ");
+}
+
+function stripHeader(code: string) {
+  const lines = code.split("\n");
+  let i = 0;
+  while (i < lines.length && lines[i].startsWith("//!")) i++;
+  while (i < lines.length && lines[i].trim() === "") i++;
+  return lines.slice(i).join("\n");
+}
+
+export default async function AndroidComponentPage({ params }: PageProps<"/docs/android/[slug]">) {
+  const { slug } = await params;
+  const item = components.find((c) => androidSlug(c.name) === slug);
+  if (!item) notFound();
+
+  const moduleName = item.name.replace(/^android\//, "");
+  const source = item.files[0];
+  const example = item.example ?? "";
+  const note = exampleNote(example);
+
+  return (
+    <DocsPage href={androidHref(item.name)} title={item.title} description={item.description}>
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap justify-center gap-6 rounded-xl border bg-muted/30 px-4 py-8">
+          <figure className="flex flex-col items-center gap-3">
+            <AndroidPreview name={item.name} />
+            <figcaption className="text-xs text-muted-foreground">Live, in your browser</figcaption>
+          </figure>
+          <figure className="flex flex-col items-center gap-3">
+            <AndroidScreenshot slug={slug} alt={`${item.title} in the Android Emulator`} />
+            <figcaption className="text-xs text-muted-foreground">Android Emulator, Medium Phone</figcaption>
+          </figure>
+        </div>
+        {note && <P>{note}</P>}
+      </div>
+
+      <H2>Installation</H2>
+      <InlineCommand command={`cargo hyuskui add android/${slug}`} />
+      <P>
+        Copies <Code>src/android/{moduleName}.rs</Code> and the shared <Code>src/android/kit.rs</Code> into your project, along
+        with the theme{item.dependencies.includes("icons") ? " and icons" : ""}, and registers the modules in{" "}
+        <Code>src/android/mod.rs</Code>.
+      </P>
+      <StarNote />
+
+      <H2>Usage</H2>
+      <CodeBlock code={`use crate::android::${moduleName}::*;`} />
+      <CodeBlock code={stripHeader(example)} title="Example" />
+
+      <H2>Source</H2>
+      <CodeBlock code={source.content} title={`src/android/${moduleName}.rs`} />
+
+      <ApiReference api={item.api} />
+    </DocsPage>
+  );
+}

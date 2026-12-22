@@ -75,7 +75,11 @@ gpui_platform_ios = "0.3"`}
       <H2>Status</H2>
       <P>
         Experimental. GPUI&apos;s iOS backend is new, and CI checks that every iOS component compiles for the iOS
-        Simulator. Android is not started.
+        Simulator. The{" "}
+        <Link href="/docs/android" className="font-medium underline underline-offset-4">
+          Android set
+        </Link>{" "}
+        runs on gpui-mobile.
       </P>
     </DocsPage>
   );

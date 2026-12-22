@@ -7,7 +7,7 @@ import { skill } from "@/__registry__/skill";
 import { aiElementHref } from "@/lib/ai-elements";
 import { cargoAdd, cryptoElementHref } from "@/lib/crypto-elements";
 import { siteUrl } from "@/lib/metadata";
-import { componentHref, componentSlug, iosHref, type RegistryItem } from "@/lib/registry-types";
+import { androidHref, componentHref, componentSlug, iosHref, type RegistryItem } from "@/lib/registry-types";
 
 /**
  * The hyuskui MCP server, served at /mcp (see app/mcp/route.ts). It speaks MCP's Streamable HTTP
@@ -22,8 +22,8 @@ const SERVER_VERSION = "0.1.0";
 const INSTRUCTIONS = `hyuskui is shadcn/ui for GPUI, Zed's Rust UI framework. Components are copied into the user's project with \`cargo hyuskui add <name>\` and then belong to the user; there is no library dependency.
 Before writing GPUI UI: call get_setup once for project setup, CLI usage and component patterns. Use search to find a component, pattern, block or chart, get_component for a component's API and example, and get_example for an AI Elements, Crypto Elements, block or chart source. Install with the command these tools return instead of writing components by hand.`;
 
-type Kind = "component" | "ios" | "lib" | "ai" | "crypto" | "block" | "chart";
-const KINDS: Kind[] = ["component", "ios", "lib", "ai", "crypto", "block", "chart"];
+type Kind = "component" | "ios" | "android" | "lib" | "ai" | "crypto" | "block" | "chart";
+const KINDS: Kind[] = ["component", "ios", "android", "lib", "ai", "crypto", "block", "chart"];
 
 type Entry = {
   kind: Kind;
@@ -35,13 +35,28 @@ type Entry = {
 };
 
 const kindOfItem = (item: RegistryItem): Kind =>
-  item.type === "registry:ios" ? "ios" : item.type === "registry:lib" ? "lib" : "component";
+  item.type === "registry:ios"
+    ? "ios"
+    : item.type === "registry:android"
+      ? "android"
+      : item.type === "registry:lib"
+        ? "lib"
+        : "component";
 
-const itemName = (item: RegistryItem) =>
-  item.type === "registry:ios" ? `ios/${componentSlug(item.name.replace(/^ios\//, ""))}` : componentSlug(item.name);
+/** `ios/sheet` and `android/bottom-sheet` keep their prefix; everything else is its slug. */
+const itemName = (item: RegistryItem) => {
+  const [, prefix, rest] = item.name.match(/^(ios|android)\/(.*)$/) ?? [];
+  return prefix ? `${prefix}/${componentSlug(rest)}` : componentSlug(item.name);
+};
 
 const itemUrl = (item: RegistryItem) =>
-  item.type === "registry:ios" ? iosHref(item.name) : item.type === "registry:ui" ? componentHref(item.name) : "/docs";
+  item.type === "registry:ios"
+    ? iosHref(item.name)
+    : item.type === "registry:android"
+      ? androidHref(item.name)
+      : item.type === "registry:ui"
+        ? componentHref(item.name)
+        : "/docs";
 
 const entries: Entry[] = [
   ...registry.map((item) => ({
@@ -121,7 +136,7 @@ function search(args: Record<string, unknown>): ToolResult {
   );
   const more = scored.length > shown.length ? `\n\n${scored.length - shown.length} more; raise limit or narrow the query.` : "";
   return text(
-    `${scored.length} result${scored.length === 1 ? "" : "s"}. Use get_component for kinds component, ios and lib; get_example for ai, crypto, block and chart.\n\n${lines.join("\n")}${more}`,
+    `${scored.length} result${scored.length === 1 ? "" : "s"}. Use get_component for kinds component, ios, android and lib; get_example for ai, crypto, block and chart.\n\n${lines.join("\n")}${more}`,
   );
 }
 
@@ -250,7 +265,7 @@ const tools = [
     name: "search",
     title: "Search hyuskui",
     description:
-      "Search hyuskui's components, iOS components, AI Elements and Crypto Elements patterns, blocks and charts by name or purpose. Leave query empty to list everything of a kind.",
+      "Search hyuskui's components, iOS and Android components, AI Elements and Crypto Elements patterns, blocks and charts by name or purpose. Leave query empty to list everything of a kind.",
     inputSchema: {
       type: "object",
       properties: {
@@ -265,7 +280,7 @@ const tools = [
     name: "get_component",
     title: "Get a component",
     description:
-      "A component's install command, dependencies, API (types, builder methods, enum variants) and usage example. Works for desktop components (`data-table`), iOS components (`ios/sheet`) and libraries (`icons`).",
+      "A component's install command, dependencies, API (types, builder methods, enum variants) and usage example. Works for desktop components (`data-table`), iOS components (`ios/sheet`), Android components (`android/bottom-sheet`) and libraries (`icons`).",
     inputSchema: {
       type: "object",
       properties: {

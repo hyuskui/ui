@@ -2,7 +2,7 @@ export type RegistryFile = { path: string; content: string };
 
 export type RegistryItem = {
   name: string;
-  type: "registry:ui" | "registry:ios" | "registry:lib";
+  type: "registry:ui" | "registry:ios" | "registry:android" | "registry:lib";
   title: string;
   description: string;
   dependencies: string[];
@@ -70,4 +70,18 @@ export function iosSlug(name: string) {
 
 export function iosHref(name: string) {
   return `/docs/ios/${iosSlug(name)}`;
+}
+
+/** Whether a registry item gets its own page under /docs/android: the Android set, minus the shared kit. */
+export function isAndroidPage(item: { name: string; type: string }) {
+  return item.type === "registry:android" && item.name !== "android/kit";
+}
+
+/** `android/top_app_bar` becomes `top-app-bar`, the slug under /docs/android. */
+export function androidSlug(name: string) {
+  return componentSlug(name.replace(/^android\//, ""));
+}
+
+export function androidHref(name: string) {
+  return `/docs/android/${androidSlug(name)}`;
 }

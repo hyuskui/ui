@@ -6,7 +6,7 @@ pub struct File {
 
 pub struct Item {
     pub name: &'static str,
-    /// `registry:ui` for components, `registry:ios` for the iOS set, `registry:lib` for shared
+    /// `registry:ui` for components, `registry:ios` for the iOS set, `registry:android` for the Android set, `registry:lib` for shared
     /// code such as the theme.
     pub kind: &'static str,
     pub description: &'static str,
@@ -33,4 +33,11 @@ pub fn ios_components() -> impl Iterator<Item = &'static Item> {
     ITEMS
         .iter()
         .filter(|item| item.kind == "registry:ios" && item.name != "ios/kit")
+}
+
+/// The Android set, `android/<name>`, without the shared `android/kit` it builds on.
+pub fn android_components() -> impl Iterator<Item = &'static Item> {
+    ITEMS
+        .iter()
+        .filter(|item| item.kind == "registry:android" && item.name != "android/kit")
 }

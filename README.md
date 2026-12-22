@@ -108,6 +108,7 @@ Run it anywhere inside your project; it finds the nearest `Cargo.toml`. Pass `--
 | [AI Elements](https://ui.hyuskui.com/docs/ai-elements) | 21 patterns for agent apps, such as Chat, Prompt Input, Reasoning, Tool, Plan and Terminal |
 | [Crypto Elements](https://ui.hyuskui.com/docs/crypto-elements) | 25 patterns for wallets and dApps on EVM, Solana and Bitcoin, such as passkey accounts, sends with coin control, swaps, transaction review and an explorer |
 | [iOS](https://ui.hyuskui.com/docs/ios) | A touch-first set for iPhone, such as Navigation Stack, Tab Bar, Sheet and Swipe Row (`cargo hyuskui add ios/<name>`) |
+| [Android](https://ui.hyuskui.com/docs/android) | A Material 3 Expressive set for Android phones, such as List, Top App Bar, Bottom Sheet and Swipe to Dismiss, on gpui-mobile (`cargo hyuskui add android/<name>`) |
 | [Blocks](https://ui.hyuskui.com/blocks/featured) | Whole screens such as dashboards, sidebars and login pages |
 | [Charts](https://ui.hyuskui.com/charts/area) | Area, bar, line, pie, radar and radial charts drawn natively |
 | [Figma](https://ui.hyuskui.com/docs/figma) | The theme tokens and components as a Figma design file |
@@ -142,6 +143,7 @@ This README is also the crate's page on crates.io (`readme = "../../README.md"`)
 | `apps/previews` | Every demo, compiled with the real components: to WebAssembly for the site, and natively. `./dev.sh button` opens one in a window that hot reloads as you edit `registry/` |
 | `apps/www` | The documentation site (Next.js). `scripts/build-registry.mjs` turns the registry into the site's data and `public/r/*.json`. Run it with `pnpm install && pnpm dev` |
 | `apps/ios` | A gallery of every demo on GPUI's iOS backend. Boot a simulator, then run `apps/ios/run-simulator.sh` (optionally with a demo name, e.g. `calendar`) |
+| `apps/android` | A gallery of every demo on Android through gpui-mobile. Start an emulator, then run `RELEASE=1 apps/android/run-emulator.sh` (optionally with a demo name, e.g. `android/list`) |
 | `tools/figma-sync` | The Figma plugin that draws the design file from the registry |
 
 The **hyuskui create** Figma plugin, which re-themes that file like /create, lives in its own repo, [hyuskui/figma-create](https://github.com/hyuskui/figma-create). It builds against this repo's `apps/www/src/lib/create.ts` and `tools/figma-sync/src/palette.js`, so keep those paths.

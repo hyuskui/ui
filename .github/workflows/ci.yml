@@ -110,6 +110,30 @@ jobs:
           IPHONEOS_DEPLOYMENT_TARGET: "15.0"
         run: cargo check --locked --target aarch64-apple-ios-sim
 
+  # GPUI has no Android backend, so the Android set runs on gpui-mobile. Build the whole registry for
+  # it through the apps/android gallery, with the NDK the runner already has.
+  registry-android:
+    name: Registry (Android)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@v7
+      # apps/android/rust-toolchain.toml pins the Rust version GPUI needs, plus the Android target.
+      - name: Install Rust
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/android
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+      - name: Check formatting
+        run: rustup component add rustfmt && cargo fmt --check
+      - name: Check the registry for Android
+        run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" cargo ndk -t arm64-v8a --platform 26 check --locked
+
   www:
     name: Site (lint, typecheck, build)
     runs-on: ubuntu-latest
