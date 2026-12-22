@@ -148,7 +148,7 @@ This README is also the crate's page on crates.io (`readme = "../../README.md"`)
 
 The **hyuskui create** Figma plugin, which re-themes that file like /create, lives in its own repo, [hyuskui/figma-create](https://github.com/hyuskui/figma-create). It builds against this repo's `apps/www/src/lib/create.ts` and `tools/figma-sync/src/palette.js`, so keep those paths.
 
-- **CI** ([`ci.yml`](https://github.com/hyuskui/ui/blob/main/.github/workflows/ci.yml)) runs on every pull request: the CLI (fmt, clippy, tests, a crates.io dry run), every component and example through the WebAssembly previews and natively on Linux, Windows and the iOS Simulator, and the site's lint, typecheck and build.
+- **CI** ([`ci.yml`](https://github.com/hyuskui/ui/blob/main/.github/workflows/ci.yml)) runs on every pull request: the CLI (fmt, clippy, tests, a crates.io dry run), every component and example through the WebAssembly previews and natively on Linux, Windows and the iOS Simulator, a check for Android through gpui-mobile, and the site's lint, typecheck and build.
 - **Releases** ([`release.yml`](https://github.com/hyuskui/ui/blob/main/.github/workflows/release.yml)) use [release-plz](https://release-plz.dev), like shadcn/ui's changesets flow. Every push to `main` opens or updates a release PR; merging it publishes `hyuskui` to crates.io with trusted publishing and tags a GitHub release.
 - **Deploys** ([`deploy.yml`](https://github.com/hyuskui/ui/blob/main/.github/workflows/deploy.yml)) build the GPUI previews, then deploy ui.hyuskui.com to Vercel: `main` to production, each pull request to a preview URL.
 
