@@ -25,11 +25,13 @@ const MESSAGES: [(&str, &str, &str, &str); 7] = [
 pub struct MessageActions {
     /// The message whose actions are showing.
     open: Option<usize>,
+    /// The last message shown, so the sheet keeps its title while it slides away.
+    shown: usize,
 }
 
 impl Default for MessageActions {
     fn default() -> Self {
-        Self { open: Some(0) }
+        Self { open: Some(0), shown: 0 }
     }
 }
 
@@ -39,6 +41,7 @@ impl Render for MessageActions {
         for (ix, (initial, name, preview, time)) in MESSAGES.into_iter().enumerate() {
             let open = cx.listener(move |this, _: &(), _, cx| {
                 this.open = Some(ix);
+                this.shown = ix;
                 cx.notify();
             });
             group = group.item(
@@ -49,7 +52,7 @@ impl Render for MessageActions {
                     .on_click(move |window, cx| open(&(), window, cx)),
             );
         }
-        let (_, name, preview, _) = MESSAGES[self.open.unwrap_or(0)];
+        let (_, name, preview, _) = MESSAGES[self.shown];
         let this = cx.entity();
         let close = move |_: &mut Window, cx: &mut gpui::App| {
             this.update(cx, |this, cx| {

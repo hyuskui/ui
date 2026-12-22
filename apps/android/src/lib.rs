@@ -6,7 +6,9 @@ include!(concat!(env!("OUT_DIR"), "/registry.rs"));
 
 use std::borrow::Cow;
 
-use gpui::{AnyElement, AnyView, App, Context, Render, Window, WindowOptions, div, prelude::*, px};
+use gpui::{
+    AnyElement, AnyView, App, Context, FocusHandle, KeyDownEvent, Render, Window, WindowOptions, div, prelude::*, px,
+};
 use theme::{ActiveTheme, Theme};
 
 /// Wraps a stateless demo function in a view, as apps/previews does.
@@ -27,6 +29,9 @@ struct Gallery {
     dark: bool,
     /// Launched straight into a demo for a screenshot: no way back to the list.
     chromeless: bool,
+    /// Holds keyboard focus so Back from a demo returns to the list. Sheets and dialogs take focus
+    /// while open and hand it back here.
+    focus: FocusHandle,
 }
 
 impl Gallery {
@@ -55,6 +60,15 @@ impl Render for Gallery {
         let theme = cx.theme().clone();
         let safe = window.insets().safe_area;
         let root = div()
+            .id("gallery-root")
+            .track_focus(&self.focus)
+            // Back (Escape) from a demo goes back to the list; from the list it leaves the app.
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                if event.keystroke.key == "escape" && this.open.is_some() && !this.chromeless {
+                    cx.stop_propagation();
+                    this.close(cx);
+                }
+            }))
             .relative()
             .size_full()
             .flex()
@@ -74,9 +88,11 @@ impl Render for Gallery {
                     this.child(
                         div()
                             .id("gallery")
+                            .occlude()
                             .absolute()
                             .left(px(12.))
-                            .bottom(safe.bottom + px(64.))
+                            // Above a navigation bar and the snackbar that sits on it.
+                            .bottom(safe.bottom + px(144.))
                             .px_3()
                             .py_1p5()
                             .rounded_full()
@@ -224,12 +240,15 @@ fn open_gallery(cx: &mut App, start: Option<String>, dark: bool) {
     load_fonts(cx);
     cx.set_global(Theme::light());
     set_system_bars(false);
-    cx.open_window(WindowOptions::default(), move |_, cx| {
+    cx.open_window(WindowOptions::default(), move |window, cx| {
         cx.new(|cx| {
+            let focus = cx.focus_handle();
+            window.focus(&focus, cx);
             let mut gallery = Gallery {
                 open: None,
                 dark: false,
                 chromeless: start.is_some(),
+                focus,
             };
             if dark {
                 gallery.set_dark(true, cx);
@@ -285,5 +304,6 @@ fn launch_extras(_app: &android_activity::AndroidApp) -> (Option<String>, bool) 
             .into_owned();
         (len > 0 && !value.is_empty()).then_some(value)
     }
-    (property("debug.hyuskui.demo"), property("debug.hyuskui.dark").is_some())
+    let dark = property("debug.hyuskui.dark").is_some_and(|value| matches!(value.as_str(), "1" | "true"));
+    (property("debug.hyuskui.demo"), dark)
 }

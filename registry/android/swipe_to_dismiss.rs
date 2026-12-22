@@ -12,7 +12,7 @@ use crate::android::kit::{
 use crate::android::list::{GroupRow, ListItem};
 use crate::icons::icon;
 
-type Handler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
+type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// Let go past this share of the row's width, or flick faster than [`FLING`], and the row goes.
 const THRESHOLD: f32 = 0.4;
@@ -22,8 +22,13 @@ const FLING: f32 = 900.0;
 struct Pan {
     active: bool,
     ignored: bool,
+    /// This gesture swiped the row, so its leftover scroll (a fling's momentum) stays here rather
+    /// than scrolling the page.
+    claimed: bool,
     from: f32,
     moved: f32,
+    /// When the gesture's first event came.
+    start: Option<Duration>,
     last: Option<Duration>,
     velocity: f32,
 }
@@ -50,10 +55,12 @@ impl SwipeState {
         self.offset().follow(offset, velocity);
     }
 
-    fn release(&mut self, velocity: f32) {
+    /// Lets go of the row: it leaves if it went far or fast enough and can be dismissed, and
+    /// springs back otherwise.
+    fn release(&mut self, velocity: f32, dismissible: bool) {
         let width = self.width.max(1.0);
         let value = self.offset().value();
-        let go = velocity < -FLING || (value < -width * THRESHOLD && velocity < FLING);
+        let go = dismissible && (velocity < -FLING || (value < -width * THRESHOLD && velocity < FLING));
         self.leaving = go;
         let target = if go { -width } else { 0.0 };
         let offset = self.offset();
@@ -64,7 +71,9 @@ impl SwipeState {
 
 /// A list row that pulls an action out from its trailing edge as it is swiped left. Let go far
 /// enough and the row slides away and `on_dismiss` runs: remove the row there, and offer Undo in a
-/// [`Snackbar`]. Vertical swipes still scroll the page. Put it in an `android::list::ListGroup`.
+/// [`Snackbar`]. If the row stays, it slides back. Vertical swipes still scroll the page. Put it in
+/// an `android::list::ListGroup`, and give each row an id that stays with its item (not its
+/// position), so the next row doesn't take over its swipe.
 pub struct SwipeToDismiss {
     id: ElementId,
     item: ListItem,
@@ -115,10 +124,22 @@ impl RenderOnce for SwipeRowElement {
         if moving {
             window.request_animation_frame();
         }
+        let dismissible = on_dismiss.is_some();
         if gone {
-            if let Some(handler) = on_dismiss.clone() {
-                window.defer(cx, move |window, cx| handler(window, cx));
-            }
+            let handler = on_dismiss.clone();
+            let reset = state.clone();
+            window.defer(cx, move |window, cx| {
+                if let Some(handler) = handler {
+                    handler(window, cx);
+                }
+                // A removed row takes this state with it; a row that stays comes back.
+                reset.update(cx, |state, _| {
+                    state.leaving = false;
+                    state.told = false;
+                    state.offset().jump(0.0);
+                });
+                window.refresh();
+            });
         }
 
         let c = colors(cx);
@@ -132,17 +153,14 @@ impl RenderOnce for SwipeRowElement {
             let (dx, dy) = (delta.x.as_f32(), delta.y.as_f32());
             let now = clock(cx);
             let handled = pan_state.update(cx, |state, _| {
-                if state.leaving {
-                    return false;
-                }
                 if event.touch_phase == TouchPhase::Started {
                     let from = state.offset().value();
                     state.pan = Pan { from, ..Default::default() };
                 }
-                let pan = &mut state.pan;
-                if pan.ignored {
-                    return false;
+                if state.leaving || state.pan.ignored {
+                    return state.pan.claimed && event.source == ScrollSource::Touch;
                 }
+                let pan = &mut state.pan;
                 if !pan.active {
                     // A mouse wheel has no phases and never swipes the row.
                     let phased = event.source == ScrollSource::Touch || event.touch_phase == TouchPhase::Started;
@@ -154,20 +172,41 @@ impl RenderOnce for SwipeRowElement {
                         return false;
                     }
                     pan.active = true;
+                    pan.claimed = true;
                 }
                 let pan = &mut state.pan;
                 pan.moved += dx;
-                if let Some(last) = pan.last {
-                    let dt = now.saturating_sub(last).as_secs_f32();
-                    if dt > 0.004 {
-                        pan.velocity = dx / dt;
+                let start = *pan.start.get_or_insert(now);
+                let ending = matches!(event.touch_phase, TouchPhase::Ended | TouchPhase::Cancelled);
+                if dx.abs() > 0.5 {
+                    if let Some(last) = pan.last {
+                        let dt = now.saturating_sub(last).as_secs_f32();
+                        if dt > 0.004 {
+                            pan.velocity = dx / dt;
+                        }
+                    }
+                    pan.last = Some(now);
+                } else if ending && pan.last.is_some_and(|last| now.saturating_sub(last).as_secs_f32() > 0.05) {
+                    // The finger rested before lifting: no fling.
+                    pan.velocity = 0.0;
+                }
+                if ending {
+                    // A quick flick may arrive as just a start and an end, with no sample between:
+                    // its average speed is the best estimate.
+                    let elapsed = now.saturating_sub(start).as_secs_f32();
+                    if elapsed > 0.004 && elapsed < 0.25 {
+                        let average = pan.moved / elapsed;
+                        if average.abs() > pan.velocity.abs() {
+                            pan.velocity = average;
+                        }
                     }
                 }
-                pan.last = Some(now);
                 let (from, moved, velocity) = (pan.from, pan.moved, pan.velocity);
-                if matches!(event.touch_phase, TouchPhase::Ended | TouchPhase::Cancelled) {
-                    state.pan = Pan { ignored: true, ..Default::default() };
-                    state.release(velocity);
+                if ending {
+                    state.pan = Pan { ignored: true, claimed: true, ..Default::default() };
+                    // A gesture the system took away puts the row back.
+                    let dismissible = dismissible && event.touch_phase == TouchPhase::Ended;
+                    state.release(velocity, dismissible);
                 } else {
                     state.follow(from + moved, velocity);
                 }
@@ -202,7 +241,7 @@ impl RenderOnce for SwipeRowElement {
                                     state.follow(state.mouse_from + dx, 0.0);
                                 }
                                 DragPhase::Move => state.follow(state.mouse_from + dx, update.velocity.x),
-                                DragPhase::End => state.release(update.velocity.x),
+                                DragPhase::End => state.release(update.velocity.x, dismissible),
                             }
                         });
                         window.refresh();
@@ -266,6 +305,9 @@ impl RenderOnce for Snackbar {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let c = colors(cx);
         div()
+            .id("snackbar")
+            // Taps and swipes on it don't reach the list underneath.
+            .occlude()
             .w_full()
             .min_h(px(48.0))
             .pl(px(16.0))

@@ -154,7 +154,8 @@ impl Render for Gallery {
                     for (ix, name) in DEMOS
                         .iter()
                         .enumerate()
-                        .filter(|(_, name)| name.starts_with("ios/") == ios)
+                        // The Android set has its own gallery, apps/android.
+                        .filter(|(_, name)| !name.starts_with("android/") && name.starts_with("ios/") == ios)
                     {
                         let name: &'static str = name;
                         list = list.child(

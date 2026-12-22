@@ -200,7 +200,17 @@ impl RenderOnce for TopAppBar {
                     .pb(safe_area(window, cx).bottom)
                     .children(self.content),
             )
-            .child(div().absolute().top_0().left_0().right_0().child(bar))
+            .child(
+                div()
+                    .id("app-bar")
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    // Taps on the bar stay on it; scrolls still move the page under it.
+                    .block_mouse_except_scroll()
+                    .child(bar),
+            )
     }
 }
 

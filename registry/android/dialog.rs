@@ -10,10 +10,10 @@ use crate::android::kit::{
 use crate::icons::icon;
 use crate::theme::mark_overlay;
 
-type Handler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
+type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 
 struct DialogState {
-    /// 0 closed, 1 open.
+    /// 0 closed, 100 open: Motion settles within half a unit, so a 0 to 1 range would snap halfway.
     shown: Motion,
     was_open: bool,
 }
@@ -75,11 +75,11 @@ impl RenderOnce for Dialog {
         let open = self.open;
         let (shown, moving) = state.update(cx, |state, _| {
             if open != state.was_open {
-                state.shown.animate_with(if open { 1.0 } else { 0.0 }, SPRING);
+                state.shown.animate_with(if open { 100.0 } else { 0.0 }, SPRING);
             }
             state.was_open = open;
             let moving = state.shown.tick(now);
-            (state.shown.value().clamp(0.0, 1.0), moving)
+            (state.shown.value().clamp(0.0, 100.0) / 100.0, moving)
         });
         if moving {
             window.request_animation_frame();
@@ -155,14 +155,13 @@ impl RenderOnce for Dialog {
                     .inset_0()
                     .occlude()
                     .bg(scrim(shown))
-                    .when_some(dismiss.clone(), |this, dismiss| this.on_click(move |_, window, cx| dismiss(window, cx))),
+                    .when_some(dismiss.clone().filter(|_| open), |this, dismiss| this.on_click(move |_, window, cx| dismiss(window, cx))),
             )
-            .child(div().absolute().inset_0().flex().items_center().justify_center().child(panel));
+            .child(div().absolute().inset_0().flex().items_center().justify_center().child(panel))
+            // Closing, its buttons no longer answer, so a second tap can't run an action twice.
+            .when(!open, |this| this.child(div().id("dialog-closing").absolute().inset_0().occlude()));
 
-        let layer = match dismiss {
-            Some(dismiss) => on_back(layer, move |window, cx| dismiss(window, cx)),
-            None => layer,
-        };
+        let layer = on_back(layer, dismiss.filter(|_| open));
         div().id(self.id).child(deferred(anchored().position(point(px(0.0), px(0.0))).child(layer)).with_priority(2))
     }
 }

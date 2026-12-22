@@ -2,6 +2,8 @@
 //! Symbols icons and the grouped-list shapes. The touch handling they build on (springs, drags, safe
 //! areas) lives in `crate::touch`, re-exported here.
 
+use std::rc::Rc;
+
 use gpui::{
     div, prelude::*, px, rgb, App, ElementId, FocusHandle, FontWeight, Global, Hsla, KeyDownEvent, Pixels,
     SharedString, Window,
@@ -159,27 +161,53 @@ pub trait TypeScale: gpui::Styled + Sized {
 impl<E: gpui::Styled> TypeScale for E {}
 
 /// Keyboard focus for a modal surface, so it hears the system Back button (Escape on a keyboard)
-/// before anything else. Focuses it each time `open` turns true. Pair it with [`on_back`].
+/// before anything else. Takes focus each time `open` turns true, and hands it back to whatever
+/// had it (such as a sheet under a dialog) when `open` turns false. Pair it with [`on_back`].
 pub fn modal_focus(id: impl Into<ElementId>, open: bool, window: &mut Window, cx: &mut App) -> FocusHandle {
-    let state = window.use_keyed_state(id.into(), cx, |_, cx| (cx.focus_handle(), false));
-    let (focus, was_open) = state.read(cx).clone();
+    struct ModalFocus {
+        focus: FocusHandle,
+        open: bool,
+        previous: Option<FocusHandle>,
+    }
+    let state = window.use_keyed_state(id.into(), cx, |_, cx| ModalFocus {
+        focus: cx.focus_handle(),
+        open: false,
+        previous: None,
+    });
+    let focus = state.read(cx).focus.clone();
+    let was_open = state.read(cx).open;
     if open && !was_open {
+        let previous = window.focused(cx).filter(|previous| previous != &focus);
+        state.update(cx, |state, _| {
+            state.open = true;
+            state.previous = previous;
+        });
         let focus = focus.clone();
         window.defer(cx, move |window, cx| window.focus(&focus, cx));
-    }
-    if open != was_open {
-        state.update(cx, |state, _| state.1 = open);
+    } else if !open && was_open {
+        let previous = state.update(cx, |state, _| {
+            state.open = false;
+            state.previous.take()
+        });
+        if focus.contains_focused(window, cx) {
+            window.defer(cx, move |window, cx| match previous {
+                Some(previous) => window.focus(&previous, cx),
+                None => window.blur(cx),
+            });
+        }
     }
     focus
 }
 
-/// Calls `handler` on Back (Escape on a keyboard) while `element` or something in it has focus,
-/// and keeps Back from leaving the app.
-pub fn on_back<E: InteractiveElement>(element: E, handler: impl Fn(&mut Window, &mut App) + 'static) -> E {
+/// Catches Back (Escape on a keyboard) while `element` or something in it has focus, so Back
+/// doesn't leave the app, and calls `handler` if there is one.
+pub fn on_back<E: InteractiveElement>(element: E, handler: Option<Rc<dyn Fn(&mut Window, &mut App)>>) -> E {
     element.on_key_down(move |event: &KeyDownEvent, window, cx| {
         if event.keystroke.key == "escape" {
             cx.stop_propagation();
-            handler(window, cx);
+            if let Some(handler) = handler.as_ref() {
+                handler(window, cx);
+            }
         }
     })
 }

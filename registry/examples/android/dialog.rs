@@ -25,11 +25,13 @@ pub struct DeleteMessage {
     messages: Vec<usize>,
     /// The message waiting for an answer.
     asking: Option<usize>,
+    /// The last message asked about, so the dialog keeps its text while it fades out.
+    shown: usize,
 }
 
 impl Default for DeleteMessage {
     fn default() -> Self {
-        Self { messages: (0..MESSAGES.len()).collect(), asking: Some(0) }
+        Self { messages: (0..MESSAGES.len()).collect(), asking: Some(0), shown: 0 }
     }
 }
 
@@ -40,6 +42,7 @@ impl Render for DeleteMessage {
             let (initial, name, preview, time) = MESSAGES[ix];
             let ask = cx.listener(move |this, _: &(), _, cx| {
                 this.asking = Some(ix);
+                this.shown = ix;
                 cx.notify();
             });
             group = group.item(
@@ -51,7 +54,7 @@ impl Render for DeleteMessage {
             );
         }
         let asking = self.asking;
-        let preview = MESSAGES[asking.unwrap_or(0)].2;
+        let preview = MESSAGES[self.shown].2;
         let this = cx.entity();
         let cancel = move |_: &mut Window, cx: &mut gpui::App| {
             this.update(cx, |this, cx| {

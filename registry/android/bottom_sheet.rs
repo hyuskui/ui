@@ -11,7 +11,7 @@ use crate::android::kit::{
 };
 use crate::theme::mark_overlay;
 
-type Handler = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
+type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// Flicked down faster than this (dp per second), the sheet closes wherever it is.
 const FLING: f32 = 900.0;
@@ -23,6 +23,8 @@ struct SheetState {
     height: Option<f32>,
     was_open: bool,
     drag_from: f32,
+    /// A finger or the mouse holds the sheet.
+    dragging: bool,
 }
 
 /// A modal bottom sheet: a panel that rises from the bottom edge over a dimmed page, as tall as its
@@ -76,6 +78,7 @@ impl RenderOnce for BottomSheet {
             height: None,
             was_open: false,
             drag_from: 0.0,
+            dragging: false,
         });
         let drag = window.use_keyed_state((self.id.clone(), "drag"), cx, |_, _| DragState::default());
         let now = clock(cx);
@@ -84,7 +87,14 @@ impl RenderOnce for BottomSheet {
         let (offset, closed, moving) = state.update(cx, |state, _| {
             let closed = state.height.unwrap_or(viewport.height.as_f32()) + 8.0;
             if open && !state.was_open {
-                state.offset.jump(closed);
+                state.dragging = false;
+                // From below the edge, or from wherever a close was interrupted.
+                if state.offset.is_settled() {
+                    state.offset.jump(closed);
+                }
+                state.offset.animate_to(0.0);
+            } else if open && !state.dragging && state.offset.target() != 0.0 {
+                // Dragged down, but the parent kept it open.
                 state.offset.animate_to(0.0);
             } else if !open && state.was_open {
                 state.offset.animate_to(closed);
@@ -141,11 +151,12 @@ impl RenderOnce for BottomSheet {
                         })),
                 )
             })
-            .child({
+            .when(open, |this| {
                 // Drags that start on the handle or the title move the sheet.
                 let state = state.clone();
                 let dismiss = dismiss.clone();
-                canvas(
+                let dismissible = dismiss.is_some();
+                this.child(canvas(
                     |_, _, _| {},
                     move |bounds: Bounds<Pixels>, _, window, _| {
                         listen_for_drag(
@@ -157,6 +168,7 @@ impl RenderOnce for BottomSheet {
                                 let dy = update.offset.y.as_f32();
                                 let dismissed = state.update(cx, |state, _| match update.phase {
                                     DragPhase::Start => {
+                                        state.dragging = true;
                                         state.drag_from = state.offset.value();
                                         state.offset.follow(state.drag_from, 0.0);
                                         false
@@ -171,9 +183,13 @@ impl RenderOnce for BottomSheet {
                                         false
                                     }
                                     DragPhase::End => {
+                                        state.dragging = false;
                                         let height = state.height.unwrap_or(400.0);
-                                        let close = update.velocity.y > FLING
-                                            || (state.offset.value() > height * 0.4 && update.velocity.y > -FLING);
+                                        // Without on_dismiss the parent can't close it, so it stays.
+                                        let close = dismissible
+                                            && (update.velocity.y > FLING
+                                                || (state.offset.value() > height * 0.4
+                                                    && update.velocity.y > -FLING));
                                         let target = if close { height + 8.0 } else { 0.0 };
                                         state.offset.release(target, update.velocity.y);
                                         close
@@ -191,7 +207,7 @@ impl RenderOnce for BottomSheet {
                     },
                 )
                 .absolute()
-                .inset_0()
+                .inset_0())
             });
 
         let measure = {
@@ -222,7 +238,9 @@ impl RenderOnce for BottomSheet {
                     .inset_0()
                     .occlude()
                     .bg(scrim(dim))
-                    .when_some(dismiss.clone(), |this, dismiss| this.on_click(move |_, window, cx| dismiss(window, cx))),
+                    .when_some(dismiss.clone().filter(|_| open), |this, dismiss| {
+                        this.on_click(move |_, window, cx| dismiss(window, cx))
+                    }),
             )
             .child(
                 div()
@@ -231,9 +249,10 @@ impl RenderOnce for BottomSheet {
                     .absolute()
                     .left_0()
                     .right_0()
-                    .bottom(px(-offset))
+                    .bottom(px(-offset.max(0.0)))
                     .max_h(viewport.height - safe_area(window, cx).top - px(48.0))
-                    .pb(bottom)
+                    // Pulled above its resting place, it stretches rather than leaving a gap.
+                    .pb(bottom + px((-offset).max(0.0)))
                     .rounded_t(px(shape::SHEET_RADIUS))
                     .bg(c.surface_container_low)
                     .flex()
@@ -250,12 +269,11 @@ impl RenderOnce for BottomSheet {
                             .pb(px(16.0))
                             .children(self.content),
                     ),
-            );
+            )
+            // Closing, it no longer answers taps.
+            .when(!open, |this| this.child(div().id("bottom-sheet-closing").absolute().inset_0().occlude()));
 
-        let layer = match dismiss {
-            Some(dismiss) => on_back(layer, move |window, cx| dismiss(window, cx)),
-            None => layer,
-        };
+        let layer = on_back(layer, dismiss.filter(|_| open));
         div().id(self.id).child(deferred(anchored().position(point(px(0.0), px(0.0))).child(layer)).with_priority(2))
     }
 }
