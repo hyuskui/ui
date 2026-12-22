@@ -5,7 +5,7 @@
 use std::{cell::OnceCell, rc::Rc, time::Duration};
 
 use gpui::{
-    App, Bounds, DispatchPhase, Edges, ElementId, Entity, Global, LongPressEvent, MouseButton, MouseDownEvent,
+    App, Bounds, DispatchPhase, Edges, ElementId, Entity, Global, Hitbox, LongPressEvent, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, Pixels, Point, SpringConfig, SpringState, TouchDragEvent, TouchPhase, Window,
 };
 
@@ -219,11 +219,42 @@ impl DragState {
 
 type DragHandler = Rc<dyn Fn(DragUpdate, &mut Window, &mut App)>;
 
-/// Listens for drags that begin inside `bounds`. Call it from a `canvas` paint callback, where
-/// the bounds are known. `state` keeps the drag across frames; make it with `use_keyed_state`.
-/// `exclude` lists areas inside `bounds` (such as buttons) where a touch should stay a tap.
+/// Where a drag can start. Prefer a [`Hitbox`] (from `window.insert_hitbox` in the canvas's
+/// prepaint): then a drag only starts where nothing covers the area, such as a sheet's scrim or a
+/// dialog over it. Plain bounds start a drag anywhere inside, covered or not.
+#[derive(Clone)]
+pub enum DragArea {
+    Bounds(Bounds<Pixels>),
+    Hitbox(Hitbox),
+}
+
+impl From<Bounds<Pixels>> for DragArea {
+    fn from(bounds: Bounds<Pixels>) -> Self {
+        DragArea::Bounds(bounds)
+    }
+}
+
+impl From<Hitbox> for DragArea {
+    fn from(hitbox: Hitbox) -> Self {
+        DragArea::Hitbox(hitbox)
+    }
+}
+
+impl DragArea {
+    fn contains(&self, position: Point<Pixels>, window: &Window) -> bool {
+        match self {
+            DragArea::Bounds(bounds) => bounds.contains(&position),
+            DragArea::Hitbox(hitbox) => hitbox.bounds.contains(&position) && hitbox.is_hovered_at(position, window),
+        }
+    }
+}
+
+/// Listens for drags that begin inside `area`: a [`Hitbox`] inserted in the canvas's prepaint, so
+/// that nothing on top of it (a scrim, a dialog) can start a drag here, or plain bounds. Call it
+/// from a `canvas` paint callback. `state` keeps the drag across frames; make it with
+/// `use_keyed_state`. `exclude` lists areas inside (such as buttons) where a touch should stay a tap.
 pub fn listen_for_drag(
-    bounds: Bounds<Pixels>,
+    area: impl Into<DragArea>,
     exclude: Vec<Bounds<Pixels>>,
     input: DragInput,
     state: Entity<DragState>,
@@ -231,8 +262,9 @@ pub fn listen_for_drag(
     window: &mut Window,
 ) {
     let handler: DragHandler = Rc::new(handler);
-    let starts_here = move |position: Point<Pixels>| {
-        bounds.contains(&position) && !exclude.iter().any(|area| area.contains(&position))
+    let area = area.into();
+    let starts_here = move |position: Point<Pixels>, window: &Window| {
+        area.contains(position, window) && !exclude.iter().any(|excluded| excluded.contains(&position))
     };
 
     if input != DragInput::Mouse {
@@ -246,7 +278,7 @@ pub fn listen_for_drag(
             let now = clock(cx);
             match event.phase {
                 TouchPhase::Started => {
-                    if !starts_here(event.start_position) {
+                    if !starts_here(event.start_position, window) {
                         return;
                     }
                     window.prevent_default();
@@ -292,11 +324,11 @@ pub fn listen_for_drag(
     }
     {
         let state = state.clone();
-        window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
+        window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
             if phase != DispatchPhase::Bubble || event.button != MouseButton::Left {
                 return;
             }
-            if starts_here(event.position) && !state.read(cx).touch {
+            if starts_here(event.position, window) && !state.read(cx).touch {
                 let now = clock(cx);
                 state.update(cx, |state, _| {
                     *state = DragState { start: Some(event.position), ..Default::default() };

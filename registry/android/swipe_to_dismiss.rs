@@ -2,7 +2,7 @@ use std::{rc::Rc, time::Duration};
 
 use gpui::{
     canvas, div, point, prelude::*, px, AnyElement, App, BoxShadow, ElementId, ScrollEvent, ScrollSource,
-    SharedString, TouchPhase, Window,
+    SharedString, TouchPhase, Window, HitboxBehavior
 };
 
 use crate::android::kit::{
@@ -220,12 +220,12 @@ impl RenderOnce for SwipeRowElement {
 
         let drag_state = state.clone();
         let mouse_drag = canvas(
-            |_, _, _| {},
-            move |bounds, _, window, cx| {
+            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+            move |bounds, hitbox, window, cx| {
                 drag_state.update(cx, |state, _| state.width = bounds.size.width.as_f32());
                 let drag_state = drag_state.clone();
                 listen_for_drag(
-                    bounds,
+                    hitbox,
                     Vec::new(),
                     DragInput::Mouse,
                     drag,

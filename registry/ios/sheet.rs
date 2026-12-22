@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use gpui::{
     anchored, canvas, deferred, div, point, prelude::*, px, AnyElement, App, Bounds, ElementId, FontWeight,
-    SharedString, Size, Window,
+    SharedString, Size, Window, HitboxBehavior
 };
 
 use crate::ios::kit::{
@@ -215,8 +215,8 @@ impl RenderOnce for Sheet {
                 let dismiss = dismiss.clone();
                 let rests = rests.clone();
                 canvas(
-                    |_, _, _| {},
-                    move |bounds: Bounds<gpui::Pixels>, _, window, _| {
+                    |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+                    move |bounds: Bounds<gpui::Pixels>, hitbox, window, _| {
                         let button_width = px(96.0);
                         let mut exclude = Vec::new();
                         if has_leading {
@@ -229,7 +229,7 @@ impl RenderOnce for Sheet {
                             ));
                         }
                         listen_for_drag(
-                            bounds,
+                            hitbox,
                             exclude,
                             DragInput::TouchAndMouse,
                             drag,

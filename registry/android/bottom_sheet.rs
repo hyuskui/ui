@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use gpui::{
     anchored, canvas, deferred, div, point, prelude::*, px, AnyElement, App, Bounds, ElementId, FontWeight,
-    Pixels, SharedString, Window,
+    Pixels, SharedString, Window, HitboxBehavior
 };
 
 use crate::android::kit::{
@@ -157,10 +157,10 @@ impl RenderOnce for BottomSheet {
                 let dismiss = dismiss.clone();
                 let dismissible = dismiss.is_some();
                 this.child(canvas(
-                    |_, _, _| {},
-                    move |bounds: Bounds<Pixels>, _, window, _| {
+                    |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+                    move |_, hitbox, window, _| {
                         listen_for_drag(
-                            bounds,
+                            hitbox,
                             Vec::new(),
                             DragInput::TouchAndMouse,
                             drag,

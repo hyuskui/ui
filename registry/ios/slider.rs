@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use gpui::{
     canvas, div, point, prelude::*, px, App, BoxShadow, DispatchPhase, ElementId, Hsla, MouseButton, MouseDownEvent,
-    Window,
+    Window, HitboxBehavior
 };
 
 use crate::icons::icon;
@@ -124,21 +124,23 @@ impl RenderOnce for Slider {
                 this.cursor_pointer()
                     .child(
                         canvas(
-                            |_, _, _| {},
-                            move |bounds, _, window, _| {
+                            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+                            move |bounds, hitbox, window, _| {
                                 let (left, width) = (bounds.left().as_f32(), bounds.size.width.as_f32());
                                 // A mouse click without a drag jumps there; a finger's tap is the
                                 // start of its drag below.
+                                let hit = hitbox.clone();
                                 window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
                                     if phase == DispatchPhase::Bubble
                                         && event.button == MouseButton::Left
-                                        && bounds.contains(&event.position)
+                                        && hit.bounds.contains(&event.position)
+                                        && hit.is_hovered_at(event.position, window)
                                     {
                                         click(&value_at(event.position.x.as_f32(), left, width), window, cx);
                                     }
                                 });
                                 listen_for_drag(
-                                    bounds,
+                                    hitbox,
                                     Vec::new(),
                                     DragInput::TouchAndMouse,
                                     drag,

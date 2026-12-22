@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use gpui::{
     canvas, div, prelude::*, px, relative, AnimationExt, App, Bounds, ElementId, EmptyView, FocusHandle, Hsla,
-    KeyDownEvent, MouseButton, Pixels, Point, SpringAnimation, SpringConfig, SpringPlayback, Window,
+    KeyDownEvent, MouseButton, Pixels, Point, SpringAnimation, SpringConfig, SpringPlayback, Window, HitboxBehavior
 };
 
 use crate::theme::{focus_visible, ActiveTheme, FocusRing};
@@ -418,10 +418,10 @@ impl RenderOnce for Slider {
                 let drag = window.use_keyed_state((self.id.clone(), "touch-drag"), cx, |_, _| DragState::default());
                 this.child(
                     canvas(
-                        |_, _, _| {},
-                        move |bounds, _, window, _| {
+                        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+                        move |_, hitbox, window, _| {
                             listen_for_drag(
-                                bounds,
+                                hitbox,
                                 Vec::new(),
                                 DragInput::Touch,
                                 drag,

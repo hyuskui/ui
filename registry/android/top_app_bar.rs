@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use gpui::{div, prelude::*, px, AnyElement, App, ElementId, Hsla, ScrollHandle, SharedString, Window};
+use gpui::{canvas, div, prelude::*, px, AnyElement, App, ElementId, Hsla, ScrollHandle, SharedString, Window};
 
 use crate::android::kit::{colors, safe_area, text, TypeScale};
 use crate::icons::icon;
@@ -184,6 +184,19 @@ impl RenderOnce for TopAppBar {
         }
 
         let content_top = top.as_f32() + if large { LARGE_HEIGHT } else { SMALL_HEIGHT };
+        // Pad for the gesture bar only when the page reaches the bottom of the screen: above a
+        // navigation bar, the navigation bar does that. Measured each frame, so it follows layout.
+        let at_bottom = window.use_keyed_state((self.id.clone(), "at-bottom"), cx, |_, _| true);
+        let bottom = if *at_bottom.read(cx) { safe_area(window, cx).bottom } else { px(0.0) };
+        let measure = canvas(|_, _, _| {}, move |bounds, _, window, cx| {
+            let reaches = bounds.bottom() >= window.viewport_size().height - px(1.0);
+            if *at_bottom.read(cx) != reaches {
+                at_bottom.update(cx, |at_bottom, _| *at_bottom = reaches);
+                window.refresh();
+            }
+        })
+        .absolute()
+        .inset_0();
         div()
             .id(self.id)
             .relative()
@@ -197,9 +210,10 @@ impl RenderOnce for TopAppBar {
                     // Scrolling redraws the view, which shrinks the title.
                     .track_scroll(&scroll)
                     .pt(px(content_top))
-                    .pb(safe_area(window, cx).bottom)
+                    .pb(bottom)
                     .children(self.content),
             )
+            .child(measure)
             .child(
                 div()
                     .id("app-bar")

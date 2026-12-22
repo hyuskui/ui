@@ -2,7 +2,7 @@ use std::{rc::Rc, time::Duration};
 
 use gpui::{
     canvas, div, prelude::*, px, AnyElement, App, ElementId, FontWeight, Hsla, ScrollEvent, ScrollSource,
-    SharedString, TouchPhase, Window,
+    SharedString, TouchPhase, Window, HitboxBehavior
 };
 
 use crate::icons::icon;
@@ -50,8 +50,13 @@ struct Pan {
     active: bool,
     /// The pan turned out vertical: leave it to the list.
     ignored: bool,
+    /// This gesture moved the row, so its leftover scroll (a fling's momentum) stays here rather
+    /// than scrolling the list.
+    claimed: bool,
     from: f32,
     moved: f32,
+    /// When the gesture's first event came.
+    start: Option<Duration>,
     last: Option<Duration>,
     velocity: f32,
 }
@@ -178,7 +183,7 @@ impl RenderOnce for SwipeRow {
                 }
                 let pan = &mut state.pan;
                 if pan.ignored {
-                    return false;
+                    return pan.claimed && event.source == ScrollSource::Touch;
                 }
                 if !pan.active {
                     // A mouse wheel has no phases and never opens the row.
@@ -191,20 +196,39 @@ impl RenderOnce for SwipeRow {
                         return false;
                     }
                     pan.active = true;
+                    pan.claimed = true;
                     pan.from = state.offset.value();
                 }
                 let pan = &mut state.pan;
                 pan.moved += dx;
-                if let Some(last) = pan.last {
-                    let dt = now.saturating_sub(last).as_secs_f32();
-                    if dt > 0.004 {
-                        pan.velocity = dx / dt;
+                let start = *pan.start.get_or_insert(now);
+                let ending = matches!(event.touch_phase, TouchPhase::Ended | TouchPhase::Cancelled);
+                if dx.abs() > 0.5 {
+                    if let Some(last) = pan.last {
+                        let dt = now.saturating_sub(last).as_secs_f32();
+                        if dt > 0.004 {
+                            pan.velocity = dx / dt;
+                        }
+                    }
+                    pan.last = Some(now);
+                } else if ending && pan.last.is_some_and(|last| now.saturating_sub(last).as_secs_f32() > 0.05) {
+                    // The finger rested before lifting: no fling.
+                    pan.velocity = 0.0;
+                }
+                if ending {
+                    // A quick flick may arrive as just a start and an end, with no sample between:
+                    // its average speed is the best estimate.
+                    let elapsed = now.saturating_sub(start).as_secs_f32();
+                    if elapsed > 0.004 && elapsed < 0.25 {
+                        let average = pan.moved / elapsed;
+                        if average.abs() > pan.velocity.abs() {
+                            pan.velocity = average;
+                        }
                     }
                 }
-                pan.last = Some(now);
                 let (from, moved, velocity) = (pan.from, pan.moved, pan.velocity);
-                if matches!(event.touch_phase, TouchPhase::Ended | TouchPhase::Cancelled) {
-                    state.pan = Pan { ignored: true, ..Default::default() };
+                if ending {
+                    state.pan = Pan { ignored: true, claimed: true, ..Default::default() };
                     state.settle(open_at, velocity);
                 } else {
                     state.follow(from + moved, open_at, velocity);
@@ -219,10 +243,10 @@ impl RenderOnce for SwipeRow {
 
         let drag_state = state.clone();
         let mouse_drag = canvas(
-            |_, _, _| {},
-            move |bounds, _, window, _| {
+            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+            move |_, hitbox, window, _| {
                 listen_for_drag(
-                    bounds,
+                    hitbox,
                     Vec::new(),
                     DragInput::Mouse,
                     drag,

@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use gpui::{
     canvas, div, prelude::*, px, Along, AnyElement, App, Axis, Bounds, CursorStyle, ElementId, EmptyView,
-    Hsla, Pixels, Point, Window,
+    Hsla, Pixels, Point, Window, HitboxBehavior
 };
 
 use crate::theme::ActiveTheme;
@@ -218,10 +218,10 @@ fn handle(
             // A finger drag turns into scrolling unless the handle claims it. Fingers get a full
             // 44pt strip; the mouse keeps the narrow one above.
             canvas(
-                |_, _, _| {},
-                move |bounds, _, window, _| {
+                |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+                move |_, hitbox, window, _| {
                     listen_for_drag(
-                        bounds,
+                        hitbox,
                         Vec::new(),
                         DragInput::Touch,
                         drag,
