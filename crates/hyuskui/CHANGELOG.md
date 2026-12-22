@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.14](https://github.com/hyuskui/ui/compare/v0.0.13...v0.0.14) - 2026-12-22
+
+### Other
+
+- cargo fmt the CLI's add check
+- Android set: seven Material 3 Expressive components on gpui-mobile
+
 ## [0.0.13](https://github.com/hyuskui/ui/compare/v0.0.12...v0.0.13) - 2026-12-20
 
 ### Other
