@@ -102,35 +102,59 @@ app.post("/billing/webhook", express.raw({ type: "application/json" }), async (r
   if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
     const session = await stripe.checkout.sessions.retrieve(event.data.object.id);
     // A free trial or a 100% coupon completes with no_payment_required; the app treats it as bought too.
-    if (session.payment_status === "paid" || session.payment_status === "no_payment_required") {
-      // grantAccess must do nothing for a payment already revoked below.
+    const subscription = idOf(session.subscription);
+    // A subscription may have lapsed by the time this event arrives; grant only while it's good.
+    const current = subscription ? await stripe.subscriptions.retrieve(subscription) : null;
+    const good = !current || current.status === "active" || current.status === "trialing";
+    if (good && (session.payment_status === "paid" || session.payment_status === "no_payment_required")) {
+      // grantAccess must do nothing for a payment or subscription already revoked below.
       await grantAccess({
         user: session.client_reference_id!,
         price: session.metadata!.price,
         session: session.id,
         paymentIntent: idOf(session.payment_intent),
-        subscription: idOf(session.subscription),
+        subscription,
       });
     }
   }
   if (event.type === "customer.subscription.updated" || event.type === "customer.subscription.deleted") {
     const sub = await stripe.subscriptions.retrieve(event.data.object.id);
-    // Keep access only while the subscription is in good standing.
+    // Keep access only while the subscription is in good standing. Store this even for a
+    // subscription not seen yet, so a checkout event that arrives later respects it.
     await setSubscriptionAccess(sub.id, sub.status === "active" || sub.status === "trialing");
   }
   if (event.type === "charge.refunded") {
     const charge = await stripe.charges.retrieve(event.data.object.id);
-    // Partial refunds keep access; a full refund takes back what this payment bought, for good.
-    if (charge.refunded) await revokePayment(idOf(charge.payment_intent)!);
+    // Partial refunds keep access; a full refund takes back what this payment bought.
+    if (charge.refunded) await takeBack(idOf(charge.payment_intent));
   }
   if (event.type === "charge.dispute.created") {
-    await revokePayment(idOf(event.data.object.payment_intent)!);
+    await takeBack(idOf(event.data.object.payment_intent));
   }
   await markHandled(event.id);
   res.sendStatus(200);
 });
 
 const idOf = (value: string | { id: string } | null) => (typeof value === "string" ? value : value?.id ?? null);
+
+// Takes back what a refunded or disputed payment bought: the one-time purchase, or the subscription
+// whose invoice it paid. Revocations are permanent, so a late event can't grant them again.
+async function takeBack(paymentIntent: string | null) {
+  if (!paymentIntent) return; // a charge made outside Checkout, so nothing this app granted
+  await revokePayment(paymentIntent);
+  const payments = await stripe.invoicePayments.list({
+    payment: { type: "payment_intent", payment_intent: paymentIntent },
+    expand: ["data.invoice"],
+  });
+  for (const payment of payments.data) {
+    const invoice = payment.invoice as Stripe.Invoice;
+    const subscription = idOf(invoice.parent?.subscription_details?.subscription ?? null);
+    if (subscription) {
+      await stripe.subscriptions.cancel(subscription);
+      await revokeSubscription(subscription);
+    }
+  }
+}
 
 app.use(express.json());
 app.use("/billing", requireUser); // sets req.user from the Authorization header
