@@ -201,6 +201,8 @@ fn main() {
     gpui_platform::application().run(|cx| {
         load_fonts(cx);
         cx.set_global(Theme::light());
+        // The gallery sells through the demo store; a real app installs StoreKit, Play Billing or Stripe.
+        ui::payments::init(ui::payments::DemoStore::new(), cx);
         #[cfg(target_os = "ios")]
         gpui_platform_ios::ios::set_status_bar_style(gpui_platform_ios::StatusBarContentStyle::Dark);
         // HYUSKUI_DEMO opens one demo at launch, for screenshots; HYUSKUI_DARK starts dark.

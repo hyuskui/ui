@@ -239,6 +239,8 @@ fn load_fonts(cx: &App) {
 fn open_gallery(cx: &mut App, start: Option<String>, dark: bool) {
     load_fonts(cx);
     cx.set_global(Theme::light());
+    // The gallery sells through the demo store; a real app installs StoreKit, Play Billing or Stripe.
+    ui::payments::init(ui::payments::DemoStore::new(), cx);
     set_system_bars(false);
     cx.open_window(WindowOptions::default(), move |window, cx| {
         cx.new(|cx| {

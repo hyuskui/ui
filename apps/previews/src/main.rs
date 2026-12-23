@@ -369,6 +369,8 @@ fn run(app: gpui::Application) {
         load_fonts(cx);
         let (name, dark) = params();
         cx.set_global(if dark { Theme::dark() } else { Theme::light() });
+        // The gallery sells through the demo store; a real app installs StoreKit, Play Billing or Stripe.
+        ui::payments::init(ui::payments::DemoStore::new(), cx);
         if name.starts_with("ios/") {
             // The docs site draws an iPhone 15 Pro's status bar and home indicator over the frame.
             cx.set_global(ios::kit::SafeAreaOverride(gpui::Edges {

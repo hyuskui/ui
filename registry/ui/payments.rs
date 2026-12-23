@@ -4,7 +4,8 @@
 //!
 //! Install a store once at startup with [`init`]. The paywall and checkout screens drive a
 //! [`PurchaseFlow`], which loads the products, buys the selected one and restores earlier
-//! purchases. Until a store is installed, [`store`] hands out a [`DemoStore`].
+//! purchases. Until a store is installed, every purchase fails as unavailable: nothing is ever
+//! granted by default. Install a [`DemoStore`] explicitly for previews and emulators.
 //!
 //! Stores report purchases that arrive outside a [`Store::purchase`] call (renewals, Ask to Buy
 //! approvals, a pending payment that went through) with [`record`], so [`owns`] stays current.
@@ -229,17 +230,42 @@ struct Payments {
 impl Global for Payments {}
 
 /// Installs the store the app sells through, such as `PlayStore`, `AppStore` or `StripeCheckout`.
+/// Starts with nothing owned, so purchases recorded through an earlier store (such as a demo
+/// store) don't carry over; restore through the new store to learn what the buyer owns.
 pub fn init(store: impl Store, cx: &mut App) {
-    let owned = cx.try_global::<Payments>().map(|payments| payments.owned.clone()).unwrap_or_default();
-    cx.set_global(Payments { store: Rc::new(store), owned });
+    cx.set_global(Payments { store: Rc::new(store), owned: BTreeSet::new() });
 }
 
-/// The installed store, or a [`DemoStore`] when none is.
+/// The installed store. Without one, a store that refuses every request as unavailable, so a
+/// missing [`init`] can never unlock anything.
 pub fn store(cx: &mut App) -> Rc<dyn Store> {
     if !cx.has_global::<Payments>() {
-        cx.set_global(Payments { store: Rc::new(DemoStore::new()), owned: BTreeSet::new() });
+        cx.set_global(Payments { store: Rc::new(NoStore), owned: BTreeSet::new() });
     }
     cx.global::<Payments>().store.clone()
+}
+
+/// What [`store`] hands out before [`init`]: it sells nothing.
+struct NoStore;
+
+impl NoStore {
+    fn refuse<T: 'static>() -> Task<Result<T, StoreError>> {
+        Task::ready(Err(StoreError::Unavailable("No store is set up in this app.".into())))
+    }
+}
+
+impl Store for NoStore {
+    fn products(&self, _: &[SharedString], _: &mut App) -> Task<Result<Vec<Product>, StoreError>> {
+        Self::refuse()
+    }
+
+    fn purchase(&self, _: &Product, _: &mut App) -> Task<Result<Outcome, StoreError>> {
+        Self::refuse()
+    }
+
+    fn restore(&self, _: &mut App) -> Task<Result<Vec<Purchase>, StoreError>> {
+        Self::refuse()
+    }
 }
 
 /// Whether the buyer owns `product_id`, as of the last purchase, restore or [`record`].
