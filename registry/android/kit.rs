@@ -143,6 +143,7 @@ pub mod text {
     pub const DISPLAY_LARGE: (f32, f32) = (57.0, 64.0);
     /// The date picker's chosen date.
     pub const HEADLINE_LARGE: (f32, f32) = (32.0, 40.0);
+    pub const HEADLINE_MEDIUM: (f32, f32) = (28.0, 36.0);
     pub const HEADLINE_SMALL: (f32, f32) = (24.0, 32.0);
     pub const TITLE_LARGE: (f32, f32) = (22.0, 28.0);
     /// Medium weight.

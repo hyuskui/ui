@@ -41,6 +41,38 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-23",
+    title: "Paywalls and Stripe checkout",
+    summary:
+      "Paywall screens for iOS and Android and a Stripe Checkout card for desktop and the web, all driven by one purchase API with a demo store.",
+    body: (
+      <>
+        <P>
+          A new <Code>payments</Code> module gives every platform the same purchase API. You install a store once,
+          and a <Code>PurchaseFlow</Code> loads the products, buys the selected one and restores earlier purchases.
+          Prices, the saving and the button label come from the store. Until real products exist, a demo store answers
+          instead: purchased, pending, cancelled, declined or offline.
+        </P>
+        <List
+          items={[
+            <>
+              <A href="/docs/android/paywall">Android Paywall</A>: a full-screen Material page with a card per plan,
+              Subscribe and Restore purchases. Back closes it.
+            </>,
+            <>
+              <A href="/docs/ios/paywall">iOS Paywall</A>: a full-screen cover with the plans in a grouped list, plus
+              Restore Purchases, Terms and Privacy links.
+            </>,
+            <>
+              <A href="/docs/components/checkout">Checkout</A>: pick a plan and see the total, pay on Stripe&apos;s
+              page, and the card waits until the payment is confirmed.
+            </>,
+          ]}
+        />
+      </>
+    ),
+  },
+  {
+    date: "2026-12-23",
     title: "Six more Android components",
     summary:
       "Six new Android components: Date Picker, Time Picker, Menu, Tooltip, Carousel and Badge. Dialog and Navigation Bar now share their surface and badges with them.",
