@@ -108,7 +108,7 @@ fn choose(checkout: &Checkout, theme: &Theme, cx: &mut App) -> impl IntoElement 
     let products = flow.products().to_vec();
     let selected = flow.selected_index();
     let chosen = flow.selected().cloned();
-    let busy = flow.busy();
+    let can_buy = flow.can_buy();
 
     let plans: AnyElement = match &status {
         Status::Loading => div()
@@ -240,8 +240,7 @@ fn choose(checkout: &Checkout, theme: &Theme, cx: &mut App) -> impl IntoElement 
                     Button::new("checkout-continue", "Continue to checkout")
                         .size(ButtonSize::Lg)
                         .full_width()
-                        // A payment still settling is money on the way; don't take it twice.
-                        .disabled(busy || chosen.is_none() || status == Status::Pending)
+                        .disabled(!can_buy)
                         .on_click(move |_, _, cx| {
                             buy.update(cx, |flow, cx| flow.buy(cx)).ok();
                         }),

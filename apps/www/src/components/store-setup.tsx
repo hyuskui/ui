@@ -93,26 +93,44 @@ const APP_ORIGINS = new Set(["https://app.example.com"]);
 const safeReturn = (url?: string) => (url && APP_ORIGINS.has(new URL(url).origin) ? url : undefined);
 
 // Stripe signs webhooks over the raw body, so this route reads it before express.json().
+// Events can arrive late, twice or out of order, so each one is only a cue: read the current state
+// from Stripe and store that.
 app.post("/billing/webhook", express.raw({ type: "application/json" }), async (req, res) => {
   const event = stripe.webhooks.constructEvent(req.body, req.header("stripe-signature")!, process.env.STRIPE_WEBHOOK_SECRET!);
+  if (await alreadyHandled(event.id)) return res.sendStatus(200);
+
   if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
-    const session = event.data.object;
+    const session = await stripe.checkout.sessions.retrieve(event.data.object.id);
     // A free trial or a 100% coupon completes with no_payment_required; the app treats it as bought too.
     if (session.payment_status === "paid" || session.payment_status === "no_payment_required") {
-      await grantAccess(session.client_reference_id!, session.metadata!.price, session.id);
+      // grantAccess must do nothing for a payment already revoked below.
+      await grantAccess({
+        user: session.client_reference_id!,
+        price: session.metadata!.price,
+        session: session.id,
+        paymentIntent: idOf(session.payment_intent),
+        subscription: idOf(session.subscription),
+      });
     }
   }
   if (event.type === "customer.subscription.updated" || event.type === "customer.subscription.deleted") {
+    const sub = await stripe.subscriptions.retrieve(event.data.object.id);
     // Keep access only while the subscription is in good standing.
-    const sub = event.data.object;
-    const good = sub.status === "active" || sub.status === "trialing";
-    await setSubscriptionAccess(sub.customer as string, sub.id, good);
+    await setSubscriptionAccess(sub.id, sub.status === "active" || sub.status === "trialing");
   }
-  if (event.type === "charge.refunded" || event.type === "charge.dispute.created") {
-    await revokeCharge(event.data.object); // the one-time purchase this charge paid for
+  if (event.type === "charge.refunded") {
+    const charge = await stripe.charges.retrieve(event.data.object.id);
+    // Partial refunds keep access; a full refund takes back what this payment bought, for good.
+    if (charge.refunded) await revokePayment(idOf(charge.payment_intent)!);
   }
+  if (event.type === "charge.dispute.created") {
+    await revokePayment(idOf(event.data.object.payment_intent)!);
+  }
+  await markHandled(event.id);
   res.sendStatus(200);
 });
+
+const idOf = (value: string | { id: string } | null) => (typeof value === "string" ? value : value?.id ?? null);
 
 app.use(express.json());
 app.use("/billing", requireUser); // sets req.user from the Authorization header
@@ -321,8 +339,8 @@ fn build_storekit(source: &Path) {
       </Steps>
       <P>
         StoreKit checks Apple&apos;s signature on each transaction before the paywall unlocks anything, and finishes it.
-        Renewals and Ask to Buy approvals that arrive later are finished too. If a server grants access, have it check the
-        transaction with the App Store Server API.
+        Renewals and Ask to Buy approvals that arrive later are finished too, and the app sees them in the next launch
+        check. If a server grants access, have it check the transaction with the App Store Server API.
       </P>
     </>
   ),

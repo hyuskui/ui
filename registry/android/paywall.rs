@@ -166,7 +166,7 @@ impl RenderOnce for Paywall {
 fn offer(paywall: &Paywall, c: &Colors, cx: &mut App) -> impl IntoElement {
     let flow = paywall.flow.read(cx);
     let status = flow.status().clone();
-    let busy = flow.busy();
+    let can_buy = flow.can_buy();
     let products = flow.products().to_vec();
     let selected = flow.selected_index();
     let store = flow.store_name();
@@ -294,7 +294,6 @@ fn offer(paywall: &Paywall, c: &Colors, cx: &mut App) -> impl IntoElement {
         },
         _ => "Subscribe".into(),
     };
-    let can_buy = chosen.is_some() && !busy;
     let buy = paywall.flow.downgrade();
     let restore = paywall.flow.downgrade();
     let note: Option<(SharedString, bool)> = match &status {

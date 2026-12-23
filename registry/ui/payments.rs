@@ -349,6 +349,9 @@ pub struct PurchaseFlow {
     selected: usize,
     status: Status,
     task: Option<Task<()>>,
+    /// A purchase finished away from the app that couldn't be confirmed yet; buying again could
+    /// charge twice.
+    unconfirmed: bool,
     _owned: Option<Subscription>,
 }
 
@@ -372,12 +375,17 @@ impl PurchaseFlow {
             selected: 0,
             status: Status::Loading,
             task: None,
+            unconfirmed: false,
             _owned: None,
         };
-        // Ownership can arrive after the plans load: the launch check, a renewal, Ask to Buy.
+        // The launch check ([`init`]) can answer after the plans load; ownership wins over any
+        // state that isn't mid-purchase. Renewals and approvals made while the app is closed show
+        // up in the next launch check.
         flow._owned = Some(cx.observe_global::<Payments>(|this, cx| {
-            if this.status == Status::Ready && this.products.iter().any(|product| owns(&product.id, cx)) {
+            let settled = matches!(this.status, Status::Ready | Status::Pending | Status::Failed(_));
+            if settled && this.products.iter().any(|product| owns(&product.id, cx)) {
                 this.status = Status::Purchased;
+                this.unconfirmed = false;
                 cx.notify();
             }
         }));
@@ -385,38 +393,18 @@ impl PurchaseFlow {
         flow
     }
 
-    /// Fetches the products again, such as after [`Status::Unavailable`].
+    /// Fetches the products again, such as after [`Status::Unavailable`]. Also finishes a purchase
+    /// the store completed away from the app ([`Store::resume`]), such as a Stripe Checkout this page
+    /// was sent back from, so the flow stays [`Status::Loading`] until it knows whether the buyer paid.
     pub fn load(&mut self, cx: &mut Context<Self>) {
         self.status = Status::Loading;
-        let task = self.store.products(&self.ids, cx);
+        let products = self.store.products(&self.ids, cx);
         self.task = Some(cx.spawn(async move |this, cx| {
-            let result = task.await;
+            let products = products.await;
+            let Ok(resume) = this.update(cx, |this, cx| this.store.resume(cx)) else { return };
+            let resumed = resume.await;
             this.update(cx, |this, cx| {
-                match result {
-                    Ok(products) if products.is_empty() => {
-                        eprintln!(
-                            "payments: {} knows none of {:?}; check the product IDs where you set them up",
-                            this.store.name(),
-                            this.ids
-                        );
-                        this.status = Status::Unavailable("These plans aren't available right now.".into());
-                    }
-                    Ok(products) => {
-                        // Start on the plan that saves the most, as paywalls usually do.
-                        this.selected = (0..products.len())
-                            .max_by_key(|&ix| saving(&products[ix], &products).unwrap_or(0))
-                            .unwrap_or(0);
-                        this.products = products;
-                        this.status = if this.products.iter().any(|product| owns(&product.id, cx)) {
-                            Status::Purchased
-                        } else {
-                            Status::Ready
-                        };
-                        this.resume(cx);
-                        return;
-                    }
-                    Err(error) => this.status = Status::Unavailable(error.to_string().into()),
-                }
+                this.finish_load(products, resumed, cx);
                 this.task = None;
                 cx.notify();
             })
@@ -425,29 +413,50 @@ impl PurchaseFlow {
         cx.notify();
     }
 
-    /// Finishes a purchase the store completed away from the app, such as a Stripe Checkout this
-    /// page was sent back from.
-    fn resume(&mut self, cx: &mut Context<Self>) {
-        let task = self.store.resume(cx);
-        self.task = Some(cx.spawn(async move |this, cx| {
-            let result = task.await;
-            this.update(cx, |this, cx| {
-                match result {
-                    None => {}
-                    Some(Ok(Outcome::Purchased(purchase))) => {
-                        record(&purchase, cx);
-                        this.status = Status::Purchased;
-                    }
-                    Some(Ok(Outcome::Pending)) => this.status = Status::Pending,
-                    Some(Ok(Outcome::Cancelled)) => {}
-                    Some(Err(error)) => this.status = Status::Failed(error.to_string().into()),
-                }
-                this.task = None;
-                cx.notify();
-            })
-            .ok();
-        }));
-        cx.notify();
+    fn finish_load(
+        &mut self,
+        products: Result<Vec<Product>, StoreError>,
+        resumed: Option<Result<Outcome, StoreError>>,
+        cx: &mut Context<Self>,
+    ) {
+        let products = match products {
+            Ok(products) if products.is_empty() => {
+                eprintln!(
+                    "payments: {} knows none of {:?}; check the product IDs where you set them up",
+                    self.store.name(),
+                    self.ids
+                );
+                self.status = Status::Unavailable("Try again later.".into());
+                return;
+            }
+            Ok(products) => products,
+            Err(error) => {
+                self.status = Status::Unavailable(error.to_string().into());
+                return;
+            }
+        };
+        // Start on the plan that saves the most, as paywalls usually do.
+        self.selected =
+            (0..products.len()).max_by_key(|&ix| saving(&products[ix], &products).unwrap_or(0)).unwrap_or(0);
+        self.products = products;
+        self.unconfirmed = false;
+        self.status = match resumed {
+            Some(Ok(Outcome::Purchased(purchase))) => {
+                record(&purchase, cx);
+                Status::Purchased
+            }
+            Some(Ok(Outcome::Pending)) => Status::Pending,
+            Some(Err(error)) => {
+                self.unconfirmed = true;
+                Status::Failed(error.to_string().into())
+            }
+            None | Some(Ok(Outcome::Cancelled)) => Status::Ready,
+        };
+        // Owning a plan already beats anything the return said.
+        if self.products.iter().any(|product| owns(&product.id, cx)) {
+            self.status = Status::Purchased;
+            self.unconfirmed = false;
+        }
     }
 
     pub fn products(&self) -> &[Product] {
@@ -476,6 +485,12 @@ impl PurchaseFlow {
         matches!(self.status, Status::Loading | Status::Purchasing | Status::Waiting | Status::Restoring)
     }
 
+    /// Whether Buy should be offered: a plan is chosen, nothing is running, and no earlier payment is
+    /// still settling or waiting to be confirmed, which buying again could charge twice.
+    pub fn can_buy(&self) -> bool {
+        self.selected().is_some() && !self.busy() && self.status != Status::Pending && !self.unconfirmed
+    }
+
     /// Whether the buyer owns any of the flow's products.
     pub fn owned(&self) -> bool {
         matches!(self.status, Status::Purchased | Status::Restored)
@@ -484,7 +499,7 @@ impl PurchaseFlow {
     pub fn select(&mut self, ix: usize, cx: &mut Context<Self>) {
         if ix < self.products.len() && !self.busy() {
             self.selected = ix;
-            if matches!(self.status, Status::Failed(_) | Status::NothingToRestore) {
+            if matches!(self.status, Status::Failed(_) | Status::NothingToRestore) && !self.unconfirmed {
                 self.status = Status::Ready;
             }
             cx.notify();
@@ -493,10 +508,10 @@ impl PurchaseFlow {
 
     /// Buys the selected product.
     pub fn buy(&mut self, cx: &mut Context<Self>) {
-        let Some(product) = self.selected().cloned() else { return };
-        if self.busy() {
+        if !self.can_buy() {
             return;
         }
+        let Some(product) = self.selected().cloned() else { return };
         self.status = if self.store.in_browser() { Status::Waiting } else { Status::Purchasing };
         let task = self.store.purchase(&product, cx);
         self.task = Some(cx.spawn(async move |this, cx| {
@@ -536,6 +551,7 @@ impl PurchaseFlow {
                             record(purchase, cx);
                         }
                         if purchases.iter().any(|purchase| ids.contains(&purchase.product_id)) {
+                            this.unconfirmed = false;
                             Status::Restored
                         } else {
                             Status::NothingToRestore

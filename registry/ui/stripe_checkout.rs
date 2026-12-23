@@ -84,6 +84,12 @@ impl StripeCheckout {
     }
 
     fn request(&self, method: Method, path: &str, body: Option<Value>, cx: &App) -> Task<Result<Value, StoreError>> {
+        let call = self.call(method, path, body, cx);
+        cx.background_spawn(async move { call.await.map_err(|failure| failure.error) })
+    }
+
+    /// Like `request`, but keeps the HTTP status of a refusal.
+    fn call(&self, method: Method, path: &str, body: Option<Value>, cx: &App) -> Task<Result<Value, Failure>> {
         let client = cx.http_client();
         let mut builder = Request::builder().method(method).uri(self.url(path));
         for (name, value) in &self.headers {
@@ -96,27 +102,43 @@ impl StripeCheckout {
             }
             None => AsyncBody::empty(),
         };
-        let request = builder.body(body);
+        let request = builder.body(body).map_err(|e| Failure { status: None, error: e.into() });
         cx.background_spawn(async move { send(client, request?).await })
     }
 }
 
-async fn send(client: Arc<dyn HttpClient>, request: Request<AsyncBody>) -> Result<Value, StoreError> {
+/// A request that failed, with the server's status when it answered.
+struct Failure {
+    status: Option<u16>,
+    error: StoreError,
+}
+
+async fn send(client: Arc<dyn HttpClient>, request: Request<AsyncBody>) -> Result<Value, Failure> {
     let offline = |e: &dyn std::fmt::Display| {
         eprintln!("Stripe checkout: {e}");
-        StoreError::Unavailable("Couldn't reach the payment server. Check your connection and try again.".into())
+        Failure {
+            status: None,
+            error: StoreError::Unavailable("Couldn't reach the payment server. Check your connection and try again.".into()),
+        }
     };
     let mut response = client.send(request).await.map_err(|e| offline(&e))?;
     let mut text = String::new();
     response.body_mut().read_to_string(&mut text).await.map_err(|e| offline(&e))?;
-    if !response.status().is_success() {
+    let status = response.status();
+    if !status.is_success() {
         // Not the body: an error page can echo tokens or customer details.
-        eprintln!("Stripe checkout: the server answered {}", response.status());
-        return Err(StoreError::Failed("The payment server couldn't start checkout. Try again.".into()));
+        eprintln!("Stripe checkout: the server answered {status}");
+        return Err(Failure {
+            status: Some(status.as_u16()),
+            error: StoreError::Failed("The payment server couldn't start checkout. Try again.".into()),
+        });
     }
     serde_json::from_str(&text).map_err(|e| {
         eprintln!("Stripe checkout: the server's answer isn't JSON ({e})");
-        StoreError::Failed("The payment server sent an answer this app can't read.".into())
+        Failure {
+            status: Some(status.as_u16()),
+            error: StoreError::Failed("The payment server sent an answer this app can't read.".into()),
+        }
     })
 }
 
@@ -162,10 +184,16 @@ impl Store for StripeCheckout {
     /// leaving the buyer on "Continue to checkout" with money on the way.
     fn resume(&self, cx: &mut App) -> Task<Option<Result<Outcome, StoreError>>> {
         let Some(session) = web::returned_session() else { return Task::ready(None) };
-        let check = self.request(Method::GET, &format!("/checkout/{session}"), None, cx);
+        let check = self.call(Method::GET, &format!("/checkout/{session}"), None, cx);
         cx.spawn(async move |_| {
             let answer = match check.await {
                 Ok(answer) => answer,
+                // Not this buyer's session, or no such session: a stale or shared link. Drop it so
+                // it can't block buying.
+                Err(Failure { status: Some(403 | 404 | 410), .. }) => {
+                    web::forget_session();
+                    return None;
+                }
                 Err(_) => {
                     return Some(Err(StoreError::Failed(
                         "Couldn't confirm your payment yet. Reload this page to check again.".into(),

@@ -201,7 +201,7 @@ fn group_fill(theme: &Theme) -> Hsla {
 fn offer(paywall: &Paywall, theme: &Theme, _window: &mut Window, cx: &mut App) -> impl IntoElement {
     let flow = paywall.flow.read(cx);
     let status = flow.status().clone();
-    let busy = flow.busy();
+    let can_buy = flow.can_buy();
     let products = flow.products().to_vec();
     let selected = flow.selected_index();
     let store = flow.store_name();
@@ -410,7 +410,7 @@ fn offer(paywall: &Paywall, theme: &Theme, _window: &mut Window, cx: &mut App) -
             Button::new("paywall-subscribe", label)
                 .size(ButtonSize::Large)
                 .full_width(true)
-                .disabled(busy || chosen.is_none())
+                .disabled(!can_buy)
                 .on_click(move |_, _, cx| {
                     buy.update(cx, |flow, cx| flow.buy(cx)).ok();
                 }),
