@@ -26,6 +26,8 @@ android {
         getByName("main") {
             jniLibs.srcDirs("src/main/jniLibs")
             java.srcDir(File(gpuiMobile, "src/android/java"))
+            // registry/android/play_billing.rs's Java helper.
+            java.srcDir("../../../../registry/android/java")
         }
     }
 
@@ -40,4 +42,7 @@ android {
 dependencies {
     // GpuiActivity holds the splash screen until the native side is up.
     implementation("androidx.core:core-splashscreen:1.0.1")
+    // Google Play Billing, for registry/android/play_billing.rs. Its manifest adds the BILLING
+    // permission.
+    implementation("com.android.billingclient:billing:9.2.1")
 }

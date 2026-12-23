@@ -306,14 +306,15 @@ fn offer(paywall: &Paywall, c: &Colors, cx: &mut App) -> impl IntoElement {
         Status::NothingToRestore => Some((format!("No earlier purchase found on {store}.").into(), false)),
         _ => None,
     };
-    let fine_print: SharedString = match chosen.as_ref().and_then(|product| product.period) {
+    // Only once there's a plan to describe; with none loaded there's nothing being billed.
+    let fine_print: Option<SharedString> = chosen.as_ref().map(|product| match product.period {
         Some(period) => format!(
             "Billed through {store}. Renews every {} until you cancel in Play Store subscriptions.",
             period.noun()
         )
         .into(),
         None => format!("Billed once through {store}.").into(),
-    };
+    });
 
     let actions = div()
         .pt(px(16.0))
@@ -357,15 +358,15 @@ fn offer(paywall: &Paywall, c: &Colors, cx: &mut App) -> impl IntoElement {
         .child(text_button("paywall-restore", "Restore purchases", c.on_surface, move |_, cx| {
             restore.update(cx, |flow, cx| flow.restore(cx)).ok();
         }))
-        .child(
+        .children(fine_print.map(|fine_print| {
             div()
                 .pt(px(4.0))
                 .px(px(8.0))
                 .type_scale(text::BODY_SMALL)
                 .text_center()
                 .text_color(c.on_surface_variant)
-                .child(fine_print),
-        );
+                .child(fine_print)
+        }));
 
     div()
         .id("paywall-scroll")

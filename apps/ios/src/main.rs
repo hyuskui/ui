@@ -202,6 +202,14 @@ fn main() {
         load_fonts(cx);
         cx.set_global(Theme::light());
         // The gallery sells through the demo store; a real app installs StoreKit, Play Billing or Stripe.
+        // HYUSKUI_STORE=appstore sends the paywall to StoreKit instead, as a real app would.
+        #[cfg(target_os = "ios")]
+        if std::env::var("HYUSKUI_STORE").as_deref() == Ok("appstore") {
+            ui::payments::init(ios::storekit::AppStore::new(), cx);
+        } else {
+            ui::payments::init(ui::payments::DemoStore::new(), cx);
+        }
+        #[cfg(not(target_os = "ios"))]
         ui::payments::init(ui::payments::DemoStore::new(), cx);
         #[cfg(target_os = "ios")]
         gpui_platform_ios::ios::set_status_bar_style(gpui_platform_ios::StatusBarContentStyle::Dark);

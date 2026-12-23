@@ -33,6 +33,11 @@ fn main() {
         }
     }
 
+    // registry/ios/storekit.rs calls StoreKit 2 through a Swift file; build it for iOS targets only.
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
+        build_storekit(&registry.join("ios/swift/HyuskuiStoreKit.swift"));
+    }
+
     let mut out = String::new();
     out.push_str(&format!(
         "#[path = {:?}]\npub mod theme;\n\n",
@@ -195,4 +200,61 @@ fn demo_fn(source: &str) -> Option<(String, bool)> {
     let name = rest.split('(').next()?.trim().to_string();
     let args = rest.split('(').nth(1)?.split(')').next()?.trim();
     Some((name, !args.is_empty()))
+}
+
+/// Compiles the StoreKit 2 shim into a static library and links it with the Swift runtime.
+fn build_storekit(source: &Path) {
+    use std::process::Command;
+    println!("cargo:rerun-if-changed={}", source.display());
+    println!("cargo:rerun-if-env-changed=IPHONEOS_DEPLOYMENT_TARGET");
+    let target = env::var("TARGET").unwrap();
+    let simulator = target.ends_with("-sim") || target.starts_with("x86_64");
+    let sdk = if simulator { "iphonesimulator" } else { "iphoneos" };
+    let arch = if target.starts_with("x86_64") {
+        "x86_64"
+    } else {
+        "arm64"
+    };
+    let os = env::var("IPHONEOS_DEPLOYMENT_TARGET").unwrap_or_else(|_| "15.0".into());
+    let swift_target = format!("{arch}-apple-ios{os}{}", if simulator { "-simulator" } else { "" });
+    let run = |cmd: &mut Command| {
+        let out = cmd.output().unwrap_or_else(|e| panic!("{cmd:?}: {e}"));
+        assert!(
+            out.status.success(),
+            "{cmd:?} failed:\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    };
+    let sdk_path = run(Command::new("xcrun").args(["--sdk", sdk, "--show-sdk-path"]));
+    let swiftc = run(Command::new("xcrun").args(["--sdk", sdk, "--find", "swiftc"]));
+    let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
+    run(Command::new(&swiftc)
+        .args([
+            "-parse-as-library",
+            "-swift-version",
+            "5",
+            "-O",
+            "-emit-library",
+            "-static",
+        ])
+        .args([
+            "-module-name",
+            "HyuskuiStoreKit",
+            "-target",
+            &swift_target,
+            "-sdk",
+            &sdk_path,
+        ])
+        .arg(source)
+        .arg("-o")
+        .arg(out_dir.join("libhyuskui_storekit.a")));
+    // The Swift runtime ships in iOS; the toolchain holds the back-deployment shims it may need.
+    let toolchain = Path::new(&swiftc).parent().unwrap().join("../lib/swift").join(sdk);
+    println!("cargo:rustc-link-search=native={}", out_dir.display());
+    println!("cargo:rustc-link-search=native={}", toolchain.display());
+    println!("cargo:rustc-link-search=native={sdk_path}/usr/lib/swift");
+    println!("cargo:rustc-link-lib=static=hyuskui_storekit");
+    println!("cargo:rustc-link-lib=framework=StoreKit");
+    println!("cargo:rustc-link-lib=dylib=swiftCore");
 }

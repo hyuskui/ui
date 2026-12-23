@@ -378,11 +378,14 @@ fn offer(paywall: &Paywall, theme: &Theme, _window: &mut Window, cx: &mut App) -
         Status::NothingToRestore => Some((format!("No purchases to restore on {store}.").into(), false)),
         _ => None,
     };
-    let fine_print = if chosen.as_ref().is_some_and(|product| product.period.is_some()) {
-        "Charged to your Apple Account. Renews automatically unless canceled at least 24 hours before the end of the period."
-    } else {
-        "Charged once to your Apple Account."
-    };
+    // Only once there's a plan to describe; with none loaded there's nothing being charged.
+    let fine_print = chosen.as_ref().map(|product| {
+        if product.period.is_some() {
+            "Charged to your Apple Account. Renews automatically unless canceled at least 24 hours before the end of the period."
+        } else {
+            "Charged once to your Apple Account."
+        }
+    });
 
     let mut links = div().flex().justify_center().gap(px(20.0)).child(link(
         "paywall-restore",
@@ -422,15 +425,15 @@ fn offer(paywall: &Paywall, theme: &Theme, _window: &mut Window, cx: &mut App) -
             )
         })
         .child(links)
-        .child(
+        .children(fine_print.map(|fine_print| {
             div()
                 .px(px(12.0))
                 .text_size(px(text::CAPTION))
                 .line_height(px(16.0))
                 .text_center()
                 .text_color(theme.muted_foreground)
-                .child(fine_print),
-        );
+                .child(fine_print)
+        }));
 
     div()
         .id("paywall-scroll")

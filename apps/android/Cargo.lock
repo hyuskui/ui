@@ -1464,10 +1464,13 @@ version = "0.1.0"
 dependencies = [
  "android-activity",
  "android_logger",
+ "futures",
  "gpui",
  "gpui-mobile",
  "hyuskui-qrcode",
+ "jni 0.22.5",
  "log",
+ "serde_json",
 ]
 
 [[package]]

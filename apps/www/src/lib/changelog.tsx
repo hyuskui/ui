@@ -40,6 +40,42 @@ function List({ items }: { items: React.ReactNode[] }) {
 
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-24",
+    title: "StoreKit, Play Billing and Stripe behind the paywalls",
+    summary:
+      "The paywalls and checkout card now sell for real: StoreKit 2 on iOS, Google Play Billing 9 on Android and Stripe Checkout on desktop and the web, each a store you install with one line.",
+    body: (
+      <>
+        <P>
+          Each store plugs into the same purchase API as the demo store, so the screens don&apos;t change. Install the
+          one for your platform at startup and the paywall loads its real prices, opens the store&apos;s own purchase
+          sheet and restores what the buyer owns.
+        </P>
+        <List
+          items={[
+            <>
+              <A href="/docs/ios/storekit">StoreKit</A>: StoreKit 2 through a small Swift file your build script
+              compiles. It verifies and finishes transactions, including renewals that arrive later.
+            </>,
+            <>
+              <A href="/docs/android/play-billing">Play Billing</A>: Google Play Billing Library 9.2.1 through a Java
+              helper and JNI. It acknowledges purchases so Play doesn&apos;t refund them.
+            </>,
+            <>
+              <A href="/docs/components/stripe-checkout">Stripe Checkout</A>: talks to your server, never to Stripe with a
+              key. Desktop opens Checkout in the browser and waits; the web goes to Checkout and comes back paid. The page
+              includes a server with the webhook that grants access.
+            </>,
+          ]}
+        />
+        <P>
+          Each page also says what to set up in App Store Connect, the Play Console or Stripe before purchases go through.
+          The paywalls now hide their billing fine print until a plan has loaded.
+        </P>
+      </>
+    ),
+  },
+  {
     date: "2026-12-23",
     title: "Paywalls and Stripe checkout",
     summary:

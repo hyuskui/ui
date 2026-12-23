@@ -18,9 +18,14 @@ path = "src/lib.rs"
 gpui = { version = "=0.3.0", default-features = false }
 # registry/ui/qr_code.rs encodes with hyuskui's own QR crate.
 hyuskui-qrcode = { path = "../../crates/hyuskui-qrcode" }
+# registry/ui/stripe_checkout.rs reads its server's JSON answers.
+futures = "0.3"
+serde_json = "1"
 log = "0.4"
 
 [target.'cfg(target_os = "android")'.dependencies]
 gpui-mobile = { git = "https://github.com/itsbalamurali/gpui-mobile", rev = "a6d4262a4d2b5cb75faf609b9e325e4df08f78c4", default-features = false }
 android_logger = "0.15"
 android-activity = { version = "0.6.1", features = ["native-activity"] }
+# registry/android/play_billing.rs calls its Java helper through JNI, the version gpui-mobile uses.
+jni = "0.22"

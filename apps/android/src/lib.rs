@@ -239,7 +239,15 @@ fn load_fonts(cx: &App) {
 fn open_gallery(cx: &mut App, start: Option<String>, dark: bool) {
     load_fonts(cx);
     cx.set_global(Theme::light());
-    // The gallery sells through the demo store; a real app installs StoreKit, Play Billing or Stripe.
+    // The gallery sells through the demo store. `adb shell setprop debug.hyuskui.store play` sends
+    // the paywall to Google Play Billing instead, as a real app would.
+    #[cfg(target_os = "android")]
+    if property("debug.hyuskui.store").as_deref() == Some("play") {
+        ui::payments::init(android::play_billing::PlayStore::new(), cx);
+    } else {
+        ui::payments::init(ui::payments::DemoStore::new(), cx);
+    }
+    #[cfg(not(target_os = "android"))]
     ui::payments::init(ui::payments::DemoStore::new(), cx);
     set_system_bars(false);
     cx.open_window(WindowOptions::default(), move |window, cx| {
@@ -289,23 +297,26 @@ fn android_main(app: android_activity::AndroidApp) {
     gpui::Application::with_platform(platform.into_rc()).run(move |cx: &mut App| open_gallery(cx, start, dark));
 }
 
+/// A system property, as `adb shell setprop` sets it.
+#[cfg(target_os = "android")]
+fn property(name: &str) -> Option<String> {
+    unsafe extern "C" {
+        fn __system_property_get(name: *const std::ffi::c_char, value: *mut std::ffi::c_char) -> i32;
+    }
+    let name = std::ffi::CString::new(name).ok()?;
+    // PROP_VALUE_MAX
+    let mut value = [0 as std::ffi::c_char; 92];
+    let len = unsafe { __system_property_get(name.as_ptr(), value.as_mut_ptr()) };
+    let value = unsafe { std::ffi::CStr::from_ptr(value.as_ptr()) }
+        .to_string_lossy()
+        .into_owned();
+    (len > 0 && !value.is_empty()).then_some(value)
+}
+
 /// The demo to open at launch and the theme, from the `debug.hyuskui.demo` and `debug.hyuskui.dark`
 /// system properties that run-emulator.sh sets.
 #[cfg(target_os = "android")]
 fn launch_extras(_app: &android_activity::AndroidApp) -> (Option<String>, bool) {
-    fn property(name: &str) -> Option<String> {
-        unsafe extern "C" {
-            fn __system_property_get(name: *const std::ffi::c_char, value: *mut std::ffi::c_char) -> i32;
-        }
-        let name = std::ffi::CString::new(name).ok()?;
-        // PROP_VALUE_MAX
-        let mut value = [0 as std::ffi::c_char; 92];
-        let len = unsafe { __system_property_get(name.as_ptr(), value.as_mut_ptr()) };
-        let value = unsafe { std::ffi::CStr::from_ptr(value.as_ptr()) }
-            .to_string_lossy()
-            .into_owned();
-        (len > 0 && !value.is_empty()).then_some(value)
-    }
     let dark = property("debug.hyuskui.dark").is_some_and(|value| matches!(value.as_str(), "1" | "true"));
     (property("debug.hyuskui.demo"), dark)
 }

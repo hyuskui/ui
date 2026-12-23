@@ -11,6 +11,7 @@ import { GpuiPreview } from "@/components/gpui-preview";
 import { InstallTabs } from "@/components/install-tabs";
 import { PlatformTabs } from "@/components/platform-tabs";
 import { StarNote } from "@/components/star-note";
+import { StoreSetup } from "@/components/store-setup";
 import { pageMetadata } from "@/lib/metadata";
 import { componentHref, componentSlug, isComponentPage } from "@/lib/registry-types";
 
@@ -39,7 +40,10 @@ export default async function ComponentPage({ params }: PageProps<"/docs/compone
   return (
     <DocsPage href={componentHref(item.name)} title={item.title} description={item.description}>
       <PlatformTabs />
-      <ComponentPreview preview={<GpuiPreview name={item.name} height={item.height} />} code={<CodeBlock code={example} className="rounded-none border-0" />} />
+      {/* Payment stores have nothing to look at; their pages show setup instead. */}
+      {example && (
+        <ComponentPreview preview={<GpuiPreview name={item.name} height={item.height} />} code={<CodeBlock code={example} className="rounded-none border-0" />} />
+      )}
 
       <H2>Installation</H2>
       <InstallTabs
@@ -97,6 +101,8 @@ export default async function ComponentPage({ params }: PageProps<"/docs/compone
 
       <H2>Usage</H2>
       <CodeBlock code={`use crate::ui::${item.name}::*;`} />
+
+      <StoreSetup name={item.name} files={item.files} />
 
       {item.examples && item.examples.length > 0 && (
         <>

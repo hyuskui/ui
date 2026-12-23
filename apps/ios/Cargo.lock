@@ -2019,10 +2019,12 @@ dependencies = [
 name = "hyuskui-ios"
 version = "0.1.0"
 dependencies = [
+ "futures",
  "gpui",
  "gpui_platform",
  "gpui_platform_ios",
  "hyuskui-qrcode",
+ "serde_json",
 ]
 
 [[package]]

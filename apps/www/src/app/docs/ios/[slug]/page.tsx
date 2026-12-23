@@ -7,6 +7,7 @@ import { CodeBlock, InlineCommand } from "@/components/code-block";
 import { Code, DocsPage, H2, P } from "@/components/docs-page";
 import { IosPreview, IosScreenshot } from "@/components/ios-preview";
 import { StarNote } from "@/components/star-note";
+import { StoreSetup } from "@/components/store-setup";
 import { pageMetadata } from "@/lib/metadata";
 import { iosHref, iosSlug, isIosPage } from "@/lib/registry-types";
 
@@ -54,35 +55,59 @@ export default async function IosComponentPage({ params }: PageProps<"/docs/ios/
 
   return (
     <DocsPage href={iosHref(item.name)} title={item.title} description={item.description}>
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap justify-center gap-6 rounded-xl border bg-muted/30 px-4 py-8">
-          <figure className="flex flex-col items-center gap-3">
-            <IosPreview name={item.name} />
-            <figcaption className="text-xs text-muted-foreground">Live, in your browser</figcaption>
-          </figure>
-          <figure className="flex flex-col items-center gap-3">
-            <IosScreenshot slug={slug} alt={`${item.title} in the iOS Simulator`} />
-            <figcaption className="text-xs text-muted-foreground">iOS Simulator, iPhone 15 Pro</figcaption>
-          </figure>
+      {/* Payment stores have nothing to look at; their pages show setup instead. */}
+      {example && (
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap justify-center gap-6 rounded-xl border bg-muted/30 px-4 py-8">
+            <figure className="flex flex-col items-center gap-3">
+              <IosPreview name={item.name} />
+              <figcaption className="text-xs text-muted-foreground">Live, in your browser</figcaption>
+            </figure>
+            <figure className="flex flex-col items-center gap-3">
+              <IosScreenshot slug={slug} alt={`${item.title} in the iOS Simulator`} />
+              <figcaption className="text-xs text-muted-foreground">iOS Simulator, iPhone 15 Pro</figcaption>
+            </figure>
+          </div>
+          {note && <P>{note}</P>}
         </div>
-        {note && <P>{note}</P>}
-      </div>
+      )}
 
       <H2>Installation</H2>
       <InlineCommand command={`cargo hyuskui add ios/${slug}`} />
       <P>
-        Copies <Code>src/ios/{moduleName}.rs</Code> and the shared <Code>src/ios/kit.rs</Code> into your project, along
-        with the theme{item.dependencies.includes("icons") ? " and icons" : ""}, and registers the modules in{" "}
-        <Code>src/ios/mod.rs</Code>.
+        Copies{" "}
+        {item.files.map((file, i) => (
+          <span key={file.path}>
+            {i > 0 && (i === item.files.length - 1 ? " and " : ", ")}
+            <Code>src/{file.path}</Code>
+          </span>
+        ))}
+        {item.dependencies.includes("ios/kit") ? (
+          <>
+            {" "}and the shared <Code>src/ios/kit.rs</Code> into your project, along with the theme
+            {item.dependencies.includes("icons") ? " and icons" : ""}
+          </>
+        ) : (
+          <>
+            {" "}into your project, along with the purchase API in <Code>src/ui/payments.rs</Code>
+          </>
+        )}
+        , and registers the modules in <Code>src/ios/mod.rs</Code>.
       </P>
       <StarNote />
 
       <H2>Usage</H2>
       <CodeBlock code={`use crate::ios::${moduleName}::*;`} />
-      <CodeBlock code={stripHeader(example)} title="Example" />
+      {example ? (
+        <>
+          <CodeBlock code={stripHeader(example)} title="Example" />
 
-      <H2>Source</H2>
-      <CodeBlock code={source.content} title={`src/ios/${moduleName}.rs`} />
+          <H2>Source</H2>
+          <CodeBlock code={source.content} title={`src/ios/${moduleName}.rs`} />
+        </>
+      ) : (
+        <StoreSetup name={item.name} files={item.files} />
+      )}
 
       <ApiReference api={item.api} />
     </DocsPage>

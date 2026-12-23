@@ -2435,6 +2435,7 @@ dependencies = [
  "hyuskui-qrcode",
  "js-sys",
  "log",
+ "serde_json",
  "wasm-bindgen",
  "web-sys",
 ]
