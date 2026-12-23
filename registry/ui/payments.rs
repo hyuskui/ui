@@ -485,10 +485,15 @@ impl PurchaseFlow {
         matches!(self.status, Status::Loading | Status::Purchasing | Status::Waiting | Status::Restoring)
     }
 
-    /// Whether Buy should be offered: a plan is chosen, nothing is running, and no earlier payment is
-    /// still settling or waiting to be confirmed, which buying again could charge twice.
+    /// Whether Buy should be offered: a plan is chosen, nothing is running, the buyer doesn't own a
+    /// plan here already, and no earlier payment is still settling or waiting to be confirmed. Any of
+    /// those could charge twice.
     pub fn can_buy(&self) -> bool {
-        self.selected().is_some() && !self.busy() && self.status != Status::Pending && !self.unconfirmed
+        self.selected().is_some()
+            && !self.busy()
+            && !self.owned()
+            && self.status != Status::Pending
+            && !self.unconfirmed
     }
 
     /// Whether the buyer owns any of the flow's products.
