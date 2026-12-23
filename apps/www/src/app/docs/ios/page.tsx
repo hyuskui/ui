@@ -11,7 +11,10 @@ const description = "Components built for iPhone: tab bars, navigation stacks, s
 
 export const metadata: Metadata = pageMetadata({ title: "iOS", description, path: "/docs/ios" });
 
-const components = registry.filter(isIosPage);
+const all = registry.filter(isIosPage);
+// Store integrations have no screen of their own, so they get a link instead of a screenshot.
+const components = all.filter((item) => item.example);
+const integrations = all.filter((item) => !item.example);
 
 export default function IosPage() {
   return (
@@ -47,6 +50,20 @@ export default function IosPage() {
           );
         })}
       </div>
+
+      {integrations.length > 0 && (
+        <P>
+          {integrations.map((item, i) => (
+            <span key={item.name}>
+              {i > 0 && ", "}
+              <Link href={iosHref(item.name)} className="font-medium underline underline-offset-4">
+                {item.title}
+              </Link>
+            </span>
+          ))}{" "}
+          connects the Paywall to the App Store, and has no screen of its own.
+        </P>
+      )}
 
       <H2>Installation</H2>
       <P>Add one with the CLI. Every iOS component also brings the shared kit it builds on.</P>

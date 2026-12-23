@@ -12,7 +12,10 @@ const description =
 
 export const metadata: Metadata = pageMetadata({ title: "Android", description, path: "/docs/android" });
 
-const components = registry.filter(isAndroidPage);
+const all = registry.filter(isAndroidPage);
+// Store integrations have no screen of their own, so they get a link instead of a screenshot.
+const components = all.filter((item) => item.example);
+const integrations = all.filter((item) => !item.example);
 
 function A({ href, children }: { href: string; children: React.ReactNode }) {
   return (
@@ -60,6 +63,20 @@ export default function AndroidPage() {
           );
         })}
       </div>
+
+      {integrations.length > 0 && (
+        <P>
+          {integrations.map((item, i) => (
+            <span key={item.name}>
+              {i > 0 && ", "}
+              <Link href={androidHref(item.name)} className="font-medium underline underline-offset-4">
+                {item.title}
+              </Link>
+            </span>
+          ))}{" "}
+          connects the Paywall to Google Play, and has no screen of its own.
+        </P>
+      )}
 
       <H2>GPUI on Android</H2>
       <P>

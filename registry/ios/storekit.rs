@@ -55,11 +55,6 @@ impl Store for AppStore {
             let mut products: Vec<Product> = rows.iter().filter_map(|row| product(row)).collect();
             // StoreKit returns products in no particular order; keep the order the app asked for.
             products.sort_by_key(|p| order.iter().position(|id| *id == p.id).unwrap_or(usize::MAX));
-            if products.is_empty() && !order.is_empty() {
-                return Err(StoreError::Unavailable(
-                    "The App Store didn't find these plans. Check the product IDs in App Store Connect.".into(),
-                ));
-            }
             Ok(products)
         })
     }
@@ -84,14 +79,13 @@ impl Store for AppStore {
 
     fn restore(&self, cx: &mut App) -> Task<Result<Vec<Purchase>, StoreError>> {
         // Restore runs on a tap of Restore Purchases, the one time Apple wants AppStore.sync().
-        let request = unsafe { hyuskui_storekit_restore(true) };
-        cx.spawn(async move |cx: &mut AsyncApp| {
-            let (status, rows) = answer(request, cx).await?;
-            if status == "cancelled" {
-                return Ok(Vec::new());
-            }
-            Ok(rows.iter().filter_map(|row| purchase(row)).collect())
-        })
+        entitlements(true, cx)
+    }
+
+    fn owned(&self, cx: &mut App) -> Task<Result<Vec<Purchase>, StoreError>> {
+        // At launch: what this device already knows, with no sign-in sheet. This also starts
+        // listening for renewals and Ask to Buy approvals.
+        entitlements(false, cx)
     }
 
     fn manage(&self, _cx: &mut App) {
@@ -101,6 +95,17 @@ impl Store for AppStore {
     fn name(&self) -> &'static str {
         "the App Store"
     }
+}
+
+fn entitlements(sync: bool, cx: &mut App) -> Task<Result<Vec<Purchase>, StoreError>> {
+    let request = unsafe { hyuskui_storekit_restore(sync) };
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let (status, rows) = answer(request, cx).await?;
+        if status == "cancelled" {
+            return Ok(Vec::new());
+        }
+        Ok(rows.iter().filter_map(|row| purchase(row)).collect())
+    })
 }
 
 fn c_string(s: &str) -> CString {

@@ -37,6 +37,50 @@ export function StoreSetup({ name, files }: { name: string; files: File[] }) {
   );
 }
 
+const UREQ_CLIENT = `use std::io::Read;
+
+use futures::{AsyncReadExt, future::BoxFuture};
+use gpui::http_client::{AsyncBody, HttpClient, Request, Response, Url, http::HeaderValue};
+
+pub struct UreqClient;
+
+impl HttpClient for UreqClient {
+    fn user_agent(&self) -> Option<&HeaderValue> {
+        None
+    }
+
+    fn proxy(&self) -> Option<&Url> {
+        None
+    }
+
+    fn send(&self, request: Request<AsyncBody>) -> BoxFuture<'static, anyhow::Result<Response<AsyncBody>>> {
+        let (tx, rx) = futures::channel::oneshot::channel();
+        std::thread::spawn(move || {
+            tx.send(send_blocking(request)).ok();
+        });
+        Box::pin(async move { rx.await? })
+    }
+}
+
+fn send_blocking(request: Request<AsyncBody>) -> anyhow::Result<Response<AsyncBody>> {
+    let (parts, mut body) = request.into_parts();
+    let mut bytes = Vec::new();
+    futures::executor::block_on(body.read_to_end(&mut bytes))?;
+    let mut call = ureq::request(parts.method.as_str(), &parts.uri.to_string());
+    for (name, value) in &parts.headers {
+        call = call.set(name.as_str(), value.to_str()?);
+    }
+    // ureq reports 4xx and 5xx as errors; hand them back as responses like any other.
+    let response = match call.send_bytes(&bytes) {
+        Ok(response) | Err(ureq::Error::Status(_, response)) => response,
+        Err(error) => return Err(error.into()),
+    };
+    let status = response.status();
+    let mut out = Vec::new();
+    response.into_reader().read_to_end(&mut out)?;
+    Ok(Response::builder().status(status).body(AsyncBody::from(out))?)
+}`;
+
 const SERVER = `import express from "express";
 import Stripe from "stripe";
 
@@ -53,9 +97,20 @@ app.post("/billing/webhook", express.raw({ type: "application/json" }), async (r
   const event = stripe.webhooks.constructEvent(req.body, req.header("stripe-signature")!, process.env.STRIPE_WEBHOOK_SECRET!);
   if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
     const session = event.data.object;
-    if (session.payment_status === "paid") await grantAccess(session.client_reference_id!, session.id);
+    // A free trial or a 100% coupon completes with no_payment_required; the app treats it as bought too.
+    if (session.payment_status === "paid" || session.payment_status === "no_payment_required") {
+      await grantAccess(session.client_reference_id!, session.metadata!.price, session.id);
+    }
   }
-  if (event.type === "customer.subscription.deleted") await revokeAccess(event.data.object.customer as string);
+  if (event.type === "customer.subscription.updated" || event.type === "customer.subscription.deleted") {
+    // Keep access only while the subscription is in good standing.
+    const sub = event.data.object;
+    const good = sub.status === "active" || sub.status === "trialing";
+    await setSubscriptionAccess(sub.customer as string, sub.id, good);
+  }
+  if (event.type === "charge.refunded" || event.type === "charge.dispute.created") {
+    await revokeCharge(event.data.object); // the one-time purchase this charge paid for
+  }
   res.sendStatus(200);
 });
 
@@ -126,9 +181,9 @@ crate::ui::payments::init(DemoStore::new(), cx);`}
       />
       <P>
         If nothing is installed, every purchase fails with &quot;No store is set up in this app&quot;, so a missing line
-        never unlocks anything. <Code>payments::owns(id, cx)</Code> answers whether the buyer has a product; it starts
-        empty each launch, so call <Code>restore</Code> on a flow, or check with your server, to learn what they bought
-        before.
+        never unlocks anything. <Code>payments::owns(id, cx)</Code> answers whether the buyer has a product. At launch{" "}
+        <Code>init</Code> asks the store quietly what the buyer already owns, with no sign-in sheet, and an open paywall
+        switches to the subscribed state when the answer arrives.
       </P>
       <P>
         The stores: <Link href="/docs/ios/storekit" className={link}>StoreKit</Link>,{" "}
@@ -179,7 +234,8 @@ dependencies {
           <CodeBlock code={`crate::ui::payments::init(crate::android::play_billing::PlayStore::new(), cx);`} />
           <P>
             Product IDs are your subscription and one-time product IDs from the Play Console. Each subscription sells its
-            base plan, at the price Play formats for the buyer.
+            base plan, at the price Play formats for the buyer. Purchases are never consumed, so sell subscriptions and
+            one-time unlocks; consumables such as coin packs aren&apos;t supported.
           </P>
         </Step>
         <Step title="Test it">
@@ -251,8 +307,9 @@ fn build_storekit(source: &Path) {
         <Step title="Install the store">
           <CodeBlock code={`crate::ui::payments::init(crate::ios::storekit::AppStore::new(), cx);`} />
           <P>
-            Product IDs are the ones you set up in App Store Connect. Restore Purchases calls <Code>AppStore.sync()</Code>,
-            which Apple asks apps to do only when the buyer taps it, as the paywall does.
+            Product IDs are the ones you set up in App Store Connect. Sell subscriptions and non-consumables; consumables
+            aren&apos;t supported. At launch the store reads what this device already knows; Restore Purchases calls{" "}
+            <Code>AppStore.sync()</Code>, which Apple asks apps to do only when the buyer taps it.
           </P>
         </Step>
         <Step title="Test it">
@@ -284,8 +341,11 @@ fn build_storekit(source: &Path) {
           <P>
             Requests go through <Code>cx.http_client()</Code>. On the web, install{" "}
             <Code>gpui_platform_web::FetchHttpClient</Code> with <Code>Application::with_http_client</Code>. On desktop,
-            GPUI has none by default, so install any <Code>http_client::HttpClient</Code> the same way.
+            GPUI has none by default; this one runs each request on its own thread with <Code>ureq</Code> (add{" "}
+            <Code>ureq = &quot;2&quot;</Code>, <Code>futures</Code> and <Code>anyhow</Code>):
           </P>
+          <CodeBlock title="src/http.rs" code={UREQ_CLIENT} />
+          <CodeBlock code={`gpui_platform::application().with_http_client(std::sync::Arc::new(http::UreqClient)).run(|cx| { /* ... */ });`} />
         </Step>
         <Step title="Install the store">
           <CodeBlock

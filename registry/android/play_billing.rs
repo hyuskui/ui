@@ -77,6 +77,8 @@ impl Store for PlayStore {
         })
     }
 
+    /// Also acknowledges anything bought but not yet acknowledged, such as a pending payment that
+    /// cleared while the app was closed, which [`crate::ui::payments::init`] runs at launch.
     fn restore(&self, cx: &mut App) -> Task<Result<Vec<Purchase>, StoreError>> {
         let request = start(jni::jni_str!("restore"), &jni::jni_sig!("(Landroid/app/Activity;)I"), &[]);
         cx.spawn(async move |cx: &mut AsyncApp| {
@@ -197,16 +199,18 @@ fn purchase(row: &[String]) -> Option<Purchase> {
 fn error(code: i32, detail: &str) -> StoreError {
     log::warn!("Play Billing answered {code}: {detail}");
     match code {
-        // BILLING_UNAVAILABLE, SERVICE_UNAVAILABLE, SERVICE_DISCONNECTED, FEATURE_NOT_SUPPORTED
-        3 | 2 | -1 | -2 => StoreError::Unavailable(
-            "Sign in to the Play Store on this device and try again.".into(),
-        ),
+        // BILLING_UNAVAILABLE: no Play account on the device, or Play can't bill in this country.
+        3 => StoreError::Unavailable("Sign in to the Play Store on this device and try again.".into()),
+        // SERVICE_UNAVAILABLE, SERVICE_DISCONNECTED, NETWORK_ERROR
+        2 | -1 | 12 => {
+            StoreError::Unavailable("Couldn't reach Google Play. Check your connection and try again.".into())
+        }
+        // FEATURE_NOT_SUPPORTED
+        -2 => StoreError::Unavailable("This device's Play Store can't sell subscriptions.".into()),
         // ITEM_ALREADY_OWNED
         7 => StoreError::Failed("You already own this. Tap Restore purchases.".into()),
         // ITEM_UNAVAILABLE
         4 => StoreError::Failed("This plan isn't for sale right now.".into()),
-        // NETWORK_ERROR
-        12 => StoreError::Failed("Couldn't reach Google Play. Check your connection and try again.".into()),
         // DEVELOPER_ERROR, ERROR and the rest
         _ => StoreError::Failed("Google Play couldn't finish the purchase. Try again.".into()),
     }

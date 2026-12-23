@@ -269,27 +269,21 @@ public final class HyuskuiPlayBilling {
             if (id != 0) answer(id, "cancelled\n");
             return;
         }
-        acknowledge(purchase, new Runnable() {
-            @Override public void run() {
-                if (id != 0) answer(id, "purchased\n" + record(purchase) + "\n");
-            }
-        }, id);
+        // The buyer has paid: say so now. If acknowledging fails, the launch check (restore)
+        // tries again before Play's three days are up.
+        if (id != 0) answer(id, "purchased\n" + record(purchase) + "\n");
+        acknowledge(purchase);
     }
 
     /** Play refunds purchases that aren't acknowledged within three days. */
-    private static void acknowledge(Purchase purchase, final Runnable then, final int id) {
-        if (purchase.isAcknowledged()) {
-            then.run();
-            return;
-        }
+    private static void acknowledge(Purchase purchase) {
+        if (purchase.isAcknowledged()) return;
         AcknowledgePurchaseParams params = AcknowledgePurchaseParams.newBuilder()
             .setPurchaseToken(purchase.getPurchaseToken())
             .build();
         client.acknowledgePurchase(params, result -> {
-            if (result.getResponseCode() == BillingClient.BillingResponseCode.OK) {
-                then.run();
-            } else if (id != 0) {
-                answer(id, error(result));
+            if (result.getResponseCode() != BillingClient.BillingResponseCode.OK) {
+                android.util.Log.w("HyuskuiPlayBilling", "acknowledge failed: " + result.getResponseCode());
             }
         });
     }
@@ -304,7 +298,7 @@ public final class HyuskuiPlayBilling {
             for (Purchase p : purchases) {
                 if (p.getPurchaseState() != Purchase.PurchaseState.PURCHASED) continue;
                 // Acknowledge anything a crash or a cleared pending payment left behind.
-                acknowledge(p, new Runnable() { @Override public void run() {} }, 0);
+                acknowledge(p);
                 out.append(record(p)).append('\n');
             }
             if (type.equals(BillingClient.ProductType.SUBS)) {

@@ -51,7 +51,10 @@ private func listenForUpdates() {
     if updates != nil { return }
     updates = Task.detached {
         for await result in Transaction.updates {
-            if case .verified(let transaction) = result {
+            // A consumable finished here would be paid for and never delivered, since nothing
+            // tells the app about it; leave those unfinished. This store sells subscriptions and
+            // one-time unlocks, which entitlements pick up.
+            if case .verified(let transaction) = result, transaction.productType != .consumable {
                 await transaction.finish()
             }
         }

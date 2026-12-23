@@ -18,7 +18,7 @@ use std::{
     time::Duration,
 };
 
-use gpui::{App, Context, Global, SharedString, Task};
+use gpui::{App, Context, Global, SharedString, Subscription, Task};
 
 /// How often a subscription renews.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -201,8 +201,22 @@ pub trait Store: 'static {
     /// Buys `product`, showing the store's own purchase sheet or payment page.
     fn purchase(&self, product: &Product, cx: &mut App) -> Task<Result<Outcome, StoreError>>;
 
-    /// Everything the signed-in buyer owns now: active subscriptions and one-time purchases.
+    /// Everything the signed-in buyer owns now: active subscriptions and one-time purchases. Runs
+    /// when the buyer taps Restore, so a store may ask them to sign in.
     fn restore(&self, cx: &mut App) -> Task<Result<Vec<Purchase>, StoreError>>;
+
+    /// What the buyer owns, checked quietly at launch by [`init`]: no sign-in sheet, nothing the
+    /// buyer has to tap. Stores also finish any purchase left half done here, such as one Play
+    /// hasn't had acknowledged. Defaults to [`Store::restore`].
+    fn owned(&self, cx: &mut App) -> Task<Result<Vec<Purchase>, StoreError>> {
+        self.restore(cx)
+    }
+
+    /// A purchase that finished away from the app, such as Stripe sending the buyer back to this
+    /// page. [`PurchaseFlow`] asks once it has loaded.
+    fn resume(&self, _cx: &mut App) -> Task<Option<Result<Outcome, StoreError>>> {
+        Task::ready(None)
+    }
 
     /// Whether [`Store::purchase`] finishes in a browser (Stripe Checkout) rather than a sheet over
     /// the app, so screens show "finish paying in your browser" while it runs.
@@ -229,11 +243,26 @@ struct Payments {
 
 impl Global for Payments {}
 
-/// Installs the store the app sells through, such as `PlayStore`, `AppStore` or `StripeCheckout`.
-/// Starts with nothing owned, so purchases recorded through an earlier store (such as a demo
-/// store) don't carry over; restore through the new store to learn what the buyer owns.
+/// Installs the store the app sells through, such as `PlayStore`, `AppStore` or `StripeCheckout`,
+/// then asks it quietly what the buyer already owns ([`Store::owned`]), so a subscriber opens the
+/// app subscribed. Starts with nothing owned, so purchases recorded through an earlier store (such
+/// as a demo store) don't carry over.
 pub fn init(store: impl Store, cx: &mut App) {
-    cx.set_global(Payments { store: Rc::new(store), owned: BTreeSet::new() });
+    let store: Rc<dyn Store> = Rc::new(store);
+    cx.set_global(Payments { store: store.clone(), owned: BTreeSet::new() });
+    let owned = store.owned(cx);
+    cx.spawn(async move |cx| match owned.await {
+        Ok(purchases) => cx.update(|cx| {
+            // Only if this store is still the installed one.
+            if cx.try_global::<Payments>().is_some_and(|p| Rc::ptr_eq(&p.store, &store)) {
+                for purchase in &purchases {
+                    record(purchase, cx);
+                }
+            }
+        }),
+        Err(error) => eprintln!("payments: couldn't check what the buyer owns: {error}"),
+    })
+    .detach();
 }
 
 /// The installed store. Without one, a store that refuses every request as unavailable, so a
@@ -320,6 +349,7 @@ pub struct PurchaseFlow {
     selected: usize,
     status: Status,
     task: Option<Task<()>>,
+    _owned: Option<Subscription>,
 }
 
 impl PurchaseFlow {
@@ -342,7 +372,15 @@ impl PurchaseFlow {
             selected: 0,
             status: Status::Loading,
             task: None,
+            _owned: None,
         };
+        // Ownership can arrive after the plans load: the launch check, a renewal, Ask to Buy.
+        flow._owned = Some(cx.observe_global::<Payments>(|this, cx| {
+            if this.status == Status::Ready && this.products.iter().any(|product| owns(&product.id, cx)) {
+                this.status = Status::Purchased;
+                cx.notify();
+            }
+        }));
         flow.load(cx);
         flow
     }
@@ -356,7 +394,12 @@ impl PurchaseFlow {
             this.update(cx, |this, cx| {
                 match result {
                     Ok(products) if products.is_empty() => {
-                        this.status = Status::Unavailable("No products to show.".into());
+                        eprintln!(
+                            "payments: {} knows none of {:?}; check the product IDs where you set them up",
+                            this.store.name(),
+                            this.ids
+                        );
+                        this.status = Status::Unavailable("These plans aren't available right now.".into());
                     }
                     Ok(products) => {
                         // Start on the plan that saves the most, as paywalls usually do.
@@ -369,8 +412,35 @@ impl PurchaseFlow {
                         } else {
                             Status::Ready
                         };
+                        this.resume(cx);
+                        return;
                     }
                     Err(error) => this.status = Status::Unavailable(error.to_string().into()),
+                }
+                this.task = None;
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
+
+    /// Finishes a purchase the store completed away from the app, such as a Stripe Checkout this
+    /// page was sent back from.
+    fn resume(&mut self, cx: &mut Context<Self>) {
+        let task = self.store.resume(cx);
+        self.task = Some(cx.spawn(async move |this, cx| {
+            let result = task.await;
+            this.update(cx, |this, cx| {
+                match result {
+                    None => {}
+                    Some(Ok(Outcome::Purchased(purchase))) => {
+                        record(&purchase, cx);
+                        this.status = Status::Purchased;
+                    }
+                    Some(Ok(Outcome::Pending)) => this.status = Status::Pending,
+                    Some(Ok(Outcome::Cancelled)) => {}
+                    Some(Err(error)) => this.status = Status::Failed(error.to_string().into()),
                 }
                 this.task = None;
                 cx.notify();

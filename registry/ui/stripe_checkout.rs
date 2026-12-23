@@ -24,8 +24,8 @@
 //! - `POST /portal` with `{ "return_url" }` answers `{ "url" }` for Stripe's customer portal.
 //!
 //! On desktop, buying opens Checkout in the browser and polls the session until it's paid. On the
-//! web, buying sends this tab to Checkout; when Stripe sends the buyer back, loading products
-//! finds `stripe_session` in the address, checks it with your server and records the purchase.
+//! web, buying sends this tab to Checkout; when Stripe sends the buyer back, the paywall finds
+//! `stripe_session` in the address, checks it with your server and records the purchase.
 //! The success page alone is no proof of payment, so access comes from your server's answer.
 //! See /docs/components/stripe-checkout for a server.
 
@@ -38,7 +38,7 @@ use gpui::{
 };
 use serde_json::{Value, json};
 
-use crate::ui::payments::{Outcome, Product, Purchase, Store, StoreError, record};
+use crate::ui::payments::{Outcome, Product, Purchase, Store, StoreError};
 
 /// How often desktop checks whether the buyer has paid.
 const POLL: Duration = Duration::from_secs(2);
@@ -110,11 +110,12 @@ async fn send(client: Arc<dyn HttpClient>, request: Request<AsyncBody>) -> Resul
     let mut text = String::new();
     response.body_mut().read_to_string(&mut text).await.map_err(|e| offline(&e))?;
     if !response.status().is_success() {
-        eprintln!("Stripe checkout: {} {text}", response.status());
+        // Not the body: an error page can echo tokens or customer details.
+        eprintln!("Stripe checkout: the server answered {}", response.status());
         return Err(StoreError::Failed("The payment server couldn't start checkout. Try again.".into()));
     }
     serde_json::from_str(&text).map_err(|e| {
-        eprintln!("Stripe checkout: {e}: {text}");
+        eprintln!("Stripe checkout: the server's answer isn't JSON ({e})");
         StoreError::Failed("The payment server sent an answer this app can't read.".into())
     })
 }
@@ -127,6 +128,11 @@ impl From<gpui::http_client::http::Error> for StoreError {
 
 fn text(value: &Value, key: &str) -> String {
     value.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
+}
+
+/// Whether `id` looks like a Checkout Session ID, so it's safe in a request path.
+fn is_session_id(id: &str) -> bool {
+    id.starts_with("cs_") && id.len() <= 255 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 /// Reads a session as Stripe reports it: paid, still settling, expired or still open.
@@ -144,24 +150,34 @@ fn outcome(session: &Value, id: &str) -> Option<Outcome> {
 }
 
 impl Store for StripeCheckout {
-    fn products(&self, ids: &[SharedString], cx: &mut App) -> Task<Result<Vec<Product>, StoreError>> {
+    fn products(&self, ids: &[SharedString], _cx: &mut App) -> Task<Result<Vec<Product>, StoreError>> {
         let products: Vec<Product> =
             ids.iter().filter_map(|id| self.products.iter().find(|p| p.id == *id).cloned()).collect();
-        // Back from Checkout on the web: confirm the session with the server before showing plans,
-        // so the paywall opens on "You're on Inbox Pro".
-        if let Some(session) = web::returned_session() {
-            web::forget_session();
-            let check = self.request(Method::GET, &format!("/checkout/{session}"), None, cx);
-            return cx.spawn(async move |cx: &mut AsyncApp| {
-                if let Ok(answer) = check.await
-                    && let Some(Outcome::Purchased(purchase)) = outcome(&answer, &session)
-                {
-                    cx.update(|cx| record(&purchase, cx));
-                }
-                Ok(products)
-            });
-        }
         Task::ready(Ok(products))
+    }
+
+    /// Back from Checkout on the web: asks the server about the session Stripe named. The address
+    /// keeps the session until the answer is final (paid or expired), so a payment still settling,
+    /// or a check that couldn't reach the server, is checked again on the next load instead of
+    /// leaving the buyer on "Continue to checkout" with money on the way.
+    fn resume(&self, cx: &mut App) -> Task<Option<Result<Outcome, StoreError>>> {
+        let Some(session) = web::returned_session() else { return Task::ready(None) };
+        let check = self.request(Method::GET, &format!("/checkout/{session}"), None, cx);
+        cx.spawn(async move |_| {
+            let answer = match check.await {
+                Ok(answer) => answer,
+                Err(_) => {
+                    return Some(Err(StoreError::Failed(
+                        "Couldn't confirm your payment yet. Reload this page to check again.".into(),
+                    )));
+                }
+            };
+            let outcome = outcome(&answer, &session)?;
+            if matches!(outcome, Outcome::Purchased(_) | Outcome::Cancelled) {
+                web::forget_session();
+            }
+            Some(Ok(outcome))
+        })
     }
 
     fn purchase(&self, product: &Product, cx: &mut App) -> Task<Result<Outcome, StoreError>> {
@@ -171,7 +187,7 @@ impl Store for StripeCheckout {
         cx.spawn(async move |cx: &mut AsyncApp| {
             let session = create.await?;
             let (id, url) = (text(&session, "id"), text(&session, "url"));
-            if id.is_empty() || url.is_empty() {
+            if !is_session_id(&id) || url.is_empty() {
                 return Err(StoreError::Failed("The payment server didn't send a checkout page.".into()));
             }
             *this.last_url.borrow_mut() = Some(url.clone());
@@ -287,7 +303,7 @@ mod web {
         params
             .iter()
             .find_map(|p| p.strip_prefix(SESSION_PARAM)?.strip_prefix('='))
-            .filter(|s| !s.is_empty())
+            .filter(|s| super::is_session_id(s))
             .map(str::to_string)
     }
 

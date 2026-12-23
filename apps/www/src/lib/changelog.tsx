@@ -43,13 +43,14 @@ export const changelog: ChangelogEntry[] = [
     date: "2026-12-24",
     title: "StoreKit, Play Billing and Stripe behind the paywalls",
     summary:
-      "The paywalls and checkout card now sell for real: StoreKit 2 on iOS, Google Play Billing 9 on Android and Stripe Checkout on desktop and the web, each a store you install with one line.",
+      "The paywalls and checkout card now connect to the real stores: StoreKit 2 on iOS, Google Play Billing 9 on Android and Stripe Checkout on desktop and the web, each installed with one line.",
     body: (
       <>
         <P>
           Each store plugs into the same purchase API as the demo store, so the screens don&apos;t change. Install the
           one for your platform at startup and the paywall loads its real prices, opens the store&apos;s own purchase
-          sheet and restores what the buyer owns.
+          sheet and restores what the buyer owns. At launch each store checks quietly what the buyer already has, so a
+          subscriber opens the app subscribed.
         </P>
         <List
           items={[

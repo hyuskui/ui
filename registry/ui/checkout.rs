@@ -240,7 +240,8 @@ fn choose(checkout: &Checkout, theme: &Theme, cx: &mut App) -> impl IntoElement 
                     Button::new("checkout-continue", "Continue to checkout")
                         .size(ButtonSize::Lg)
                         .full_width()
-                        .disabled(busy || chosen.is_none())
+                        // A payment still settling is money on the way; don't take it twice.
+                        .disabled(busy || chosen.is_none() || status == Status::Pending)
                         .on_click(move |_, _, cx| {
                             buy.update(cx, |flow, cx| flow.buy(cx)).ok();
                         }),
