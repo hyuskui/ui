@@ -5,6 +5,7 @@ use gpui::{
     Window,
 };
 
+use crate::android::badge::{Badge, BadgedBox};
 use crate::android::kit::{colors, safe_area, text, TypeScale};
 use crate::icons::icon;
 
@@ -19,7 +20,7 @@ pub struct NavigationItem {
     icon: &'static [u8],
     selected_icon: &'static [u8],
     label: SharedString,
-    badge: Option<SharedString>,
+    badge: Option<Badge>,
 }
 
 impl NavigationItem {
@@ -30,7 +31,13 @@ impl NavigationItem {
 
     /// A small count on the icon, such as unread messages.
     pub fn badge(mut self, badge: impl Into<SharedString>) -> Self {
-        self.badge = Some(badge.into());
+        self.badge = Some(Badge::label(badge));
+        self
+    }
+
+    /// Any [`Badge`] on the icon, such as `Badge::dot()` for something new.
+    pub fn with_badge(mut self, badge: Badge) -> Self {
+        self.badge = Some(badge);
         self
     }
 }
@@ -142,29 +149,12 @@ impl RenderOnce for NavigationBar {
                                         .group_hover(group.clone(), |s| s.bg(layer.opacity(0.08)))
                                         .group_active(group, |s| s.bg(layer.opacity(0.10))),
                                 )
-                                .child(
+                                .child(BadgedBox::new(
                                     icon(if selected { item.selected_icon } else { item.icon })
                                         .size(px(24.0))
                                         .text_color(fg),
-                                )
-                                .children(item.badge.map(|badge| {
-                                    div()
-                                        .absolute()
-                                        .left(px(28.0))
-                                        .top(px(2.0))
-                                        .min_w(px(16.0))
-                                        .h(px(16.0))
-                                        .px(px(4.0))
-                                        .rounded_full()
-                                        .bg(c.error)
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .type_scale(text::LABEL_SMALL)
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(c.on_error)
-                                        .child(badge)
-                                })),
+                                    item.badge,
+                                )),
                         )
                         .child(
                             div()

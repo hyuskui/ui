@@ -108,7 +108,7 @@ Run it anywhere inside your project; it finds the nearest `Cargo.toml`. Pass `--
 | [AI Elements](https://ui.hyuskui.com/docs/ai-elements) | 21 patterns for agent apps, such as Chat, Prompt Input, Reasoning, Tool, Plan and Terminal |
 | [Crypto Elements](https://ui.hyuskui.com/docs/crypto-elements) | 25 patterns for wallets and dApps on EVM, Solana and Bitcoin, such as passkey accounts, sends with coin control, swaps, transaction review and an explorer |
 | [iOS](https://ui.hyuskui.com/docs/ios) | A touch-first set for iPhone, such as Navigation Stack, Tab Bar, Sheet and Swipe Row (`cargo hyuskui add ios/<name>`) |
-| [Android](https://ui.hyuskui.com/docs/android) | A Material 3 Expressive set for Android phones, such as List, Top App Bar, Bottom Sheet and Swipe to Dismiss, on gpui-mobile (`cargo hyuskui add android/<name>`) |
+| [Android](https://ui.hyuskui.com/docs/android) | A Material 3 Expressive set for Android phones, such as List, Bottom Sheet, Date Picker, Menu and Carousel, on gpui-mobile (`cargo hyuskui add android/<name>`) |
 | [Blocks](https://ui.hyuskui.com/blocks/featured) | Whole screens such as dashboards, sidebars and login pages |
 | [Charts](https://ui.hyuskui.com/charts/area) | Area, bar, line, pie, radar and radial charts drawn natively |
 | [Figma](https://ui.hyuskui.com/docs/figma) | The theme tokens and components as a Figma design file |

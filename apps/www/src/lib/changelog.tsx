@@ -40,6 +40,53 @@ function List({ items }: { items: React.ReactNode[] }) {
 
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-23",
+    title: "Six more Android components",
+    summary:
+      "Six new Android components: Date Picker, Time Picker, Menu, Tooltip, Carousel and Badge. Dialog and Navigation Bar now share their surface and badges with them.",
+    body: (
+      <>
+        <P>
+          The <A href="/docs/android">Android set</A> grows from seven components to thirteen, each tried on the
+          emulator by touch, in light and dark:
+        </P>
+        <List
+          items={[
+            <>
+              <A href="/docs/android/date-picker">Date Picker</A>: a month grid with today outlined. Change month with
+              the arrows or a swipe, or pick a year from the list. Days you can&apos;t choose are greyed out.
+            </>,
+            <>
+              <A href="/docs/android/time-picker">Time Picker</A>: drag the hand or tap an hour, and it moves on to the
+              minutes. 12-hour time has AM and PM; 24-hour time puts 12 to 23 on an inner ring.
+            </>,
+            <>
+              <A href="/docs/android/menu">Menu</A>: opens from its button, with icons, dividers, a selected choice and
+              disabled items. A choice, a tap outside or Back closes it.
+            </>,
+            <>
+              <A href="/docs/android/tooltip">Tooltip</A>: a long press shows a plain label that hides by itself, or a
+              rich tooltip with an action. Near the status bar it opens below.
+            </>,
+            <>
+              <A href="/docs/android/carousel">Carousel</A>: Material&apos;s multi-browse layout. Large, medium and
+              small tiles change size as you swipe, and it settles on a tile.
+            </>,
+            <>
+              <A href="/docs/android/badge">Badge</A>: a dot, or a count that becomes &ldquo;999+&rdquo;, placed on an
+              icon. The Navigation Bar uses it for its badges.
+            </>,
+          ]}
+        />
+        <P>
+          The pickers have no keyboard entry yet, because the Android set has no text field. Their dialog surface is
+          now shared with <A href="/docs/android/dialog">Dialog</A>, and Top App Bar actions can hold a menu or a
+          tooltip.
+        </P>
+      </>
+    ),
+  },
+  {
     date: "2026-12-22",
     title: "Android",
     summary:

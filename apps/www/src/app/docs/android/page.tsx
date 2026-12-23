@@ -8,7 +8,7 @@ import { pageMetadata } from "@/lib/metadata";
 import { androidHref, androidSlug, isAndroidPage } from "@/lib/registry-types";
 
 const description =
-  "Components built for Android phones: Material 3 Expressive lists, app bars, sheets and dialogs, in GPUI through gpui-mobile.";
+  "Components built for Android phones: Material 3 Expressive lists, app bars, sheets, dialogs, pickers and menus, in GPUI through gpui-mobile.";
 
 export const metadata: Metadata = pageMetadata({ title: "Android", description, path: "/docs/android" });
 
