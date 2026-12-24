@@ -134,15 +134,31 @@ pub fn format_price(micros: i64, currency: &str) -> SharedString {
     let scale = 10_i64.pow(6 - decimals);
     let units = (micros + scale / 2) / scale;
     let amount = if decimals == 0 {
-        units.to_string()
+        thousands(units)
     } else {
-        format!("{}.{:02}", units / 100, units % 100)
+        format!("{}.{:02}", thousands(units / 100), units % 100)
     };
     if symbol.is_empty() {
         format!("{currency} {amount}").into()
     } else {
         format!("{symbol}{amount}").into()
     }
+}
+
+/// `n` with commas between thousands, such as "3,333", as the stores show prices.
+fn thousands(n: i64) -> String {
+    let digits = n.unsigned_abs().to_string();
+    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3 + 1);
+    if n < 0 {
+        grouped.push('-');
+    }
+    for (ix, digit) in digits.chars().enumerate() {
+        if ix > 0 && (digits.len() - ix) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    grouped
 }
 
 /// How much less `product` costs per month than the dearest subscription in `products`, in whole
@@ -239,6 +255,15 @@ pub trait Store: 'static {
 struct Payments {
     store: Rc<dyn Store>,
     owned: BTreeSet<SharedString>,
+    check: Check,
+}
+
+/// Where the quiet ownership check ([`Store::owned`]) stands.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Check {
+    Running,
+    Done,
+    Failed,
 }
 
 impl Global for Payments {}
@@ -249,27 +274,68 @@ impl Global for Payments {}
 /// as a demo store) don't carry over.
 pub fn init(store: impl Store, cx: &mut App) {
     let store: Rc<dyn Store> = Rc::new(store);
-    cx.set_global(Payments { store: store.clone(), owned: BTreeSet::new() });
-    let owned = store.owned(cx);
-    cx.spawn(async move |cx| match owned.await {
-        Ok(purchases) => cx.update(|cx| {
-            // Only if this store is still the installed one.
-            if cx.try_global::<Payments>().is_some_and(|p| Rc::ptr_eq(&p.store, &store)) {
-                for purchase in &purchases {
-                    record(purchase, cx);
+    cx.set_global(Payments { store, owned: BTreeSet::new(), check: Check::Running });
+    check_owned(cx);
+}
+
+/// How long to wait before asking again when the launch check fails. Play can take half a minute
+/// to connect just after launch and then answer straight away.
+const CHECK_RETRIES: [Duration; 2] = [Duration::from_secs(2), Duration::from_secs(8)];
+
+/// Asks the installed store quietly what the buyer owns and records it, trying again a couple of
+/// times if the store can't be reached. [`PurchaseFlow::load`] asks again if every try failed, so
+/// an owner who taps Try again isn't shown plans.
+fn check_owned(cx: &mut App) {
+    let store = store(cx);
+    cx.global_mut::<Payments>().check = Check::Running;
+    let installed = move |cx: &App| cx.try_global::<Payments>().is_some_and(|p| Rc::ptr_eq(&p.store, &store));
+    cx.spawn(async move |cx| {
+        let mut retries = CHECK_RETRIES.into_iter();
+        loop {
+            // Only while this store is still the installed one.
+            let Some(owned) = cx.update(|cx| installed(cx).then(|| payments_store(cx).owned(cx))) else {
+                return;
+            };
+            let result = owned.await;
+            let retry = cx.update(|cx| {
+                if !installed(cx) {
+                    return None;
                 }
-            }
-        }),
-        Err(error) => eprintln!("payments: couldn't check what the buyer owns: {error}"),
+                match result {
+                    Ok(purchases) => {
+                        for purchase in &purchases {
+                            record(purchase, cx);
+                        }
+                        cx.global_mut::<Payments>().check = Check::Done;
+                        None
+                    }
+                    Err(error) => {
+                        eprintln!("payments: couldn't check what the buyer owns: {error}");
+                        let retry = retries.next();
+                        let payments = cx.global_mut::<Payments>();
+                        if retry.is_none() && payments.check != Check::Done {
+                            payments.check = Check::Failed;
+                        }
+                        retry
+                    }
+                }
+            });
+            let Some(delay) = retry else { return };
+            cx.background_executor().timer(delay).await;
+        }
     })
     .detach();
+}
+
+fn payments_store(cx: &App) -> Rc<dyn Store> {
+    cx.global::<Payments>().store.clone()
 }
 
 /// The installed store. Without one, a store that refuses every request as unavailable, so a
 /// missing [`init`] can never unlock anything.
 pub fn store(cx: &mut App) -> Rc<dyn Store> {
     if !cx.has_global::<Payments>() {
-        cx.set_global(Payments { store: Rc::new(NoStore), owned: BTreeSet::new() });
+        cx.set_global(Payments { store: Rc::new(NoStore), owned: BTreeSet::new(), check: Check::Done });
     }
     cx.global::<Payments>().store.clone()
 }
@@ -393,11 +459,18 @@ impl PurchaseFlow {
         flow
     }
 
-    /// Fetches the products again, such as after [`Status::Unavailable`]. Also finishes a purchase
-    /// the store completed away from the app ([`Store::resume`]), such as a Stripe Checkout this page
-    /// was sent back from, so the flow stays [`Status::Loading`] until it knows whether the buyer paid.
+    /// Fetches the products again, such as after [`Status::Unavailable`], and asks again what the
+    /// buyer owns if the launch check failed. Also finishes a purchase the store completed away from
+    /// the app ([`Store::resume`]), such as a Stripe Checkout this page was sent back from, so the
+    /// flow stays [`Status::Loading`] until it knows whether the buyer paid.
     pub fn load(&mut self, cx: &mut Context<Self>) {
         self.status = Status::Loading;
+        let check_failed = cx
+            .try_global::<Payments>()
+            .is_some_and(|p| Rc::ptr_eq(&p.store, &self.store) && p.check == Check::Failed);
+        if check_failed {
+            check_owned(cx);
+        }
         let products = self.store.products(&self.ids, cx);
         self.task = Some(cx.spawn(async move |this, cx| {
             let products = products.await;
@@ -723,6 +796,11 @@ mod tests {
         assert_eq!(format_price(29_990_000, "USD"), "$29.99");
         assert_eq!(format_price(480_000_000, "JPY"), "¥480");
         assert_eq!(format_price(9_000_000, "CHF"), "CHF 9.00");
+        assert_eq!(format_price(3_333_000_000, "KRW"), "₩3,333");
+        assert_eq!(format_price(40_000_000_000, "KRW"), "₩40,000");
+        assert_eq!(format_price(1_234_567_890_000, "KRW"), "₩1,234,568");
+        assert_eq!(format_price(999_000_000, "KRW"), "₩999");
+        assert_eq!(format_price(1_299_990_000, "USD"), "$1,299.99");
         let yearly = Product::new("y", "Pro", 29_990_000, "USD").period(Period::Year);
         let monthly = Product::new("m", "Pro", 4_990_000, "USD").period(Period::Month);
         assert_eq!(yearly.monthly_price().as_deref(), Some("$2.50 a month"));

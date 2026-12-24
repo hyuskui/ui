@@ -4,6 +4,8 @@ include!(concat!(env!("OUT_DIR"), "/registry.rs"));
 
 #[cfg(test)]
 mod form_tests;
+#[cfg(test)]
+mod payments_tests;
 
 use std::{borrow::Cow, cell::Cell, rc::Rc};
 

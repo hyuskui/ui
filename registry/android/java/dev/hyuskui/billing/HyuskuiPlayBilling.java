@@ -156,8 +156,16 @@ public final class HyuskuiPlayBilling {
                     }
 
                     @Override public void onBillingServiceDisconnected() {
-                        // enableAutoServiceReconnection reconnects on the next call.
+                        // enableAutoServiceReconnection reconnects on the next call. Anything still
+                        // waiting fails now rather than waiting for a call that may never come.
                         connecting = false;
+                        List<Runnable> waiting = new ArrayList<>(WAITING);
+                        WAITING.clear();
+                        for (Runnable r : waiting) {
+                            answer(((Failable) r).id, "error\n"
+                                + BillingClient.BillingResponseCode.SERVICE_DISCONNECTED
+                                + "\tGoogle Play disconnected.\n");
+                        }
                     }
                 });
             }

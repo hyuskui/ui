@@ -73,6 +73,12 @@ export const changelog: ChangelogEntry[] = [
           Each page also says what to set up in App Store Connect, the Play Console or Stripe before purchases go through.
           The paywalls now hide their billing fine print until a plan has loaded.
         </P>
+        <P>
+          If the store can&apos;t be reached at launch, the ownership check tries twice more, and the paywall&apos;s Try
+          again checks once more, so a subscriber isn&apos;t offered plans they already pay for. On Android, a request
+          that was waiting when Play disconnected now fails instead of loading forever. Prices group their thousands,
+          so a monthly price reads &quot;₩3,333&quot;, not &quot;₩3333&quot;.
+        </P>
       </>
     ),
   },
