@@ -31,10 +31,18 @@ pub fn parse_env_file(text: &str) -> BTreeMap<String, String> {
     vars
 }
 
-pub fn config_dir() -> PathBuf {
-    std::env::var_os("HYUSKUI_CONFIG_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| tools::home().unwrap_or_default().join(".config/hyuskui"))
+/// Where keys and env files live: HYUSKUI_CONFIG_DIR, else ~/.config/hyuskui. Only an absolute
+/// path counts, so credentials are never read from the directory deploy happens to run in.
+pub fn config_dir() -> Option<PathBuf> {
+    match std::env::var_os("HYUSKUI_CONFIG_DIR") {
+        Some(dir) => Some(PathBuf::from(dir)).filter(|p| p.is_absolute()),
+        None => tools::home().map(|h| h.join(".config/hyuskui")),
+    }
+}
+
+/// The config directory for messages, even when there isn't a usable one.
+pub fn config_dir_shown() -> PathBuf {
+    config_dir().unwrap_or_else(|| PathBuf::from("~/.config/hyuskui (set HOME, or an absolute HYUSKUI_CONFIG_DIR)"))
 }
 
 /// One env file's values, with real environment variables taking precedence.
@@ -45,10 +53,11 @@ pub struct Source {
 
 impl Source {
     pub fn load(name: &str) -> Source {
-        let file = config_dir().join(name);
-        let vars = std::fs::read_to_string(&file)
+        let vars = config_dir()
+            .and_then(|dir| std::fs::read_to_string(dir.join(name)).ok())
             .map(|t| parse_env_file(&t))
             .unwrap_or_default();
+        let file = config_dir_shown().join(name);
         Source { file, vars }
     }
 
@@ -60,7 +69,7 @@ impl Source {
     }
 
     pub fn path(&self, key: &str) -> Option<PathBuf> {
-        self.get(key).map(|v| tools::expand(&v))
+        self.get(key).and_then(|v| tools::expand(&v))
     }
 
     pub fn file(&self) -> &Path {
@@ -154,7 +163,7 @@ pub fn google() -> Google {
     let src = Source::load("android.env");
     let mut missing = Vec::new();
     let service_account = src.path("GOOGLE_SERVICE_ACCOUNT_KEY_PATH").or_else(|| {
-        let default = config_dir().join("play-service-account.json");
+        let default = config_dir()?.join("play-service-account.json");
         default.exists().then_some(default)
     });
     if service_account.is_none() {

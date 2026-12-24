@@ -244,7 +244,6 @@ fn build(
         .env("ANDROID_HOME", &sdk)
         .env("ANDROID_NDK_HOME", &ndk)
         .current_dir(&project.dir);
-    tools::without_secrets(&mut ndk_build);
     term::doing(&format!("cargo ndk -t {} build --release", android.abis().join(" -t ")));
     tools::run(&mut ndk_build)?;
     step("cargo build --release");

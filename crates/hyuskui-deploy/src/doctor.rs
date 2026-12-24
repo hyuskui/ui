@@ -349,7 +349,7 @@ fn check_ios(r: &mut Report, project: &Project, options: &Options, online: bool)
             format!("no App Store Connect API key ({} not set)", apple.missing.join(", ")),
             format!(
                 "App Store Connect → Users and Access → Integrations → App Store Connect API → Team Keys → +\n(App Manager access). Save the .p8 in {}, chmod 600, and put\nASC_API_KEY_PATH, ASC_API_KEY_ID and ASC_API_KEY_ISSUER_ID in {}",
-                creds::config_dir().display(),
+                creds::config_dir_shown().display(),
                 apple.file.display()
             ),
         ),
@@ -513,7 +513,7 @@ fn check_android(r: &mut Report, project: &Project, options: &Options, online: b
             "no Google Play service account key",
             format!(
                 "Google Cloud console → IAM & Admin → Service Accounts → create one → Keys → Add key (JSON);\nthen Play Console → Users and permissions → Invite new users → its email, with release\npermissions for this app. Save the JSON as {}, chmod 600",
-                creds::config_dir().join("play-service-account.json").display()
+                creds::config_dir_shown().join("play-service-account.json").display()
             ),
         ),
         Some(path) => {

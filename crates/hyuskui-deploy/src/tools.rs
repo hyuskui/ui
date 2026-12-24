@@ -51,6 +51,7 @@ pub fn cargo() -> Command {
         .or_else(|| home().map(|h| h.join(".cargo/bin/cargo")).filter(|p| p.exists()))
         .unwrap_or_else(|| PathBuf::from("cargo"));
     let mut command = Command::new(cargo);
+    without_secrets(&mut command);
     if let Some(bin) = home().map(|h| h.join(".cargo/bin")) {
         let path = std::env::var_os("PATH").unwrap_or_default();
         let mut paths: Vec<PathBuf> = std::env::split_paths(&path).collect();
@@ -64,19 +65,24 @@ pub fn cargo() -> Command {
     command
 }
 
+/// The user's home directory, only when it is an absolute path: an empty or relative HOME would
+/// make credential paths resolve inside whatever directory deploy runs in.
 pub fn home() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(PathBuf::from)
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
 }
 
-/// Expands a leading `~` or `$HOME`, as people write paths in env files.
-pub fn expand(path: &str) -> PathBuf {
-    let home = home().unwrap_or_default();
+/// Expands a leading `~` or `$HOME`, as people write paths in env files. None when the path
+/// starts from home and there is no home, rather than a path relative to the current directory.
+pub fn expand(path: &str) -> Option<PathBuf> {
     for prefix in ["~/", "$HOME/", "${HOME}/"] {
         if let Some(rest) = path.strip_prefix(prefix) {
-            return home.join(rest);
+            return home().map(|h| h.join(rest));
         }
     }
-    PathBuf::from(path)
+    Some(PathBuf::from(path))
 }
 
 /// The JDK gradle and the signing tools use: JAVA_HOME, then Android Studio's bundled one.
@@ -211,8 +217,8 @@ mod tests {
     #[test]
     fn expand_handles_home_forms() {
         let home = home().unwrap();
-        assert_eq!(expand("~/a/b"), home.join("a/b"));
-        assert_eq!(expand("$HOME/a"), home.join("a"));
-        assert_eq!(expand("/abs"), PathBuf::from("/abs"));
+        assert_eq!(expand("~/a/b"), Some(home.join("a/b")));
+        assert_eq!(expand("$HOME/a"), Some(home.join("a")));
+        assert_eq!(expand("/abs"), Some(PathBuf::from("/abs")));
     }
 }
