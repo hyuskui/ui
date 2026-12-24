@@ -3,6 +3,9 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use anyhow::{Context, Result, bail};
 
 /// Runs a command and fails with its name if it fails. In plain mode its output goes straight to
@@ -10,6 +13,7 @@ use anyhow::{Context, Result, bail};
 /// is shown if the command fails.
 pub fn run(command: &mut Command) -> Result<()> {
     let name = describe(command);
+    own_group(command);
     if !crate::term::is_live() {
         let status = command.status().with_context(|| format!("couldn't run {name}"))?;
         if !status.success() {
@@ -29,6 +33,8 @@ pub fn run(command: &mut Command) -> Result<()> {
         .stderr(Stdio::piped())
         .spawn()
         .with_context(|| format!("couldn't run {name}"))?;
+    let pid = child.id();
+    track(pid);
     let (tx, rx) = mpsc::channel::<String>();
     let pipes: Vec<Box<dyn Read + Send>> = vec![
         Box::new(child.stdout.take().context("no stdout")?),
@@ -74,6 +80,7 @@ pub fn run(command: &mut Command) -> Result<()> {
         }
     }
     let status = child.wait()?;
+    untrack(pid);
     if !status.success() {
         let text = std::fs::read_to_string(&log_path).unwrap_or_default();
         let lines: Vec<&str> = text.lines().collect();
@@ -84,6 +91,64 @@ pub fn run(command: &mut Command) -> Result<()> {
     }
     let _ = std::fs::remove_file(&log_path);
     Ok(())
+}
+
+// ---- children `dev` stops when it quits ----
+
+static GROUPED: AtomicBool = AtomicBool::new(false);
+static GROUPS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+/// From now on every tool runs in its own process group, which [`stop_all`] ends. `dev` turns this
+/// on: in raw mode Ctrl-C is a key, so nothing else would stop a running build.
+pub fn group_children() {
+    GROUPED.store(true, Ordering::SeqCst);
+}
+
+/// Puts the command in a process group of its own when [`group_children`] is on.
+pub fn own_group(command: &mut Command) {
+    #[cfg(unix)]
+    if GROUPED.load(Ordering::SeqCst) {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    #[cfg(not(unix))]
+    let _ = command;
+}
+
+pub fn track(pid: u32) {
+    if GROUPED.load(Ordering::SeqCst) {
+        GROUPS.lock().unwrap().push(pid);
+    }
+}
+
+pub fn is_tracked(pid: u32) -> bool {
+    GROUPS.lock().unwrap().contains(&pid)
+}
+
+pub fn untrack(pid: u32) {
+    GROUPS.lock().unwrap().retain(|&p| p != pid);
+}
+
+/// Ends one tracked group: the tool and whatever it started (rustc, the linker, adb).
+pub fn stop(pid: u32) {
+    untrack(pid);
+    #[cfg(unix)]
+    let _ = Command::new("kill")
+        .args(["-TERM", "--", &format!("-{pid}")])
+        .stderr(Stdio::null())
+        .status();
+    #[cfg(not(unix))]
+    let _ = Command::new("taskkill")
+        .args(["/T", "/F", "/PID", &pid.to_string()])
+        .status();
+}
+
+/// Ends every tracked group.
+pub fn stop_all() {
+    let pids: Vec<u32> = GROUPS.lock().unwrap().drain(..).collect();
+    for pid in pids {
+        stop(pid);
+    }
 }
 
 /// Runs a command and returns its stdout. Fails with its stderr if it fails.

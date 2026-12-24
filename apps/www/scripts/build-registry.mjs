@@ -405,15 +405,19 @@ const gpuiVersion = (
     "utf8",
   )
 ).match(/TESTED_GPUI: &str = "([0-9.]+)"/)[1];
-const componentList = manifest.items
-  .filter((item) => item.type === "registry:ui")
-  .map((item) => `- \`${item.name}\`: ${item.description}`)
-  .join("\n");
+const listOf = (type) =>
+  manifest.items
+    .filter((item) => item.type === type)
+    .map((item) => `- \`${item.name}\`: ${item.description}`)
+    .join("\n");
+const componentList = listOf("registry:ui");
 const skill = (
   await readFile(path.resolve(www, "../../skills/hyuskui/SKILL.md"), "utf8")
 )
   .replaceAll("{{gpui_version}}", gpuiVersion)
-  .replace("{{components}}", componentList);
+  .replace("{{components}}", componentList)
+  .replace("{{ios_components}}", listOf("registry:ios"))
+  .replace("{{android_components}}", listOf("registry:android"));
 await mkdir(path.join(www, "public/skills/hyuskui"), { recursive: true });
 await writeFile(path.join(www, "public/skills/hyuskui/SKILL.md"), skill);
 await writeFile(

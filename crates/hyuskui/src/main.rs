@@ -3,6 +3,7 @@
 //! The crate is `hyuskui` (`cargo install hyuskui`) and the binary is `cargo-hyuskui`, so cargo
 //! runs it as a subcommand and passes `hyuskui` as the first argument.
 
+mod clean;
 mod project;
 #[cfg(test)]
 mod readme_tests;
@@ -62,6 +63,28 @@ enum Command {
         /// Component name
         name: String,
     },
+    /// Free disk space: remove builds in target/ you haven't built in a while, keeping deploy's bundles
+    Clean {
+        /// Remove builds not built in this many days (0: every build)
+        #[arg(long, default_value_t = 7)]
+        days: u64,
+        /// Remove every build, like `cargo clean`, but keep deploy's .ipa and .aab files
+        #[arg(long)]
+        all: bool,
+        /// Only show what would be removed
+        #[arg(long)]
+        dry_run: bool,
+        /// Don't ask before removing
+        #[arg(long, short)]
+        yes: bool,
+    },
+    /// Run your app on the iOS Simulator, an Android emulator or a phone, rebuilding on save (needs the hyuskui-deploy crate)
+    #[command(disable_help_flag = true)]
+    Dev {
+        /// Passed to `cargo-hyuskui-deploy dev`, e.g. `--android` or `--help`
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// Check, build and submit your app to the App Store and Google Play (needs the hyuskui-deploy crate)
     #[command(disable_help_flag = true)]
     Deploy {
@@ -82,7 +105,22 @@ fn main() {
 
 fn run(cli: Hyuskui) -> Result<()> {
     match cli.command {
-        Command::Deploy { args } => deploy(cli.path, args),
+        Command::Deploy { args } => deploy(cli.path, "deploy", args),
+        Command::Dev { args } => deploy(cli.path, "dev", args),
+        Command::Clean {
+            days,
+            all,
+            dry_run,
+            yes,
+        } => clean::run(
+            cli.path.as_deref(),
+            &clean::Options {
+                days,
+                all,
+                dry_run,
+                yes,
+            },
+        ),
         Command::List => {
             let width = registry::components()
                 .chain(registry::ios_components())
@@ -198,9 +236,13 @@ fn confirm_overwrite(project: &Project, items: &[&registry::Item]) -> Result<()>
 
 /// Runs the separate `hyuskui-deploy` crate, so `cargo hyuskui` stays small for people who only
 /// copy components. Its exit code becomes ours.
-fn deploy(path: Option<PathBuf>, args: Vec<String>) -> Result<()> {
+/// Runs `cargo-hyuskui-deploy`, which holds `deploy` and `dev`; `dev` is its `dev` subcommand.
+fn deploy(path: Option<PathBuf>, which: &str, args: Vec<String>) -> Result<()> {
     let mut command = std::process::Command::new("cargo-hyuskui-deploy");
     command.arg("hyuskui-deploy");
+    if which == "dev" {
+        command.arg("dev");
+    }
     if let Some(path) = path {
         command.arg("--path").arg(path);
     }
@@ -209,7 +251,7 @@ fn deploy(path: Option<PathBuf>, args: Vec<String>) -> Result<()> {
         Ok(status) => std::process::exit(status.code().unwrap_or(1)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             bail!(
-                "deploy lives in its own crate. Install it with:\n\n    cargo install --git https://github.com/hyuskui/ui hyuskui-deploy\n"
+                "{which} lives in the hyuskui-deploy crate. Install it with:\n\n    cargo install --git https://github.com/hyuskui/ui hyuskui-deploy\n"
             )
         }
         Err(e) => Err(e.into()),

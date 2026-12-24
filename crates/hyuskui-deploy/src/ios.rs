@@ -301,6 +301,104 @@ fn auto_build_number(plan: &Plan, options: &Options) -> Result<u64> {
     Ok(next)
 }
 
+/// The Rust target for the iOS Simulator on this Mac.
+pub fn simulator_target() -> &'static str {
+    if cfg!(target_arch = "x86_64") {
+        "x86_64-apple-ios"
+    } else {
+        "aarch64-apple-ios-sim"
+    }
+}
+
+/// Builds the app for the iOS Simulator in debug, the way `dev` runs it: cargo build, the binary in
+/// a `.app` with the project's Info.plist, icon and privacy manifest, signed ad hoc. Returns the
+/// `.app` and its bundle ID.
+pub fn simulator_app(project: &Project) -> Result<(PathBuf, String)> {
+    let ios = project.ios()?;
+    let binary = ios.binary(project);
+    let target = simulator_target();
+    term::doing(&format!("cargo build --target {target} --bin {binary}"));
+    tools::run(
+        tools::cargo()
+            .args(["build", "--target", target, "--bin", binary])
+            .env("IPHONEOS_DEPLOYMENT_TARGET", ios.deployment_target())
+            .current_dir(&project.dir),
+    )?;
+
+    let out = project.target_dir()?;
+    let stage = out.join("hyuskui/simulator");
+    let app = stage.join(format!("{binary}.app"));
+    let _ = std::fs::remove_dir_all(&app);
+    std::fs::create_dir_all(&app)?;
+    std::fs::copy(out.join(target).join("debug").join(binary), app.join(binary))
+        .with_context(|| format!("cargo built no `{binary}` binary; set binary in [package.metadata.hyuskui.ios]"))?;
+
+    let info_plist = ios
+        .info_plist
+        .as_deref()
+        .context("set info-plist in [package.metadata.hyuskui.ios]")?;
+    let mut info: plist::Dictionary =
+        plist::from_file(project.file(info_plist)).with_context(|| format!("couldn't read {info_plist}"))?;
+    let bundle_id = match &ios.bundle_id {
+        Some(id) => id.clone(),
+        None => info
+            .get("CFBundleIdentifier")
+            .and_then(|v| v.as_string())
+            .context("set bundle-id in [package.metadata.hyuskui.ios]")?
+            .to_string(),
+    };
+    check_info(&info, &bundle_id, binary)?;
+    if let Some(assets) = &ios.assets {
+        let partial = stage.join("assets-info.plist");
+        tools::output(
+            Command::new("xcrun")
+                .arg("actool")
+                .arg(project.file(assets))
+                .arg("--compile")
+                .arg(&app)
+                .args([
+                    "--platform",
+                    "iphonesimulator",
+                    "--minimum-deployment-target",
+                    ios.deployment_target(),
+                ])
+                .args([
+                    "--app-icon",
+                    "AppIcon",
+                    "--target-device",
+                    "iphone",
+                    "--output-partial-info-plist",
+                ])
+                .arg(&partial),
+        )
+        .context("actool couldn't compile the asset catalog")?;
+        info.extend(plist::from_file::<_, plist::Dictionary>(&partial)?);
+    }
+    if let Some(manifest) = &ios.privacy_manifest {
+        std::fs::copy(project.file(manifest), app.join("PrivacyInfo.xcprivacy"))
+            .with_context(|| format!("couldn't copy {manifest}"))?;
+    }
+    let s = |v: &str| plist::Value::String(v.to_string());
+    for (key, value) in [
+        ("CFBundleShortVersionString", s(&project.version)),
+        ("CFBundleVersion", s("1")),
+        ("MinimumOSVersion", s(ios.deployment_target())),
+        (
+            "CFBundleSupportedPlatforms",
+            plist::Value::Array(vec![s("iPhoneSimulator")]),
+        ),
+    ] {
+        if !info.contains_key(key) {
+            info.insert(key.to_string(), value);
+        }
+    }
+    add_defaults(&mut info);
+    plist::to_file_binary(app.join("Info.plist"), &info)?;
+    tools::output(Command::new("codesign").args(["--force", "--sign", "-"]).arg(&app))
+        .context("couldn't sign the app for the Simulator")?;
+    Ok((app, bundle_id))
+}
+
 fn check_info(info: &plist::Dictionary, bundle_id: &str, binary: &str) -> Result<()> {
     let get = |k: &str| info.get(k).and_then(|v| v.as_string()).unwrap_or_default().to_string();
     if get("CFBundleIdentifier") != bundle_id {

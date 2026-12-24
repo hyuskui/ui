@@ -83,3 +83,7 @@ min-sdk = 26
 
 [package.metadata.hyuskui.submit.production.android]
 track = "internal"
+
+[package.metadata.hyuskui.dev]
+# cargo hyuskui dev in either crate opens both: i builds the iOS crate, a the Android one.
+ios = "../ios"

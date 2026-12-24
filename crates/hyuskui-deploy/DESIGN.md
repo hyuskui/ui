@@ -217,6 +217,14 @@ Secrets never live in the repo. They are read from env vars first, then from `~/
    (Enter uploads, arrows and `e` edit the Android release, `q` cancels; a release to users needs
    `y`), and doctor's checks filling in live. Still to do: pickers for `--latest` and profiles. Plain
    output stays for `--non-interactive`, `--json`, CI and pipes.
+   Also shipped: `cargo hyuskui dev` (this crate's `dev` subcommand): `i` builds and opens the
+   iOS Simulator, `a` an Android emulator or USB phone, a save rebuilds what is open, app logs
+   stream above a footer menu. One build at a time; builds run in their own process groups so `q`
+   and Ctrl-C (a key in raw mode) stop them. Android dev builds get an application ID suffix
+   (`.preview`) through a gradle init script and Rust in release; only the device's ABI is built,
+   and `build_rust` removes other ABIs' libraries so a dev build never reaches a store bundle.
+   Next: an iPhone over USB or Wi-Fi with a development profile that dev creates through the App
+   Store Connect API (register the device, make the profile, sign, `devicectl install`).
 3. `ios builds`, `testflight`, `review`, `release`; `android tracks`, `promote`,
    `rollout`, `testers`. Publish `hyuskui-deploy` to crates.io.
 4. Store listing metadata and screenshots (`metadata pull|push`). Windows and

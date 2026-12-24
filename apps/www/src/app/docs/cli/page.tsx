@@ -16,6 +16,8 @@ const commands: [string, string][] = [
   ["cargo hyuskui add <component...>", "Copies components into src/ui/ and registers them in mod.rs. Runs init first if needed. --all adds everything; --overwrite replaces existing files."],
   ["cargo hyuskui diff <component>", "Shows how your copy differs from the latest registry version."],
   ["cargo hyuskui list", "Lists every component in the registry."],
+  ["cargo hyuskui dev", "Runs your app on the iOS Simulator, an Android emulator or an Android phone: i and a build and open it, r rebuilds, and saving a source file rebuilds what is open. Needs the hyuskui-deploy crate."],
+  ["cargo hyuskui clean", "Frees disk space: removes the builds in target/ you haven't built for 7 days (--days), and deploy's dry runs. --all removes every build but keeps deploy's .ipa and .aab files; --dry-run only shows."],
 ];
 
 const deployCommands: [string, string][] = [
@@ -50,6 +52,38 @@ export default function CliPage() {
           </tbody>
         </table>
       </div>
+
+      <H2>Dev</H2>
+      <P>
+        <Code>cargo hyuskui dev</Code> works like <Code>npx expo start</Code>. Run it in the app&apos;s crate and press{" "}
+        <Code>i</Code> for the iOS Simulator or <Code>a</Code> for Android. It builds with cargo, installs the app and
+        opens it, and the app&apos;s logs scroll above a menu at the bottom of the terminal. After that, saving any
+        source file the app is built from, including path dependencies outside the crate, rebuilds and reopens
+        everything that is open. <Code>r</Code> rebuilds by hand, <Code>w</Code> turns rebuild on save off and on, and{" "}
+        <Code>q</Code> or Ctrl-C quits and stops any running build. The simulator and emulator keep running.
+      </P>
+      <P>
+        Each change is a real incremental build plus an install, not hot reload. On the gallery, a save is open again
+        on the iOS Simulator in about 10 seconds; Android builds Rust in release (a debug wgpu build crashes on the
+        emulator), so it takes longer. With no simulator running, dev boots the newest iPhone simulator; with no Android
+        device attached, it starts your first emulator. <Code>--device</Code> picks a simulator by name or UDID, or an
+        Android serial.
+      </P>
+      <P>
+        Android dev builds get <Code>.preview</Code> added to the application ID, so they install next to the store
+        build, whose signature a debug build can&apos;t replace. dev never uninstalls anything. When iOS and Android
+        are separate crates, point each at the other so one terminal opens both:
+      </P>
+      <CodeBlock
+        lang="toml"
+        code={`[package.metadata.hyuskui.dev]
+android = "../android"        # in the iOS crate; ios = "../ios" in the Android one
+# android-id-suffix = ""      # install over the store build instead`}
+      />
+      <P>
+        An iPhone isn&apos;t supported yet: it needs a development profile for the phone, which dev will set up for you
+        next. Until then, phones get builds through <Code>deploy ios submit</Code> and TestFlight.
+      </P>
 
       <H2>Deploy</H2>
       <P>

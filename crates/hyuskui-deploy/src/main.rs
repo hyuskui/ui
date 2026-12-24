@@ -10,6 +10,7 @@ mod android;
 mod asc;
 mod config;
 mod creds;
+mod dev;
 mod doctor;
 mod ios;
 mod play;
@@ -57,6 +58,8 @@ pub struct Cli {
 enum Command {
     /// Check that this computer and project can ship to the stores
     Doctor(DoctorArgs),
+    /// Run the app on the iOS Simulator, an Android emulator or phone, rebuilding on save (`cargo hyuskui dev`)
+    Dev(DevArgs),
     /// Ship to App Store Connect
     Ios {
         #[command(subcommand)]
@@ -83,6 +86,22 @@ pub struct DoctorArgs {
     /// Print the results as JSON
     #[arg(long)]
     pub json: bool,
+}
+
+#[derive(Args, Clone)]
+pub struct DevArgs {
+    /// Build and open on the iOS Simulator right away
+    #[arg(long)]
+    pub ios: bool,
+    /// Build and open on Android right away
+    #[arg(long)]
+    pub android: bool,
+    /// A simulator's name or UDID, or an Android serial from `adb devices`
+    #[arg(long)]
+    pub device: Option<String>,
+    /// Don't rebuild when a source file is saved (press w to turn it on)
+    #[arg(long)]
+    pub no_watch: bool,
 }
 
 #[derive(Subcommand)]
@@ -175,6 +194,7 @@ fn main() {
     }
     let result: Result<i32> = match cli.command {
         Command::Doctor(args) => doctor::run(&options, &args),
+        Command::Dev(args) => dev::run(&options, &args),
         Command::Ios {
             command: IosCommand::Submit(args),
         } => ios::submit(&options, &args).map(|()| 0),

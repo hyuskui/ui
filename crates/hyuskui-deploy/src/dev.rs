@@ -1,0 +1,1069 @@
+//! `cargo hyuskui dev`: run the app on the iOS Simulator, an Android emulator or an Android phone
+//! from one terminal, like `npx expo start`. `i` and `a` build and open it, `r` rebuilds, and a
+//! saved source file rebuilds whatever is open. The app's own logs scroll above the menu.
+//!
+//! Every build is a real one (cargo, then the simulator `.app` or a debug APK), so a change takes
+//! as long as an incremental build plus an install; there is no hot reload here yet.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
+
+use anyhow::{Context, Result, bail};
+use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
+
+use crate::config::{AndroidConfig, Project};
+use crate::term::{self, bold, dim, green, red, yellow};
+use crate::{DevArgs, Options, android, ios, tools};
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Hash)]
+pub enum Platform {
+    Ios,
+    Android,
+}
+
+impl Platform {
+    fn name(self) -> &'static str {
+        match self {
+            Platform::Ios => "iOS",
+            Platform::Android => "Android",
+        }
+    }
+}
+
+// ---- what to do next: kept free of I/O so it can be tested ----
+
+#[derive(Debug, PartialEq)]
+enum Input {
+    Open(Platform),
+    Rebuild,
+    ToggleWatch,
+    Quit,
+    Saved,
+    Built(Platform),
+    Lost(Platform),
+}
+
+#[derive(Debug, PartialEq)]
+enum Effect {
+    Build(Platform),
+    StopBuild,
+    Quit,
+}
+
+/// Which platforms are open, which one is building, and what waits for it. One build runs at a
+/// time: cargo locks the target directory anyway, and two installs fighting over one terminal
+/// would be unreadable. Anything asked for meanwhile waits and runs once.
+#[derive(Debug)]
+struct State {
+    open: BTreeSet<Platform>,
+    building: Option<Platform>,
+    /// In the order asked for, each once.
+    waiting: Vec<Platform>,
+    watch: bool,
+}
+
+impl State {
+    fn new(watch: bool) -> State {
+        State {
+            open: BTreeSet::new(),
+            building: None,
+            waiting: Vec::new(),
+            watch,
+        }
+    }
+
+    fn handle(&mut self, input: Input) -> Vec<Effect> {
+        match input {
+            Input::Open(p) => {
+                self.open.insert(p);
+                self.ask(p)
+            }
+            Input::Rebuild => self.ask_open(),
+            Input::Saved if self.watch => self.ask_open(),
+            Input::Saved => Vec::new(),
+            Input::ToggleWatch => {
+                self.watch = !self.watch;
+                Vec::new()
+            }
+            Input::Quit => {
+                let mut effects = Vec::new();
+                if self.building.take().is_some() {
+                    effects.push(Effect::StopBuild);
+                }
+                self.waiting.clear();
+                effects.push(Effect::Quit);
+                effects
+            }
+            Input::Built(p) => {
+                if self.building == Some(p) {
+                    self.building = None;
+                }
+                self.next()
+            }
+            Input::Lost(p) => {
+                self.open.remove(&p);
+                self.waiting.retain(|&w| w != p);
+                Vec::new()
+            }
+        }
+    }
+
+    fn ask_open(&mut self) -> Vec<Effect> {
+        let open: Vec<Platform> = self.open.iter().copied().collect();
+        open.into_iter().flat_map(|p| self.ask(p)).collect()
+    }
+
+    fn ask(&mut self, p: Platform) -> Vec<Effect> {
+        if self.building.is_some() {
+            if !self.waiting.contains(&p) {
+                self.waiting.push(p);
+            }
+            return Vec::new();
+        }
+        self.building = Some(p);
+        vec![Effect::Build(p)]
+    }
+
+    fn next(&mut self) -> Vec<Effect> {
+        if self.waiting.is_empty() {
+            return Vec::new();
+        }
+        let p = self.waiting.remove(0);
+        self.ask(p)
+    }
+}
+
+// ---- devices ----
+
+#[derive(Clone, Debug)]
+struct Simulator {
+    udid: String,
+    name: String,
+    booted: bool,
+    runtime: String,
+}
+
+/// Simulators that can run iPhone apps, the newest runtime last.
+fn simulators() -> Vec<Simulator> {
+    let Ok(out) = tools::output(Command::new("xcrun").args(["simctl", "list", "devices", "available", "-j"])) else {
+        return Vec::new();
+    };
+    let Ok(json) = serde_json::from_str::<serde_json::Value>(&out) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for (runtime, devices) in json["devices"].as_object().into_iter().flatten() {
+        if !runtime.contains("iOS") {
+            continue;
+        }
+        for d in devices.as_array().into_iter().flatten() {
+            let name = d["name"].as_str().unwrap_or_default().to_string();
+            if !name.starts_with("iPhone") {
+                continue;
+            }
+            found.push(Simulator {
+                udid: d["udid"].as_str().unwrap_or_default().to_string(),
+                name,
+                booted: d["state"] == "Booted",
+                runtime: runtime.clone(),
+            });
+        }
+    }
+    found.sort_by_key(|s| tools::version_key(&s.runtime));
+    found
+}
+
+/// The simulator to run on: the one `--device` names, else the booted one with the newest iOS,
+/// else the newest iPhone, booted now.
+fn pick_simulator(wanted: Option<&str>) -> Result<Simulator> {
+    let all = simulators();
+    if all.is_empty() {
+        bail!("no iPhone simulators. Add one in Xcode: Window → Devices and Simulators → Simulators");
+    }
+    let chosen = match wanted {
+        Some(w) => all
+            .iter()
+            .rev()
+            .find(|s| s.udid == w || s.name == w)
+            .cloned()
+            .with_context(|| format!("no simulator called {w}; `xcrun simctl list devices` lists them"))?,
+        None => match all.iter().rev().find(|s| s.booted) {
+            Some(s) => s.clone(),
+            None => all.last().cloned().unwrap(),
+        },
+    };
+    if !chosen.booted {
+        term::doing(&format!("booting {}", chosen.name));
+        tools::output(Command::new("xcrun").args(["simctl", "boot", &chosen.udid]))?;
+        tools::output(Command::new("xcrun").args(["simctl", "bootstatus", &chosen.udid, "-b"]))?;
+    }
+    // Opening Simulator.app shows the device; it is harmless when it is already open.
+    let _ = Command::new("open").args(["-a", "Simulator"]).status();
+    Ok(chosen)
+}
+
+fn adb() -> Command {
+    let mut c = Command::new(
+        tools::android_home()
+            .map(|h| h.join("platform-tools/adb"))
+            .filter(|p| p.exists())
+            .unwrap_or_else(|| "adb".into()),
+    );
+    c.stdin(Stdio::null());
+    c
+}
+
+/// Serials of attached emulators and phones that are ready.
+fn android_devices() -> Vec<String> {
+    tools::any_output(adb().arg("devices"))
+        .map(|out| parse_adb_devices(&out))
+        .unwrap_or_default()
+}
+
+fn parse_adb_devices(out: &str) -> Vec<String> {
+    out.lines()
+        .skip(1)
+        .filter_map(|l| {
+            let mut parts = l.split_whitespace();
+            let serial = parts.next()?;
+            (parts.next() == Some("device")).then(|| serial.to_string())
+        })
+        .collect()
+}
+
+/// The device to run on: `--device`, else the only one attached, else an emulator started from
+/// the first virtual device.
+fn pick_android(wanted: Option<&str>) -> Result<String> {
+    let attached = android_devices();
+    if let Some(w) = wanted {
+        if attached.iter().any(|d| d == w) {
+            return Ok(w.to_string());
+        }
+        bail!("{w} isn't attached (adb devices lists: {})", attached.join(", "));
+    }
+    if let Some(first) = attached.first() {
+        if attached.len() > 1 {
+            term::line(&format!(
+                "  {} {} devices attached; using {first}. Choose with --device <serial>.",
+                dim("note:"),
+                attached.len()
+            ));
+        }
+        return Ok(first.clone());
+    }
+    let emulator = tools::android_home()
+        .map(|h| h.join("emulator/emulator"))
+        .filter(|p| p.exists())
+        .context("no emulator or phone attached, and no Android emulator installed. Plug in a phone with USB debugging on, or start an emulator in Android Studio's Device Manager")?;
+    let avds = tools::any_output(Command::new(&emulator).arg("-list-avds")).unwrap_or_default();
+    let avd = avds
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty() && !l.starts_with("INFO"))
+        .context("no emulator or phone attached, and no virtual device to start. Create one in Android Studio's Device Manager")?
+        .to_string();
+    term::doing(&format!("starting the {avd} emulator"));
+    // Its own process group, untracked: the emulator keeps running when dev quits.
+    let mut start = Command::new(&emulator);
+    start
+        .args(["-avd", &avd])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        start.process_group(0);
+    }
+    start.spawn().context("couldn't start the emulator")?;
+    let since = Instant::now();
+    loop {
+        if let Some(serial) = android_devices().into_iter().next() {
+            let booted = tools::any_output(adb().args(["-s", &serial, "shell", "getprop", "sys.boot_completed"]));
+            if booted.is_some_and(|b| b.trim() == "1") {
+                return Ok(serial);
+            }
+        }
+        if since.elapsed() > Duration::from_secs(180) {
+            bail!("the {avd} emulator didn't finish booting in 3 minutes");
+        }
+        std::thread::sleep(Duration::from_secs(2));
+    }
+}
+
+/// Paired iPhones, which `dev` can't run on yet: phones need development signing.
+fn paired_iphones() -> Vec<String> {
+    let Some(out) = tools::any_output(Command::new("xcrun").args(["devicectl", "list", "devices"])) else {
+        return Vec::new();
+    };
+    out.lines()
+        .filter(|l| l.contains("available (paired)") && l.contains("iPhone"))
+        .filter_map(|l| l.split("  ").map(str::trim).find(|p| !p.is_empty()).map(str::to_string))
+        .collect()
+}
+
+// ---- building and launching ----
+
+/// What the running app writes, streamed above the menu until the next launch replaces it.
+#[derive(Default)]
+struct Logs {
+    children: BTreeMap<Platform, u32>,
+}
+
+/// Where each platform runs, chosen on its first build.
+#[derive(Default)]
+struct Targets {
+    simulator: Option<Simulator>,
+    android: Option<String>,
+}
+
+struct Session {
+    root: Project,
+    args: DevArgs,
+    targets: Mutex<Targets>,
+    logs: Mutex<Logs>,
+    /// Files whose change means a rebuild, per platform, from cargo's dep-info after each build.
+    watched: Mutex<BTreeMap<Platform, Vec<PathBuf>>>,
+}
+
+enum Event2 {
+    Built(Platform, Result<String>),
+}
+
+fn spawn_build(session: Arc<Session>, platform: Platform, tx: Sender<Event2>) {
+    std::thread::spawn(move || {
+        let since = Instant::now();
+        let result = match platform {
+            Platform::Ios => run_ios(&session),
+            Platform::Android => run_android(&session),
+        }
+        .map(|on| format!("{on} in {:.1}s", since.elapsed().as_secs_f64()));
+        let _ = tx.send(Event2::Built(platform, result));
+    });
+}
+
+fn run_ios(session: &Session) -> Result<String> {
+    if !cfg!(target_os = "macos") {
+        bail!("the iOS Simulator needs a Mac");
+    }
+    let project = session.root.for_ios()?;
+    let sim = {
+        let known = session.targets.lock().unwrap().simulator.clone();
+        match known {
+            Some(s) => s,
+            None => {
+                let s = pick_simulator(session.args.device.as_deref())?;
+                session.targets.lock().unwrap().simulator = Some(s.clone());
+                s
+            }
+        }
+    };
+    let (app, bundle_id) = ios::simulator_app(&project)?;
+    term::step(&format!("built {}", tools::file_name(&app)));
+    remember_sources(
+        session,
+        Platform::Ios,
+        &project,
+        &dep_info_dir(&project, ios::simulator_target(), "debug"),
+    );
+
+    stop_logs(session, Platform::Ios);
+    term::doing(&format!("installing on {}", sim.name));
+    tools::output(Command::new("xcrun").args(["simctl", "install", &sim.udid]).arg(&app))
+        .with_context(|| format!("couldn't install on {}", sim.name))?;
+    // --console streams the app's stdout and stderr through simctl until the app exits;
+    // --terminate-running-process relaunches it when it is already running.
+    let mut launch = Command::new("xcrun");
+    launch.args([
+        "simctl",
+        "launch",
+        "--console",
+        "--terminate-running-process",
+        &sim.udid,
+        &bundle_id,
+    ]);
+    stream_logs(session, Platform::Ios, launch, None)?;
+    term::step_done();
+    Ok(format!("opened on {}", sim.name))
+}
+
+/// The application ID suffix of dev builds: `.preview` unless the project says otherwise.
+fn id_suffix(project: &Project, root: &Project) -> Result<String> {
+    let suffix = project
+        .dev
+        .android_id_suffix
+        .clone()
+        .or_else(|| root.dev.android_id_suffix.clone())
+        .unwrap_or_else(|| ".preview".into());
+    if !suffix.is_empty()
+        && !(suffix.starts_with('.')
+            && suffix[1..]
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.'))
+    {
+        bail!(
+            "android-id-suffix must look like `.preview` (a dot, then letters, digits and underscores), not `{suffix}`"
+        );
+    }
+    Ok(suffix)
+}
+
+fn run_android(session: &Session) -> Result<String> {
+    let project = session.root.for_android()?;
+    let config: AndroidConfig = project.android()?.clone();
+    let serial = {
+        let known = session.targets.lock().unwrap().android.clone();
+        match known {
+            Some(s) if android_devices().contains(&s) => s,
+            _ => {
+                let s = pick_android(session.args.device.as_deref())?;
+                session.targets.lock().unwrap().android = Some(s.clone());
+                s
+            }
+        }
+    };
+    let shell = |args: &[&str]| -> Result<String> { tools::output(adb().args(["-s", &serial, "shell"]).args(args)) };
+    let abi = shell(&["getprop", "ro.product.cpu.abi"])?.trim().to_string();
+    let rust_target = crate::config::rust_target(&abi)
+        .with_context(|| format!("{serial} is {abi}, which cargo ndk can't build for"))?;
+    android::build_rust(&project, &config, std::slice::from_ref(&abi))?;
+    term::step(&format!("cargo build --release ({abi})"));
+    remember_sources(
+        session,
+        Platform::Android,
+        &project,
+        &dep_info_dir(&project, rust_target, "release"),
+    );
+
+    let suffix = id_suffix(&project, &session.root)?;
+    let mut gradle_args = vec!["assembleDebug".to_string()];
+    if !suffix.is_empty() {
+        let script = project.target_dir()?.join("hyuskui/dev-id.gradle");
+        std::fs::create_dir_all(script.parent().unwrap())?;
+        std::fs::write(
+            &script,
+            format!(
+                "// Written by cargo hyuskui dev: dev builds install next to the store build.\nallprojects {{ pluginManager.withPlugin(\"com.android.application\") {{ android {{ defaultConfig {{ applicationIdSuffix \"{suffix}\" }} }} }} }}\n"
+            ),
+        )?;
+        gradle_args.push("-I".into());
+        gradle_args.push(script.display().to_string());
+    }
+    term::doing("gradlew assembleDebug");
+    tools::run(&mut android::gradle(&project, &config, &gradle_args)?)?;
+    let outputs = project.file(config.gradle_dir()).join("app/build/outputs/apk/debug");
+    let (app_id, apk) = read_output_metadata(&outputs)?;
+    term::step(&format!("packaged {app_id}"));
+
+    // The old copy is about to be replaced; its end isn't news.
+    stop_logs(session, Platform::Android);
+    term::doing(&format!("installing on {serial}"));
+    let install = adb().args(["-s", &serial, "install", "-r", "-t"]).arg(&apk).output()?;
+    let said = String::from_utf8_lossy(&install.stdout).to_string() + &String::from_utf8_lossy(&install.stderr);
+    if !install.status.success() || said.contains("Failure") {
+        if said.contains("INSTALL_FAILED_UPDATE_INCOMPATIBLE") {
+            bail!(
+                "{app_id} on {serial} is signed with another key, likely the store build. dev never removes it. \
+                 Keep a suffix (android-id-suffix in [package.metadata.hyuskui.dev]), or remove it yourself with\n\n    adb -s {serial} uninstall {app_id}\n"
+            );
+        }
+        bail!("adb install failed: {}", said.trim());
+    }
+
+    let activity = shell(&[
+        "cmd",
+        "package",
+        "resolve-activity",
+        "--brief",
+        "-c",
+        "android.intent.category.LAUNCHER",
+        &app_id,
+    ])?
+    .lines()
+    .last()
+    .filter(|l| l.contains('/'))
+    .map(|l| l.trim().to_string())
+    .with_context(|| format!("{app_id} has no launcher activity"))?;
+    let mut pid = None;
+    let pid_of = || -> Option<String> {
+        shell(&["pidof", &app_id])
+            .ok()
+            .and_then(|p| p.split_whitespace().next().map(str::to_string))
+    };
+    // A busy emulator can miss Android's deadline for the first frame, and Android then kills the
+    // app. `-W` waits for that frame, so a missed start shows here and gets one more try.
+    for attempt in 0..2 {
+        shell(&["am", "force-stop", &app_id])?;
+        term::doing(&format!("opening {app_id}"));
+        let said = shell(&["am", "start", "-W", "-n", &activity]).unwrap_or_default();
+        std::thread::sleep(Duration::from_millis(1500));
+        if said.contains("Status: ok")
+            && let Some(p) = pid_of()
+        {
+            pid = Some(p);
+            break;
+        }
+        if attempt == 0 {
+            term::line(&format!(
+                "  {} {serial} didn't show the app in time; trying once more",
+                dim("note:")
+            ));
+        }
+    }
+    let pid = pid.with_context(|| format!("{app_id} didn't start on {serial}; `adb -s {serial} logcat` shows why"))?;
+    let mut logcat = adb();
+    logcat.args(["-s", &serial, "logcat", "-v", "tag", &format!("--pid={pid}"), "*:I"]);
+    let log_pid = stream_logs(session, Platform::Android, logcat, Some(format!("{app_id} exited")))?;
+    // logcat --pid keeps running after the app dies; end it then, so dev says the app exited.
+    let (serial2, app_id2) = (serial.clone(), app_id.clone());
+    std::thread::spawn(move || {
+        while tools::is_tracked(log_pid) {
+            std::thread::sleep(Duration::from_secs(2));
+            let now = tools::any_output(adb().args(["-s", &serial2, "shell", "pidof", &app_id2]));
+            if !now.is_some_and(|p| p.split_whitespace().any(|p| p == pid)) && tools::is_tracked(log_pid) {
+                tools::stop(log_pid);
+            }
+        }
+    });
+    term::step_done();
+    Ok(format!("opened on {serial}"))
+}
+
+/// Gradle's `output-metadata.json`: the application ID it built and the APK's file.
+fn read_output_metadata(dir: &Path) -> Result<(String, PathBuf)> {
+    let path = dir.join("output-metadata.json");
+    let json: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(&path).with_context(|| format!("gradle wrote no {}", path.display()))?,
+    )?;
+    let app_id = json["applicationId"]
+        .as_str()
+        .context("no applicationId in output-metadata.json")?;
+    let file = json["elements"][0]["outputFile"]
+        .as_str()
+        .context("no outputFile in output-metadata.json")?;
+    Ok((app_id.to_string(), dir.join(file)))
+}
+
+/// Runs a log command in the background, printing each line above the menu tagged with its
+/// platform until it ends.
+fn stream_logs(session: &Session, platform: Platform, mut command: Command, on_exit: Option<String>) -> Result<u32> {
+    tools::own_group(&mut command);
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("couldn't start the app's log")?;
+    let pid = child.id();
+    tools::track(pid);
+    session.logs.lock().unwrap().children.insert(platform, pid);
+    let tag = match platform {
+        Platform::Ios => "ios",
+        Platform::Android => "android",
+    };
+    let pipes: Vec<Box<dyn Read + Send>> = vec![
+        Box::new(child.stdout.take().context("no stdout")?),
+        Box::new(child.stderr.take().context("no stderr")?),
+    ];
+    let mut readers = Vec::new();
+    for pipe in pipes {
+        readers.push(std::thread::spawn(move || {
+            for line in BufReader::new(pipe).lines().map_while(Result::ok) {
+                let line = term::strip_ansi(&line);
+                let line = line.trim_end();
+                if !line.is_empty() && !line.starts_with("--------- beginning of") {
+                    term::line(&format!("  {} {line}", dim(&format!("{tag:>7} │"))));
+                }
+            }
+        }));
+    }
+    std::thread::spawn(move || {
+        for r in readers {
+            let _ = r.join();
+        }
+        let _ = child.wait();
+        tools::untrack(pid);
+        let still_current = !STOPPED.lock().unwrap().remove(&pid);
+        if still_current {
+            match on_exit {
+                Some(text) => term::line(&format!("  {} {text}", yellow("●"))),
+                None => term::line(&format!("  {} the {} app exited", yellow("●"), tag)),
+            }
+        }
+    });
+    Ok(pid)
+}
+
+/// Log streams ended on purpose (a relaunch, quitting), which shouldn't print "exited".
+static STOPPED: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
+
+fn stop_logs(session: &Session, platform: Platform) {
+    if let Some(pid) = session.logs.lock().unwrap().children.remove(&platform) {
+        STOPPED.lock().unwrap().insert(pid);
+        tools::stop(pid);
+    }
+}
+
+// ---- watching for saves ----
+
+/// Where cargo writes the dep-info (`.d`) files of the final artifacts for this target.
+fn dep_info_dir(project: &Project, triple: &str, profile: &str) -> PathBuf {
+    project
+        .target_dir()
+        .unwrap_or_else(|_| project.dir.join("target"))
+        .join(triple)
+        .join(profile)
+}
+
+/// After a build: every source file cargo compiled into it (from its `.d` files, which include
+/// path dependencies outside the crate), the manifest, and the app's platform files.
+fn remember_sources(session: &Session, platform: Platform, project: &Project, dep_dir: &Path) {
+    let mut files: BTreeSet<PathBuf> = BTreeSet::new();
+    for entry in std::fs::read_dir(dep_dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.extension().is_some_and(|e| e == "d")
+            && let Ok(text) = std::fs::read_to_string(&path)
+        {
+            files.extend(
+                parse_dep_info(&text)
+                    .into_iter()
+                    .filter(|f| !f.starts_with(home_cargo())),
+            );
+        }
+    }
+    files.insert(project.file("Cargo.toml"));
+    match platform {
+        Platform::Ios => {
+            if let Some(ios) = &project.ios {
+                for f in [&ios.info_plist, &ios.privacy_manifest].into_iter().flatten() {
+                    files.insert(project.file(f));
+                }
+                if let Some(assets) = &ios.assets {
+                    files.extend(walk_files(&project.file(assets), &[]));
+                }
+            }
+        }
+        Platform::Android => {
+            if let Some(android) = &project.android {
+                let app = project.file(android.gradle_dir()).join("app");
+                files.insert(app.join("build.gradle.kts"));
+                files.insert(app.join("build.gradle"));
+                // jniLibs is what cargo ndk writes; watching it would rebuild forever.
+                files.extend(walk_files(&app.join("src"), &["jniLibs"]));
+            }
+        }
+    }
+    session
+        .watched
+        .lock()
+        .unwrap()
+        .insert(platform, files.into_iter().collect());
+}
+
+fn home_cargo() -> PathBuf {
+    tools::home()
+        .map(|h| h.join(".cargo"))
+        .unwrap_or_else(|| PathBuf::from("/nonexistent"))
+}
+
+/// The prerequisites in a Makefile-style dep-info file: `out: a b\ with\ space c`.
+fn parse_dep_info(text: &str) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    for line in text.replace("\\\n", " ").lines() {
+        let Some((_, deps)) = line.split_once(": ") else {
+            continue;
+        };
+        let mut current = String::new();
+        let mut chars = deps.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' if chars.peek() == Some(&' ') => {
+                    current.push(' ');
+                    chars.next();
+                }
+                ' ' => {
+                    if !current.is_empty() {
+                        files.push(PathBuf::from(std::mem::take(&mut current)));
+                    }
+                }
+                c => current.push(c),
+            }
+        }
+        if !current.is_empty() {
+            files.push(PathBuf::from(current));
+        }
+    }
+    files.sort();
+    files.dedup();
+    files
+}
+
+fn walk_files(dir: &Path, skip: &[&str]) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        let name = entry.file_name();
+        if name.to_string_lossy().starts_with('.') || skip.iter().any(|s| name == *s) {
+            continue;
+        }
+        if path.is_dir() {
+            out.extend(walk_files(&path, skip));
+        } else {
+            out.push(path);
+        }
+    }
+    out
+}
+
+fn modified(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+}
+
+/// Which open platforms have a watched file that changed since `snapshot`.
+fn changed(watched: &BTreeMap<Platform, Vec<PathBuf>>, snapshot: &mut BTreeMap<PathBuf, Option<SystemTime>>) -> bool {
+    let mut any = false;
+    for files in watched.values() {
+        for f in files {
+            let now = modified(f);
+            match snapshot.get(f) {
+                Some(before) if *before != now => any = true,
+                None => {}
+                _ => continue,
+            }
+            snapshot.insert(f.clone(), now);
+        }
+    }
+    any
+}
+
+// ---- the loop ----
+
+pub fn run(options: &Options, args: &DevArgs) -> Result<i32> {
+    let root = Project::find(options.path.as_deref())?;
+    let first: Vec<Platform> = [(args.ios, Platform::Ios), (args.android, Platform::Android)]
+        .into_iter()
+        .filter_map(|(on, p)| on.then_some(p))
+        .collect();
+    if !term::start_dev() {
+        if first.is_empty() {
+            bail!(
+                "dev needs a terminal for its keys. Without one, pass --ios or --android to build, open and stream the app's logs"
+            );
+        }
+        return plain(root, args.clone(), first);
+    }
+    tools::group_children();
+    let session = Arc::new(Session {
+        root,
+        args: args.clone(),
+        targets: Mutex::new(Targets::default()),
+        logs: Mutex::new(Logs::default()),
+        watched: Mutex::new(BTreeMap::new()),
+    });
+    let result = event_loop(&session, first);
+    tools::stop_all();
+    term::finish();
+    result.map(|_| 0)
+}
+
+/// Without a terminal: build and open each platform asked for once, then stream logs until killed.
+fn plain(root: Project, args: DevArgs, platforms: Vec<Platform>) -> Result<i32> {
+    let session = Session {
+        root,
+        args,
+        targets: Mutex::new(Targets::default()),
+        logs: Mutex::new(Logs::default()),
+        watched: Mutex::new(BTreeMap::new()),
+    };
+    for p in platforms {
+        let since = Instant::now();
+        match p {
+            Platform::Ios => run_ios(&session),
+            Platform::Android => run_android(&session),
+        }
+        .with_context(|| format!("{} failed", p.name()))?;
+        term::line(&format!(
+            "  {} {} ready in {:.1}s",
+            green("✓"),
+            p.name(),
+            since.elapsed().as_secs_f64()
+        ));
+    }
+    loop {
+        std::thread::sleep(Duration::from_secs(3600));
+    }
+}
+
+fn event_loop(session: &Arc<Session>, first: Vec<Platform>) -> Result<()> {
+    let (tx, rx): (Sender<Event2>, Receiver<Event2>) = mpsc::channel();
+    let mut state = State::new(!session.args.no_watch);
+    let mut snapshot: BTreeMap<PathBuf, Option<SystemTime>> = BTreeMap::new();
+    let mut last_scan = Instant::now();
+    let mut last_devices = Instant::now();
+    let iphones: Arc<Mutex<Vec<String>>> = Arc::default();
+    {
+        let iphones = iphones.clone();
+        std::thread::spawn(move || *iphones.lock().unwrap() = paired_iphones());
+    }
+
+    term::line(&format!(
+        "  {} {}  {}",
+        bold("hyuskui dev"),
+        session.root.name,
+        dim(&tools::tilde(&session.root.dir))
+    ));
+    let mut pending: Vec<Effect> = first.into_iter().flat_map(|p| state.handle(Input::Open(p))).collect();
+    loop {
+        for effect in pending.drain(..) {
+            match effect {
+                Effect::Build(p) => {
+                    term::line(&format!(
+                        "  {} {}",
+                        bold("›"),
+                        match p {
+                            Platform::Ios => "building for the iOS Simulator",
+                            Platform::Android => "building for Android",
+                        }
+                    ));
+                    spawn_build(session.clone(), p, tx.clone());
+                }
+                Effect::StopBuild => tools::stop_all(),
+                Effect::Quit => return Ok(()),
+            }
+        }
+        footer(session, &state, &iphones.lock().unwrap(), snapshot.len());
+
+        if event::poll(Duration::from_millis(50))?
+            && let Event::Key(key) = event::read()?
+        {
+            if key.kind != KeyEventKind::Press {
+                continue;
+            }
+            let input = match key.code {
+                KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => Some(Input::Quit),
+                KeyCode::Char('q') | KeyCode::Esc => Some(Input::Quit),
+                KeyCode::Char('i') => Some(Input::Open(Platform::Ios)),
+                KeyCode::Char('a') => Some(Input::Open(Platform::Android)),
+                KeyCode::Char('r') => Some(Input::Rebuild),
+                KeyCode::Char('w') => Some(Input::ToggleWatch),
+                _ => None,
+            };
+            if let Some(input) = input {
+                if input == Input::Rebuild && state.open.is_empty() {
+                    term::line(&format!("  {} nothing is open yet: press i or a", dim("note:")));
+                }
+                pending.extend(state.handle(input));
+            }
+        }
+        while let Ok(Event2::Built(p, result)) = rx.try_recv() {
+            match result {
+                Ok(text) => term::line(&format!("  {} {} {text}", green("✓"), p.name())),
+                Err(e) => {
+                    term::step_done();
+                    term::line(&format!(
+                        "  {} {} {}",
+                        red("✗"),
+                        p.name(),
+                        first_line(&format!("{e:#}"))
+                    ));
+                    for more in format!("{e:#}").lines().skip(1) {
+                        term::line(&format!("    {more}"));
+                    }
+                    if state.watch {
+                        term::line(&format!("  {} fix it and save to try again, or press r", dim("…")));
+                    }
+                }
+            }
+            // Sources read by this build are now known; take their times as the baseline.
+            let watched = session.watched.lock().unwrap().clone();
+            changed(&watched, &mut snapshot);
+            pending.extend(state.handle(Input::Built(p)));
+        }
+        if last_scan.elapsed() > Duration::from_millis(500) {
+            last_scan = Instant::now();
+            let watched = session.watched.lock().unwrap().clone();
+            if changed(&watched, &mut snapshot) && state.watch && !state.open.is_empty() {
+                term::line(&format!("  {} saved; rebuilding", dim("…")));
+                pending.extend(state.handle(Input::Saved));
+            }
+        }
+        if last_devices.elapsed() > Duration::from_secs(3)
+            && state.open.contains(&Platform::Android)
+            && state.building.is_none()
+        {
+            last_devices = Instant::now();
+            let serial = session.targets.lock().unwrap().android.clone();
+            if let Some(serial) = serial
+                && !android_devices().contains(&serial)
+            {
+                term::line(&format!(
+                    "  {} {serial} went away; press a to pick a device again",
+                    yellow("●")
+                ));
+                stop_logs(session, Platform::Android);
+                session.targets.lock().unwrap().android = None;
+                pending.extend(state.handle(Input::Lost(Platform::Android)));
+            }
+        }
+    }
+}
+
+fn first_line(text: &str) -> &str {
+    text.lines().next().unwrap_or(text)
+}
+
+fn footer(session: &Session, state: &State, iphones: &[String], watching: usize) {
+    let targets = session.targets.lock().unwrap();
+    let mut status = Vec::new();
+    for p in [Platform::Ios, Platform::Android] {
+        let dot = if state.building == Some(p) {
+            yellow("●")
+        } else if state.open.contains(&p) {
+            green("●")
+        } else {
+            dim("○")
+        };
+        let place = match p {
+            Platform::Ios => targets.simulator.as_ref().map(|s| s.name.clone()),
+            Platform::Android => targets.android.clone(),
+        };
+        status.push(format!(
+            "{dot} {}{}",
+            p.name(),
+            place.map(|n| dim(&format!(" {n}"))).unwrap_or_default()
+        ));
+    }
+    let watch = if state.watch {
+        if watching > 0 {
+            format!("rebuilds on save ({watching} files)")
+        } else {
+            "rebuilds on save".into()
+        }
+    } else {
+        "save does nothing (w turns rebuild on save back on)".into()
+    };
+    let mut lines = vec![
+        format!("  {}   {}", status.join("   "), dim(&watch)),
+        format!(
+            "  {} iOS Simulator  {} Android  {} rebuild  {} watch  {} quit",
+            bold("i"),
+            bold("a"),
+            bold("r"),
+            bold("w"),
+            bold("q")
+        ),
+    ];
+    if let Some(phone) = iphones.first() {
+        lines.push(dim(&format!(
+            "  {phone} is connected; dev runs iOS on the Simulator for now (an iPhone needs development signing)"
+        )));
+    }
+    drop(targets);
+    term::footer(lines);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_build_at_a_time_and_saves_during_it_rebuild_once() {
+        let mut s = State::new(true);
+        assert_eq!(s.handle(Input::Open(Platform::Ios)), vec![Effect::Build(Platform::Ios)]);
+        assert_eq!(s.handle(Input::Open(Platform::Android)), vec![]);
+        assert_eq!(s.handle(Input::Saved), vec![]);
+        assert_eq!(s.handle(Input::Rebuild), vec![]);
+        // iOS done: Android runs, then iOS once more for the save.
+        assert_eq!(
+            s.handle(Input::Built(Platform::Ios)),
+            vec![Effect::Build(Platform::Android)]
+        );
+        assert_eq!(
+            s.handle(Input::Built(Platform::Android)),
+            vec![Effect::Build(Platform::Ios)]
+        );
+        assert_eq!(s.handle(Input::Built(Platform::Ios)), vec![]);
+    }
+
+    #[test]
+    fn saving_with_watch_off_or_nothing_open_builds_nothing() {
+        let mut s = State::new(true);
+        assert_eq!(s.handle(Input::Saved), vec![]);
+        s.handle(Input::Open(Platform::Android));
+        s.handle(Input::Built(Platform::Android));
+        s.handle(Input::ToggleWatch);
+        assert_eq!(s.handle(Input::Saved), vec![]);
+        assert_eq!(s.handle(Input::Rebuild), vec![Effect::Build(Platform::Android)]);
+    }
+
+    #[test]
+    fn quitting_mid_build_stops_it_and_drops_what_waits() {
+        let mut s = State::new(true);
+        s.handle(Input::Open(Platform::Ios));
+        s.handle(Input::Open(Platform::Android));
+        assert_eq!(s.handle(Input::Quit), vec![Effect::StopBuild, Effect::Quit]);
+        assert!(s.waiting.is_empty());
+    }
+
+    #[test]
+    fn a_device_that_goes_away_stops_being_rebuilt() {
+        let mut s = State::new(true);
+        s.handle(Input::Open(Platform::Android));
+        s.handle(Input::Built(Platform::Android));
+        s.handle(Input::Lost(Platform::Android));
+        assert_eq!(s.handle(Input::Saved), vec![]);
+        assert_eq!(
+            s.handle(Input::Open(Platform::Android)),
+            vec![Effect::Build(Platform::Android)]
+        );
+    }
+
+    #[test]
+    fn reads_cargos_dep_info() {
+        let text = "/t/debug/app: /src/main.rs /my\\ dir/lib.rs \\\n /reg/button.rs\n\n/src/main.rs:\n";
+        assert_eq!(
+            parse_dep_info(text),
+            vec![
+                PathBuf::from("/my dir/lib.rs"),
+                PathBuf::from("/reg/button.rs"),
+                PathBuf::from("/src/main.rs")
+            ]
+        );
+    }
+
+    #[test]
+    fn lists_only_ready_android_devices() {
+        let out =
+            "List of devices attached\nemulator-5554\tdevice\nR58M\tunauthorized\nabc device usb:1 model:Pixel\n\n";
+        assert_eq!(parse_adb_devices(out), vec!["emulator-5554", "abc"]);
+    }
+
+    #[test]
+    fn a_save_is_a_changed_time_on_a_file_seen_before() {
+        let dir = std::env::temp_dir().join(format!("hyuskui-dev-watch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("main.rs");
+        std::fs::write(&file, "fn main() {}").unwrap();
+        let watched = BTreeMap::from([(Platform::Ios, vec![file.clone()])]);
+        let mut snapshot = BTreeMap::new();
+        assert!(
+            !changed(&watched, &mut snapshot),
+            "the first look only takes a baseline"
+        );
+        assert!(!changed(&watched, &mut snapshot));
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(SystemTime::now() + Duration::from_secs(5))
+            .unwrap();
+        assert!(changed(&watched, &mut snapshot));
+        assert!(!changed(&watched, &mut snapshot));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

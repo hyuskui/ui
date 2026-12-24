@@ -41,6 +41,42 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-25",
+    title: "cargo hyuskui dev and cargo hyuskui clean",
+    summary:
+      "dev runs your app on the iOS Simulator or Android from one terminal, like npx expo start, and rebuilds on save. clean frees the disk space old builds hold in target/.",
+    body: (
+      <>
+        <P>
+          <Code>cargo hyuskui dev</Code> opens a menu under your prompt. <Code>i</Code> builds the app for the iOS
+          Simulator, installs it and opens it; <Code>a</Code> does the same on an Android emulator or a phone plugged
+          in over USB. The app&apos;s logs scroll above the menu.
+        </P>
+        <List
+          items={[
+            <>
+              Saving any source file the app is built from rebuilds and reopens what is open. On the gallery a save is
+              back on the iOS Simulator in about 10 seconds.
+            </>,
+            <>A compile error shows the compiler&apos;s message; fix it and save, and dev builds again.</>,
+            <>
+              Android dev builds install as <Code>&lt;your id&gt;.preview</Code> next to the store build, and dev never
+              uninstalls anything.
+            </>,
+            <>
+              <Code>q</Code> or Ctrl-C stops a running build and quits; the simulator and emulator stay up.
+            </>,
+          ]}
+        />
+        <P>
+          <Code>cargo hyuskui clean</Code> lists every build in <Code>target/</Code> with its size and when it last ran,
+          then removes the ones you haven&apos;t built for 7 days, after asking. <Code>--all</Code> removes them all
+          but keeps the <Code>.ipa</Code> and <Code>.aab</Code> files deploy made.
+        </P>
+      </>
+    ),
+  },
+  {
+    date: "2026-12-25",
     title: "A live view for deploy",
     summary:
       "deploy submit and deploy doctor now draw a live view in the terminal: a spinner and log tail while submit builds, an upload progress bar, a review panel before anything is sent, and doctor's checks filling in as they finish.",

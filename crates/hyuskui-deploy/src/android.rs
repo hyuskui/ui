@@ -257,45 +257,20 @@ fn build(
     version_code: u64,
     dry_run: bool,
 ) -> Result<PathBuf> {
-    let sdk = tools::android_home().context("no Android SDK: set ANDROID_HOME")?;
-    let ndk = tools::android_ndk(&sdk)
-        .context("no Android NDK: install one with the SDK Manager, or set ANDROID_NDK_HOME")?;
     let gradle_dir = project.file(android.gradle_dir());
-    let jni_libs = gradle_dir.join("app/src/main/jniLibs");
-
-    let mut ndk_build = tools::cargo();
-    ndk_build.arg("ndk");
-    for abi in android.abis() {
-        ndk_build.args(["-t", &abi]);
-    }
-    ndk_build
-        .args(["--platform", &android.min_sdk().to_string(), "-o"])
-        .arg(&jni_libs)
-        .args(["build", "--release"])
-        .env("ANDROID_HOME", &sdk)
-        .env("ANDROID_NDK_HOME", &ndk)
-        .current_dir(&project.dir);
-    term::doing(&format!("cargo ndk -t {} build --release", android.abis().join(" -t ")));
-    tools::run(&mut ndk_build)?;
+    build_rust(project, android, &android.abis())?;
     step("cargo build --release");
 
-    let mut gradle = Command::new(gradle_dir.join(if cfg!(windows) { "gradlew.bat" } else { "gradlew" }));
-    gradle
-        .arg(if term::is_live() { "--console=plain" } else { "-q" })
-        .arg("bundleRelease")
-        .arg(format!("-PversionCode={version_code}"))
-        .arg(format!("-PversionName={}", project.version))
-        .env("ANDROID_HOME", &sdk)
-        .current_dir(&gradle_dir);
-    tools::without_secrets(&mut gradle);
-    if let Some(dir) = gpui_mobile_dir(project)? {
-        gradle.arg(format!("-PgpuiMobileDir={}", dir.display()));
-    }
-    if let Some(java) = tools::java_home() {
-        gradle.env("JAVA_HOME", java);
-    }
     term::doing("gradlew bundleRelease");
-    tools::run(&mut gradle)?;
+    tools::run(&mut gradle(
+        project,
+        android,
+        &[
+            "bundleRelease".into(),
+            format!("-PversionCode={version_code}"),
+            format!("-PversionName={}", project.version),
+        ],
+    )?)?;
     let built = gradle_dir.join("app/build/outputs/bundle/release/app-release.aab");
     if !built.is_file() {
         bail!(
@@ -337,6 +312,56 @@ fn build(
     std::fs::rename(&aab, &finished)?;
     step(&format!("signed with the upload key `{}`", keystore.alias));
     Ok(finished)
+}
+
+/// Builds the Rust library for these ABIs with cargo ndk into the gradle project's jniLibs, in
+/// release (a debug wgpu build crashes on the emulator). Libraries for other ABIs are removed, so a
+/// dev build for an x86_64 emulator never ends up in a store bundle.
+pub fn build_rust(project: &Project, android: &AndroidConfig, abis: &[String]) -> Result<()> {
+    let sdk = tools::android_home().context("no Android SDK: set ANDROID_HOME")?;
+    let ndk = tools::android_ndk(&sdk)
+        .context("no Android NDK: install one with the SDK Manager, or set ANDROID_NDK_HOME")?;
+    let jni_libs = project.file(android.gradle_dir()).join("app/src/main/jniLibs");
+    for abi in ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"] {
+        if !abis.iter().any(|a| a == abi) {
+            let _ = std::fs::remove_dir_all(jni_libs.join(abi));
+        }
+    }
+    let mut ndk_build = tools::cargo();
+    ndk_build.arg("ndk");
+    for abi in abis {
+        ndk_build.args(["-t", abi]);
+    }
+    ndk_build
+        .args(["--platform", &android.min_sdk().to_string(), "-o"])
+        .arg(&jni_libs)
+        .args(["build", "--release"])
+        .env("ANDROID_HOME", &sdk)
+        .env("ANDROID_NDK_HOME", &ndk)
+        .current_dir(&project.dir);
+    term::doing(&format!("cargo ndk -t {} build --release", abis.join(" -t ")));
+    tools::run(&mut ndk_build)
+}
+
+/// gradlew in the app's gradle project, with the SDK, the JDK and gpui-mobile's Java classes set,
+/// and no keystore passwords in its environment.
+pub fn gradle(project: &Project, android: &AndroidConfig, args: &[String]) -> Result<Command> {
+    let sdk = tools::android_home().context("no Android SDK: set ANDROID_HOME")?;
+    let gradle_dir = project.file(android.gradle_dir());
+    let mut gradle = Command::new(gradle_dir.join(if cfg!(windows) { "gradlew.bat" } else { "gradlew" }));
+    gradle
+        .arg(if term::is_live() { "--console=plain" } else { "-q" })
+        .args(args)
+        .env("ANDROID_HOME", &sdk)
+        .current_dir(&gradle_dir);
+    tools::without_secrets(&mut gradle);
+    if let Some(dir) = gpui_mobile_dir(project)? {
+        gradle.arg(format!("-PgpuiMobileDir={}", dir.display()));
+    }
+    if let Some(java) = tools::java_home() {
+        gradle.env("JAVA_HOME", java);
+    }
+    Ok(gradle)
 }
 
 /// gpui-mobile ships the Java host classes inside its crate; gradle takes them from the checkout

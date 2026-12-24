@@ -1,6 +1,6 @@
 ---
 name: hyuskui
-description: Build GPUI (Zed's Rust UI framework) interfaces with hyuskui components. Use when adding, using, styling or theming hyuskui components in a Rust GPUI app, when running the hyuskui CLI (init, add, list, diff), when the user shares a ui.hyuskui.com/create theme or link, wants an AI Elements, Crypto Elements, Forms or Blocks pattern, or works from the hyuskui Figma file, or when a project has src/theme.rs and src/ui/mod.rs from hyuskui.
+description: Build GPUI (Zed's Rust UI framework) interfaces with hyuskui components. Use when adding, using, styling or theming hyuskui components in a Rust GPUI app, when running the hyuskui CLI (init, add, list, diff, dev, clean, deploy), when building an iOS or Android app with GPUI (payments, push notifications, haptics, share sheet, review prompt, secure storage, biometrics, deep links, QR scanning), when running a GPUI app on the iOS Simulator or an Android emulator, or shipping it to the App Store or Google Play, when the user shares a ui.hyuskui.com/create theme or link, wants an AI Elements, Crypto Elements, Forms or Blocks pattern, or works from the hyuskui Figma file, or when a project has src/theme.rs and src/ui/mod.rs from hyuskui.
 ---
 
 # hyuskui
@@ -35,6 +35,11 @@ Run it from anywhere inside the project. It finds the nearest `Cargo.toml`.
 | `cargo hyuskui add <name...>` | Copies components into `src/ui/` with what they depend on, and registers them in `mod.rs`. Runs `init` if needed. `--all` adds everything. `--overwrite` replaces existing files. |
 | `cargo hyuskui list` | Lists every component. |
 | `cargo hyuskui diff <name>` | Shows how the local copy differs from the registry. |
+| `cargo hyuskui dev` | Runs the app on the iOS Simulator (`i`), an Android emulator or USB phone (`a`), like `npx expo start`. A save rebuilds what is open; `r` rebuilds, `q` quits. `--ios` / `--android` open one at start. |
+| `cargo hyuskui deploy <doctor\|ios submit\|android submit>` | Checks the machine and keys, then builds, signs and uploads to App Store Connect (TestFlight) or a Google Play track, from this computer. |
+| `cargo hyuskui clean` | Frees disk space: removes builds in `target/` not built for 7 days (`--days N`) and deploy's dry runs; `--all` removes every build but keeps deploy's `.ipa`/`.aab`; `--dry-run` only lists. |
+
+`dev` and `deploy` live in a second crate: `cargo install --git https://github.com/hyuskui/ui hyuskui-deploy`.
 
 Use `cargo hyuskui add` instead of writing a component from scratch. Without `--overwrite`, it never touches a file the user has edited. Run `diff` before overwriting, so the user's changes aren't lost.
 
@@ -122,6 +127,42 @@ The hyuskui Design System file on Figma Community (https://ui.hyuskui.com/docs/f
 ## Native iOS and Android
 
 hyuskui also has touch-first sets for phones, separate from the desktop and web components: iOS (https://ui.hyuskui.com/docs/ios, `cargo hyuskui add ios/<name>`, on GPUI's iOS backend) and Android (https://ui.hyuskui.com/docs/android, `cargo hyuskui add android/<name>`, Material 3 Expressive). GPUI has no Android backend of its own, so the Android set runs on the community gpui-mobile platform layer (https://github.com/itsbalamurali/gpui-mobile); the docs page has the tested Cargo.toml and `android_main`.
+
+### Phone features: one API, both platforms
+
+Each of these is a cross-platform module (`cargo hyuskui add <name>`) with a platform half in the iOS and Android sets that does the native work. Use them instead of a paid SDK or hand-written FFI:
+
+| Need | Add | Platform halves |
+|---|---|---|
+| In-app purchases and subscriptions | `payments` | `ios/storekit` (StoreKit 2), `android/play_billing`; Stripe Checkout on desktop and web; `ios/paywall`, `android/paywall` screens |
+| Push notifications | `push` | `ios/push` (APNs), `android/push` (FCM), sent straight from your server; no push service in between |
+| Haptics | `haptics` | `ios/haptics`, `android/haptics` |
+| Share sheet | `share` | `ios/share`, `android/share` |
+| Store rating prompt | `review` | `ios/review`, `android/review` |
+| Secrets and biometrics | `secure_storage` | `ios/keychain`, `android/keystore`; `ios/biometric_lock`, `android/biometric_lock` screens |
+| Deep links | `deep_links` | `android/deep_links`; iOS Universal Links through the app delegate |
+| QR codes | `qr_code` to draw one | `ios/qr_scanner`, `android/qr_scanner` to read one with the camera |
+
+- `payments` and `secure_storage` ship a demo store and a demo vault, so previews and the desktop run without store accounts. Never put a Stripe secret key in the app; Checkout sessions are created on your server.
+- Read the module's page (https://ui.hyuskui.com/docs/ios/<name> or /docs/android/<name>) for the Info.plist keys, manifest entries and capabilities each one needs.
+
+### Running and shipping a phone app
+
+- `cargo hyuskui dev` builds and opens the app on the iOS Simulator or Android. Android dev builds install as `<id>.preview` next to the store build, and Rust is built in release (a debug wgpu build crashes on the emulator). When iOS and Android are separate crates, link them so one terminal opens both:
+  ```toml
+  [package.metadata.hyuskui.dev]
+  android = "../android"   # in the iOS crate; ios = "../ios" in the Android one
+  ```
+- `cargo hyuskui deploy doctor` lists what's missing to ship, each with a fix; `deploy ios submit` puts a build in TestFlight and `deploy android submit` on a Play track (internal by default). Settings live in `[package.metadata.hyuskui.ios]`, `[package.metadata.hyuskui.android]` and `[package.metadata.hyuskui.submit.<profile>]`; keys stay in `~/.config/hyuskui/`, never in the repo. Docs: https://ui.hyuskui.com/docs/cli.
+- A GPUI `App` is created once per process. On Android the activity can be destroyed while the process lives, so end the process in the activity's `onDestroy` and move the task to the back on Back (as the gallery's `GalleryActivity` in `apps/android` does) rather than creating `App` again.
+
+iOS set:
+
+{{ios_components}}
+
+Android set:
+
+{{android_components}}
 
 ## Icons
 

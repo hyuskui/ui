@@ -43,3 +43,7 @@ info-plist = "app/Info.plist"
 assets = "app/Assets.xcassets"
 privacy-manifest = "app/PrivacyInfo.xcprivacy"
 deployment-target = "15.0"
+
+[package.metadata.hyuskui.dev]
+# cargo hyuskui dev in either crate opens both: i builds the iOS crate, a the Android one.
+android = "../android"

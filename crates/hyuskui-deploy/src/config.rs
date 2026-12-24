@@ -32,6 +32,22 @@ struct Hyuskui {
     android: Option<AndroidConfig>,
     #[serde(default)]
     submit: BTreeMap<String, SubmitProfile>,
+    #[serde(default)]
+    dev: DevConfig,
+}
+
+/// `[package.metadata.hyuskui.dev]`, for `cargo hyuskui dev`. Unknown keys are allowed here so an
+/// older deploy still reads a newer Cargo.toml.
+#[derive(Debug, Default, Clone, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct DevConfig {
+    /// The crate that builds the iOS app, when it isn't this one, e.g. `"../ios"`.
+    pub ios: Option<String>,
+    /// The crate that builds the Android app, when it isn't this one.
+    pub android: Option<String>,
+    /// Added to the application ID of dev builds so they install next to the store build, whose
+    /// signature a debug build can't replace. `""` installs over it instead. Default `.preview`.
+    pub android_id_suffix: Option<String>,
 }
 
 #[derive(Debug, Default, Clone, Deserialize)]
@@ -84,7 +100,7 @@ pub struct AndroidSubmitProfile {
 }
 
 /// Everything deploy knows about the project before looking at keys.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Project {
     pub dir: PathBuf,
     pub name: String,
@@ -92,6 +108,7 @@ pub struct Project {
     pub ios: Option<IosConfig>,
     pub android: Option<AndroidConfig>,
     pub profiles: BTreeMap<String, SubmitProfile>,
+    pub dev: DevConfig,
 }
 
 impl Project {
@@ -131,6 +148,7 @@ impl Project {
             ios: hyuskui.ios,
             android: hyuskui.android,
             profiles: hyuskui.submit,
+            dev: hyuskui.dev,
         })
     }
 
@@ -157,6 +175,41 @@ impl Project {
                 bail!("no submit profile `{name}` in Cargo.toml (known: {})", known.join(", "))
             }
         }
+    }
+
+    /// The crate that builds for iOS: this one, or the one `dev.ios` points to.
+    pub fn for_ios(&self) -> Result<Project> {
+        self.for_platform(self.ios.is_some(), self.dev.ios.as_deref(), "ios")
+    }
+
+    /// The crate that builds for Android: this one, or the one `dev.android` points to.
+    pub fn for_android(&self) -> Result<Project> {
+        self.for_platform(self.android.is_some(), self.dev.android.as_deref(), "android")
+    }
+
+    fn for_platform(&self, here: bool, other: Option<&str>, platform: &str) -> Result<Project> {
+        if here {
+            return Project::find(Some(&self.dir));
+        }
+        let Some(other) = other else {
+            bail!(
+                "{} has no [package.metadata.hyuskui.{platform}]. If another crate builds it, point to it with\n\n    [package.metadata.hyuskui.dev]\n    {platform} = \"../{platform}\"\n",
+                self.dir.join("Cargo.toml").display()
+            );
+        };
+        let project = Project::find(Some(&self.file(other)))?;
+        let has = if platform == "ios" {
+            project.ios.is_some()
+        } else {
+            project.android.is_some()
+        };
+        if !has {
+            bail!(
+                "dev.{platform} points to {}, which has no [package.metadata.hyuskui.{platform}]",
+                project.dir.display()
+            );
+        }
+        Ok(project)
     }
 
     pub fn file(&self, relative: &str) -> PathBuf {
@@ -272,6 +325,14 @@ rollout = 0.5
     fn a_misspelt_key_is_an_error() {
         let text = "[package]\nname = \"a\"\nversion = \"1.0.0\"\n[package.metadata.hyuskui.ios]\nbundleid = \"x\"\n";
         assert!(Project::parse(PathBuf::from("/app"), text).is_err());
+    }
+
+    #[test]
+    fn reads_dev_settings_and_ignores_keys_it_doesnt_know() {
+        let text = "[package]\nname = \"a\"\nversion = \"1.0.0\"\n[package.metadata.hyuskui.dev]\nios = \"../ios\"\nandroid-id-suffix = \"\"\nsomething-newer = 1\n";
+        let p = Project::parse(PathBuf::from("/app"), text).unwrap();
+        assert_eq!(p.dev.ios.as_deref(), Some("../ios"));
+        assert_eq!(p.dev.android_id_suffix.as_deref(), Some(""));
     }
 
     #[test]

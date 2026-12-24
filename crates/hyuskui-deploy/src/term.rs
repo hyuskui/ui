@@ -67,8 +67,13 @@ struct Live {
     step: Option<(String, Instant)>,
     tail: VecDeque<String>,
     progress: Option<(u64, u64)>,
+    /// `dev`'s status and keys, pinned under everything else.
+    footer: Vec<String>,
     drawn: Instant,
 }
+
+/// Rows `dev` keeps for its footer.
+const FOOTER_HEIGHT: u16 = 3;
 
 static LIVE: Mutex<Option<Live>> = Mutex::new(None);
 /// Whether live mode was chosen for this run; stays true while a panel briefly owns the terminal.
@@ -91,21 +96,51 @@ pub fn start(non_interactive: bool) {
         return;
     }
     install_restore_hooks();
-    if open_live() {
-        LIVE_MODE.store(true, Ordering::SeqCst);
-        // Keeps the spinner turning while the main thread waits on a network call or a tool.
-        std::thread::spawn(|| {
-            while LIVE_MODE.load(Ordering::SeqCst) {
-                std::thread::sleep(FRAME);
-                tick();
-            }
-        });
+    if open_live(LIVE_HEIGHT) {
+        start_ticker();
     }
 }
 
-fn open_live() -> bool {
+/// Live mode for `dev`: the view gets a footer, and raw mode delivers single keys. Returns false
+/// when there is no terminal to draw on.
+pub fn start_dev() -> bool {
+    if !live_allowed(false) {
+        return false;
+    }
+    install_restore_hooks();
+    if !open_live(LIVE_HEIGHT + FOOTER_HEIGHT) {
+        return false;
+    }
+    if terminal::enable_raw_mode().is_err() {
+        close_live();
+        return false;
+    }
+    start_ticker();
+    true
+}
+
+/// Replaces `dev`'s footer.
+pub fn footer(lines: Vec<String>) {
+    with_live(|live| {
+        live.footer = lines;
+        live.draw(true);
+    });
+}
+
+fn start_ticker() {
+    LIVE_MODE.store(true, Ordering::SeqCst);
+    // Keeps the spinner turning while the main thread waits on a network call or a tool.
+    std::thread::spawn(|| {
+        while LIVE_MODE.load(Ordering::SeqCst) {
+            std::thread::sleep(FRAME);
+            tick();
+        }
+    });
+}
+
+fn open_live(height: u16) -> bool {
     let options = TerminalOptions {
-        viewport: Viewport::Inline(LIVE_HEIGHT),
+        viewport: Viewport::Inline(height),
     };
     match Terminal::with_options(CrosstermBackend::new(std::io::stdout()), options) {
         Ok(terminal) => {
@@ -114,6 +149,7 @@ fn open_live() -> bool {
                 step: None,
                 tail: VecDeque::new(),
                 progress: None,
+                footer: Vec::new(),
                 drawn: Instant::now() - FRAME,
             });
             true
@@ -129,7 +165,9 @@ pub fn is_live() -> bool {
 /// Clears the live view and gives the terminal back. Called before an error is printed, and at exit.
 pub fn finish() {
     close_live();
-    LIVE_MODE.store(false, Ordering::SeqCst);
+    if LIVE_MODE.swap(false, Ordering::SeqCst) {
+        let _ = terminal::disable_raw_mode();
+    }
 }
 
 fn close_live() {
@@ -258,8 +296,19 @@ impl Live {
         let step = self.step.clone();
         let tail: Vec<String> = self.tail.iter().cloned().collect();
         let progress = self.progress;
+        let footer: Vec<Line> = self.footer.iter().map(|f| parse_painted(f)).collect();
         let _ = self.terminal.draw(|frame| {
-            let area = frame.area();
+            let mut area = frame.area();
+            if !footer.is_empty() {
+                let rows = (footer.len() as u16).min(area.height);
+                let bottom = Rect {
+                    y: area.y + area.height - rows,
+                    height: rows,
+                    ..area
+                };
+                frame.render_widget(Paragraph::new(footer.clone()), bottom);
+                area.height -= rows;
+            }
             let mut lines = Vec::new();
             if let Some((text, since)) = &step {
                 let spin = SPINNER[(since.elapsed().as_millis() / FRAME.as_millis()) as usize % SPINNER.len()];
@@ -434,7 +483,7 @@ pub fn review(
     if is_live() && !dry_run {
         close_live();
         let answer = panel(&mut fields, &check);
-        let reopened = open_live();
+        let reopened = open_live(LIVE_HEIGHT);
         let answer = answer?;
         if !reopened {
             LIVE_MODE.store(false, Ordering::SeqCst);
