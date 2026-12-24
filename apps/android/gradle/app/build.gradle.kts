@@ -26,7 +26,7 @@ android {
         getByName("main") {
             jniLibs.srcDirs("src/main/jniLibs")
             java.srcDir(File(gpuiMobile, "src/android/java"))
-            // registry/android/play_billing.rs's Java helper.
+            // The Java helpers of registry/android/play_billing.rs and qr_scanner.rs.
             java.srcDir("../../../../registry/android/java")
         }
     }
@@ -45,4 +45,6 @@ dependencies {
     // Google Play Billing, for registry/android/play_billing.rs. Its manifest adds the BILLING
     // permission.
     implementation("com.android.billingclient:billing:9.2.1")
+    // ZXing reads QR codes for registry/android/qr_scanner.rs: plain Java, no Play Services.
+    implementation("com.google.zxing:core:3.5.3")
 }

@@ -33,9 +33,21 @@ fn main() {
         }
     }
 
-    // registry/ios/storekit.rs calls StoreKit 2 through a Swift file; build it for iOS targets only.
+    // registry/ios/storekit.rs and qr_scanner.rs call StoreKit 2 and AVFoundation through Swift
+    // files; build them for iOS targets only.
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
-        build_storekit(&registry.join("ios/swift/HyuskuiStoreKit.swift"));
+        build_swift(
+            &registry.join("ios/swift/HyuskuiStoreKit.swift"),
+            "HyuskuiStoreKit",
+            "hyuskui_storekit",
+            &["StoreKit"],
+        );
+        build_swift(
+            &registry.join("ios/swift/HyuskuiQrScanner.swift"),
+            "HyuskuiQrScanner",
+            "hyuskui_qr_scanner",
+            &["AVFoundation", "CoreMedia", "CoreVideo"],
+        );
     }
 
     let mut out = String::new();
@@ -203,7 +215,7 @@ fn demo_fn(source: &str) -> Option<(String, bool)> {
 }
 
 /// Compiles the StoreKit 2 shim into a static library and links it with the Swift runtime.
-fn build_storekit(source: &Path) {
+fn build_swift(source: &Path, module: &str, lib: &str, frameworks: &[&str]) {
     use std::process::Command;
     println!("cargo:rerun-if-changed={}", source.display());
     println!("cargo:rerun-if-env-changed=IPHONEOS_DEPLOYMENT_TARGET");
@@ -238,23 +250,18 @@ fn build_storekit(source: &Path) {
             "-emit-library",
             "-static",
         ])
-        .args([
-            "-module-name",
-            "HyuskuiStoreKit",
-            "-target",
-            &swift_target,
-            "-sdk",
-            &sdk_path,
-        ])
+        .args(["-module-name", module, "-target", &swift_target, "-sdk", &sdk_path])
         .arg(source)
         .arg("-o")
-        .arg(out_dir.join("libhyuskui_storekit.a")));
+        .arg(out_dir.join(format!("lib{lib}.a"))));
     // The Swift runtime ships in iOS; the toolchain holds the back-deployment shims it may need.
     let toolchain = Path::new(&swiftc).parent().unwrap().join("../lib/swift").join(sdk);
     println!("cargo:rustc-link-search=native={}", out_dir.display());
     println!("cargo:rustc-link-search=native={}", toolchain.display());
     println!("cargo:rustc-link-search=native={sdk_path}/usr/lib/swift");
-    println!("cargo:rustc-link-lib=static=hyuskui_storekit");
-    println!("cargo:rustc-link-lib=framework=StoreKit");
+    println!("cargo:rustc-link-lib=static={lib}");
+    for framework in frameworks {
+        println!("cargo:rustc-link-lib=framework={framework}");
+    }
     println!("cargo:rustc-link-lib=dylib=swiftCore");
 }

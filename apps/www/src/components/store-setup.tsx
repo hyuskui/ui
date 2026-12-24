@@ -19,9 +19,15 @@ function target(path: string) {
   return `src/${path}`;
 }
 
+/** Whether a registry item has setup steps: native code to compile, permissions to declare. */
+export function hasSetup(name: string) {
+  return name in SETUP;
+}
+
 /**
- * Setup for the payment pieces that have nothing to look at: the purchase API and the three store
- * backends. Their pages show these steps and every file in place of a live preview.
+ * Setup for the pieces that need more than the copied Rust: the purchase API, the three store
+ * backends and the QR scanners' native camera code. The stores have nothing to look at, so their
+ * pages show these steps and every file in place of a live preview.
  */
 export function StoreSetup({ name, files }: { name: string; files: File[] }) {
   const steps = SETUP[name];
@@ -413,6 +419,160 @@ crate::ui::payments::init(store, cx);`}
           <CodeBlock lang="ts" title="server.ts" code={SERVER} />
         </Step>
       </Steps>
+    </>
+  ),
+
+  "ios/qr_scanner": (
+    <>
+      <H2>Set up</H2>
+      <Steps>
+        <Step title="Compile the Swift file in build.rs">
+          <P>
+            AVFoundation reads the codes in a small Swift file. Build it for iOS targets and link it with the camera
+            frameworks and the Swift runtime. Your app&apos;s deployment target must be iOS 15 or later. If you also use{" "}
+            <Link href="/docs/ios/storekit" className={link}>
+              StoreKit
+            </Link>
+            , call the same function for each Swift file.
+          </P>
+          <CodeBlock
+            title="build.rs"
+            code={`use std::{env, path::{Path, PathBuf}, process::Command};
+
+fn main() {
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
+        build_swift(
+            Path::new("src/ios/swift/HyuskuiQrScanner.swift"),
+            "HyuskuiQrScanner",
+            "hyuskui_qr_scanner",
+            &["AVFoundation", "CoreMedia", "CoreVideo"],
+        );
+    }
+}
+
+fn build_swift(source: &Path, module: &str, lib: &str, frameworks: &[&str]) {
+    println!("cargo:rerun-if-changed={}", source.display());
+    let target = env::var("TARGET").unwrap();
+    let simulator = target.ends_with("-sim") || target.starts_with("x86_64");
+    let sdk = if simulator { "iphonesimulator" } else { "iphoneos" };
+    let arch = if target.starts_with("x86_64") { "x86_64" } else { "arm64" };
+    let os = env::var("IPHONEOS_DEPLOYMENT_TARGET").unwrap_or_else(|_| "15.0".into());
+    let swift_target = format!("{arch}-apple-ios{os}{}", if simulator { "-simulator" } else { "" });
+    let run = |cmd: &mut Command| {
+        let out = cmd.output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    };
+    let sdk_path = run(Command::new("xcrun").args(["--sdk", sdk, "--show-sdk-path"]));
+    let swiftc = run(Command::new("xcrun").args(["--sdk", sdk, "--find", "swiftc"]));
+    let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
+    run(Command::new(&swiftc)
+        .args(["-parse-as-library", "-swift-version", "5", "-O", "-emit-library", "-static"])
+        .args(["-module-name", module, "-target", &swift_target, "-sdk", &sdk_path])
+        .arg(source)
+        .arg("-o")
+        .arg(out_dir.join(format!("lib{lib}.a"))));
+    let toolchain = Path::new(&swiftc).parent().unwrap().join("../lib/swift").join(sdk);
+    println!("cargo:rustc-link-search=native={}", out_dir.display());
+    println!("cargo:rustc-link-search=native={}", toolchain.display());
+    println!("cargo:rustc-link-search=native={sdk_path}/usr/lib/swift");
+    println!("cargo:rustc-link-lib=static={lib}");
+    for framework in frameworks {
+        println!("cargo:rustc-link-lib=framework={framework}");
+    }
+    println!("cargo:rustc-link-lib=dylib=swiftCore");
+}`}
+          />
+        </Step>
+        <Step title="Say why in Info.plist">
+          <P>
+            iOS shows this line in its camera prompt, and ends any app that asks for the camera without one. Without it the
+            scanner says there&apos;s no camera instead of asking.
+          </P>
+          <CodeBlock
+            lang="xml"
+            title="Info.plist"
+            code={`<key>NSCameraUsageDescription</key>
+<string>The camera is used only to read QR codes. Nothing is recorded or saved.</string>`}
+          />
+        </Step>
+        <Step title="Light status bar over the camera">
+          <P>
+            The camera is dark in both themes. If your app draws dark status bar text, switch it to light while the
+            scanner is open, for example with <Code>gpui_platform_ios::ios::set_status_bar_style</Code>.
+          </P>
+        </Step>
+        <Step title="Test it">
+          <P>
+            Run on an iPhone or iPad: the Simulator has no camera, so after the prompt it says there&apos;s no camera to
+            scan with. <Code>.demo(true)</Code> scans a drawn sample code anywhere, as the preview above does.
+          </P>
+        </Step>
+      </Steps>
+      <P>
+        Frames stay in memory until the next one replaces them; nothing is written to disk or sent anywhere. Use Address
+        hands your app the checksummed address, so check it against what the payer expects before sending funds.
+      </P>
+    </>
+  ),
+
+  "android/qr_scanner": (
+    <>
+      <H2>Set up</H2>
+      <Steps>
+        <Step title="Add the helper and ZXing to your Gradle app">
+          <P>
+            Camera2 and the decoder run in Java, in <Code>src/android/java</Code>. Compile it into the app and add ZXing,
+            which reads QR codes without Google Play services.
+          </P>
+          <CodeBlock
+            lang="kotlin"
+            title="app/build.gradle.kts"
+            code={`android {
+    sourceSets {
+        getByName("main") {
+            // The folder cargo hyuskui add wrote, relative to this file.
+            java.srcDir("../../src/android/java")
+        }
+    }
+}
+
+dependencies {
+    implementation("com.google.zxing:core:3.5.3")
+}`}
+          />
+        </Step>
+        <Step title="Declare the camera">
+          <P>
+            The permission lets the app ask; marking the camera optional keeps the app installable on devices without one,
+            where the scanner says so.
+          </P>
+          <CodeBlock
+            lang="xml"
+            title="AndroidManifest.xml"
+            code={`<uses-permission android:name="android.permission.CAMERA" />
+<uses-feature android:name="android.hardware.camera.any" android:required="false" />`}
+          />
+        </Step>
+        <Step title="Keep the helper in release builds">
+          <P>
+            Rust finds the helper by name through JNI, and Android recreates its permission fragment by name, neither of
+            which R8 can see. With <Code>isMinifyEnabled</Code> on, keep them:
+          </P>
+          <CodeBlock lang="txt" title="app/proguard-rules.pro" code={`-keep class dev.hyuskui.qr.** { *; }`} />
+        </Step>
+        <Step title="Test it">
+          <P>
+            On the emulator, the back camera shows a virtual room. Put a QR code on its wall with{" "}
+            <Code>adb emu virtualscene-image wall code.png</Code>, then walk to it with the emulator&apos;s camera controls.{" "}
+            <Code>.demo(true)</Code> scans a drawn sample code instead, as the preview above does.
+          </P>
+        </Step>
+      </Steps>
+      <P>
+        Frames stay in memory until the next one replaces them; nothing is written to disk or sent anywhere. Use address
+        hands your app the checksummed address, so check it against what the payer expects before sending funds.
+      </P>
     </>
   ),
 };

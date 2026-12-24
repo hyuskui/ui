@@ -2181,6 +2181,7 @@ dependencies = [
  "gpui_platform",
  "gpui_platform_ios",
  "hyuskui-qrcode",
+ "image",
  "log",
  "serde_json",
 ]

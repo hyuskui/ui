@@ -41,6 +41,42 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-24",
+    title: "QR Scanner for iOS and Android",
+    summary:
+      "A camera view that reads QR codes, for the iOS and Android sets. The brackets snap to the code and a sheet says what it reads, naming an Ethereum address as one.",
+    body: (
+      <>
+        <P>
+          The QR Scanner opens the camera for one job, reading QR codes; nothing is recorded or saved. Corner brackets
+          wait in the middle, then tilt and snap to the code they find, and a sheet shows what it says. An Ethereum address
+          or an <Code>ethereum:</Code> payment link is titled as one, with its checksummed address and Use Address.
+          Before the system asks for the camera, a page says what it&apos;s for; if the answer is no, the scanner says the
+          camera is off and opens Settings.
+        </P>
+        <List
+          items={[
+            <>
+              <A href="/docs/ios/qr-scanner">iOS</A> reads codes with AVFoundation through a small Swift file, like
+              StoreKit.
+            </>,
+            <>
+              <A href="/docs/android/qr-scanner">Android</A> reads them with Camera2 and the ZXing decoder, with no Google
+              Play services.
+            </>,
+            <>
+              <A href="/docs/crypto-elements/onchain">Onchain</A> gains <Code>payment_address</Code>, which reads the
+              address from a bare address or an EIP-681 link and rejects a bad checksum.
+            </>,
+          ]}
+        />
+        <P>
+          Both draw the camera inside GPUI. In the browser previews a drawn sample code stands in for the camera.
+        </P>
+      </>
+    ),
+  },
+  {
+    date: "2026-12-24",
     title: "Hot reload in the iOS gallery",
     summary:
       "The iOS gallery now hot reloads on the iOS Simulator: save a component in registry/ and the running app redraws with it.",

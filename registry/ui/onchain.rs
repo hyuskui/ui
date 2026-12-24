@@ -202,6 +202,32 @@ pub fn is_checksummed(input: &str) -> bool {
     Address::parse(input).is_ok_and(|address| address.checksummed() == input)
 }
 
+/// The address to pay in scanned or pasted text: a bare `0x` address, or an EIP-681 link such as
+/// `ethereum:0xAbc…@1?value=1e18` or `ethereum:pay-0xAbc…`. A token transfer link
+/// (`ethereum:<token>/transfer?address=<to>`) names the token contract first; this returns the
+/// recipient from its `address` parameter, never the contract. Anything else, including an
+/// address with a bad checksum, is `None`.
+pub fn payment_address(text: &str) -> Option<Address> {
+    let text = text.trim();
+    let Some(uri) = text.get(..9).filter(|scheme| scheme.eq_ignore_ascii_case("ethereum:")).map(|_| &text[9..]) else {
+        return Address::parse(text).ok();
+    };
+    let uri = uri.strip_prefix("pay-").unwrap_or(uri);
+    let (path, query) = uri.split_once('?').unwrap_or((uri, ""));
+    let (target, function) = path.split_once('/').unwrap_or((path, ""));
+    let target = target.split('@').next().unwrap_or(target);
+    match function {
+        "" => Address::parse(target).ok(),
+        "transfer" => {
+            // The target must still be a real token contract for the link to be well formed.
+            Address::parse(target).ok()?;
+            let to = query.split('&').find_map(|pair| pair.strip_prefix("address="))?;
+            Address::parse(to).ok()
+        }
+        _ => None,
+    }
+}
+
 /// Keeps `head` leading and `tail` trailing characters around an ellipsis: `0x1234…abcd` for an
 /// address, `0xab12…9f3c` for a transaction hash. Display only.
 pub fn truncate_middle(text: &str, head: usize, tail: usize) -> String {
@@ -714,6 +740,24 @@ mod tests {
         assert_eq!(mul_div_up(7, 1, 2), Some(4));
         assert_eq!(mul_div_up(u128::MAX, u128::MAX, u128::MAX), Some(u128::MAX));
         assert_eq!(mul_div_up(u128::MAX, 3, 4), Some(u128::MAX / 4 * 3 + 3));
+    }
+
+    #[test]
+    fn payment_address_reads_bare_addresses_and_links() {
+        // Checksummed by Foundry's `cast to-check-sum-address`.
+        const TO: &str = "0x71C7656EC7ab88b098defB751B7401B5f6d8976F";
+        let to = Address::parse(TO).ok();
+        assert_eq!(payment_address(TO), to);
+        assert_eq!(payment_address(" 0x71c7656ec7ab88b098defb751b7401b5f6d8976f\n"), to);
+        assert_eq!(payment_address(&format!("ethereum:{TO}")), to);
+        assert_eq!(payment_address(&format!("ETHEREUM:pay-{TO}@1?value=2.014e18")), to);
+        assert_eq!(payment_address(&format!("ethereum:{SAMPLE}/transfer?uint256=1&address={TO}")), to);
+        // A transfer link's first address is the token contract, never the recipient.
+        assert_eq!(payment_address(&format!("ethereum:{SAMPLE}/transfer?uint256=1")), None);
+        assert_eq!(payment_address(&format!("ethereum:{TO}/approve?address={SAMPLE}")), None);
+        assert_eq!(payment_address("0x71C7656EC7ab88b098defB751B7401B5f6d8976f"), None);
+        assert_eq!(payment_address("https://example.com"), None);
+        assert_eq!(payment_address("ethereum:"), None);
     }
 
     #[test]

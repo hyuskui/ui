@@ -7,7 +7,7 @@ import { CodeBlock, InlineCommand } from "@/components/code-block";
 import { Code, DocsPage, H2, P } from "@/components/docs-page";
 import { IosPreview, IosScreenshot } from "@/components/ios-preview";
 import { StarNote } from "@/components/star-note";
-import { StoreSetup } from "@/components/store-setup";
+import { hasSetup, StoreSetup } from "@/components/store-setup";
 import { pageMetadata } from "@/lib/metadata";
 import { iosHref, iosSlug, isIosPage } from "@/lib/registry-types";
 
@@ -102,8 +102,15 @@ export default async function IosComponentPage({ params }: PageProps<"/docs/ios/
         <>
           <CodeBlock code={stripHeader(example)} title="Example" />
 
-          <H2>Source</H2>
-          <CodeBlock code={source.content} title={`src/ios/${moduleName}.rs`} />
+          {/* Components that bring native code (the QR scanner) show its setup and every file. */}
+          {hasSetup(item.name) ? (
+            <StoreSetup name={item.name} files={item.files} />
+          ) : (
+            <>
+              <H2>Source</H2>
+              <CodeBlock code={source.content} title={`src/ios/${moduleName}.rs`} />
+            </>
+          )}
         </>
       ) : (
         <StoreSetup name={item.name} files={item.files} />

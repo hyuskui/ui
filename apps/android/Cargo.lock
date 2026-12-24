@@ -1468,6 +1468,7 @@ dependencies = [
  "gpui",
  "gpui-mobile",
  "hyuskui-qrcode",
+ "image",
  "jni 0.22.5",
  "log",
  "serde_json",

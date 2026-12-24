@@ -31,3 +31,5 @@ log = { version = "0.4", optional = true }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 gpui_platform_ios = "0.3"
+# registry/ios/qr_scanner.rs hands camera frames to GPUI as images.
+image = { version = "0.25", default-features = false }
