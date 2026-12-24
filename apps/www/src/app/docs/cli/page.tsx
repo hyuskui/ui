@@ -84,8 +84,9 @@ export default function CliPage() {
         its build log, and a progress bar while the bundle uploads. Before anything is sent it shows what will go: app,
         file, version and, on Android, the track, release status and rollout, which you can change there with the arrow
         keys or <Code>e</Code>. Enter uploads and <Code>q</Code> cancels. A release that reaches people on Google Play
-        needs <Code>y</Code>, not Enter. If a build fails, its real error is printed with the path to the whole log. In
-        CI, in a pipe, or with <Code>--non-interactive</Code>, output is plain lines instead.
+        needs <Code>y</Code>, not Enter. If a build fails, its real error is printed with the path to the whole log.
+        Doctor fills in each check as it finishes. In CI, in a pipe, with <Code>--json</Code> or with{" "}
+        <Code>--non-interactive</Code>, output is plain lines instead.
       </P>
       <CodeBlock
         title="Cargo.toml"

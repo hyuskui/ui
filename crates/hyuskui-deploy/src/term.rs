@@ -93,6 +93,13 @@ pub fn start(non_interactive: bool) {
     install_restore_hooks();
     if open_live() {
         LIVE_MODE.store(true, Ordering::SeqCst);
+        // Keeps the spinner turning while the main thread waits on a network call or a tool.
+        std::thread::spawn(|| {
+            while LIVE_MODE.load(Ordering::SeqCst) {
+                std::thread::sleep(FRAME);
+                tick();
+            }
+        });
     }
 }
 
@@ -201,6 +208,16 @@ pub fn doing(text: &str) {
     if !shown {
         println!("  {} {text}", dim("…"));
     }
+}
+
+/// Clears the spinner without printing a step, when the rows above already say what happened.
+pub fn step_done() {
+    with_live(|live| {
+        live.step = None;
+        live.tail.clear();
+        live.progress = None;
+        live.draw(true);
+    });
 }
 
 /// One line of the running tool's output, for the tail. Plain mode lets tools print directly.

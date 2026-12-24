@@ -39,16 +39,30 @@ struct Check {
 struct Report {
     checks: Vec<Check>,
     platform: &'static str,
+    /// Rows go out as each check finishes, with a spinner on the next.
+    live: bool,
 }
 
 impl Report {
     fn push(&mut self, status: Status, label: impl Into<String>, fix: Option<String>) {
-        self.checks.push(Check {
+        let check = Check {
             platform: self.platform,
             status,
             label: label.into(),
             fix,
-        });
+        };
+        if self.live {
+            let first_of_platform = self.checks.last().is_none_or(|c| c.platform != check.platform);
+            if first_of_platform {
+                term::line("");
+                term::line(&format!("  {}", term::bold(platform_title(check.platform))));
+            }
+            for line in row_lines(&check) {
+                term::line(&line);
+            }
+            term::doing(&format!("checking {}", platform_title(check.platform)));
+        }
+        self.checks.push(check);
     }
     fn ok(&mut self, label: impl Into<String>) {
         self.push(Status::Ok, label, None);
@@ -67,17 +81,32 @@ impl Report {
 pub fn run(options: &Options, args: &DoctorArgs) -> Result<i32> {
     let project = Project::find(options.path.as_deref());
     let both = !args.ios && !args.android;
-    let mut report = Report::default();
     let host = std::env::consts::OS;
+    if !args.json {
+        term::start(options.non_interactive);
+    }
+    let mut report = Report {
+        live: term::is_live(),
+        ..Report::default()
+    };
+    if report.live {
+        unverified_notice(host);
+    }
 
     match &project {
         Ok(p) => {
             if both || args.ios {
                 report.platform = "ios";
+                if report.live {
+                    term::doing("checking iOS");
+                }
                 check_ios(&mut report, p, options, args.online);
             }
             if both || args.android {
                 report.platform = "android";
+                if report.live {
+                    term::doing("checking Android");
+                }
                 check_android(&mut report, p, options, args.online);
             }
         }
@@ -93,8 +122,13 @@ pub fn run(options: &Options, args: &DoctorArgs) -> Result<i32> {
         let out = serde_json::json!({ "host": host, "verified_host": verified_host(host), "checks": report.checks });
         println!("{}", serde_json::to_string_pretty(&out)?);
     } else {
-        print(&report, host);
-        println!();
+        if report.live {
+            // The rows are already out; only the summary is left.
+            term::step_done();
+        } else {
+            print(&report, host);
+        }
+        term::line("");
         let summary = match (failed, warned) {
             (0, 0) => term::green("  Ready to ship."),
             (0, w) => format!("  {}", term::yellow(&format!("{w} warning{}", plural(w)))),
@@ -104,7 +138,8 @@ pub fn run(options: &Options, args: &DoctorArgs) -> Result<i32> {
                 term::yellow(&format!("{w} warning{}", plural(w)))
             ),
         };
-        println!("{summary}");
+        term::line(&summary);
+        term::finish();
     }
     Ok(if failed > 0 { 1 } else { 0 })
 }
@@ -118,36 +153,53 @@ fn verified_host(host: &str) -> bool {
     matches!(host, "macos" | "linux")
 }
 
-fn print(report: &Report, host: &str) {
+fn unverified_notice(host: &str) {
     if !verified_host(host) {
-        println!(
-            "\n  {} deploy hasn't been checked on {host} yet. Tell us how it went: https://github.com/hyuskui/ui/issues",
+        term::line("");
+        term::line(&format!(
+            "  {} deploy hasn't been checked on {host} yet. Tell us how it went: https://github.com/hyuskui/ui/issues",
             term::yellow("unverified:")
-        );
+        ));
     }
+}
+
+fn platform_title(platform: &str) -> &'static str {
+    match platform {
+        "ios" => "iOS",
+        "android" => "Android",
+        _ => "Project",
+    }
+}
+
+/// A check as printed: its status word and label, then its fix, one line per line.
+fn row_lines(c: &Check) -> Vec<String> {
+    let word = match c.status {
+        Status::Ok => term::green("ok  "),
+        Status::Warn => term::yellow("warn"),
+        Status::Fail => term::red("fail"),
+        Status::Skip => term::dim("skip"),
+    };
+    let mut lines = vec![format!("  {word}  {}", c.label)];
+    if let Some(fix) = &c.fix {
+        for (i, line) in fix.lines().enumerate() {
+            let lead = if i == 0 { "Fix: " } else { "     " };
+            lines.push(format!("        {}", term::dim(&format!("{lead}{line}"))));
+        }
+    }
+    lines
+}
+
+fn print(report: &Report, host: &str) {
+    unverified_notice(host);
     let mut platform = "";
     for c in &report.checks {
         if c.platform != platform {
             platform = c.platform;
-            let title = match platform {
-                "ios" => "iOS",
-                "android" => "Android",
-                _ => "Project",
-            };
-            println!("\n  {}", term::bold(title));
+            term::line("");
+            term::line(&format!("  {}", term::bold(platform_title(platform))));
         }
-        let word = match c.status {
-            Status::Ok => term::green("ok  "),
-            Status::Warn => term::yellow("warn"),
-            Status::Fail => term::red("fail"),
-            Status::Skip => term::dim("skip"),
-        };
-        println!("  {word}  {}", c.label);
-        if let Some(fix) = &c.fix {
-            for (i, line) in fix.lines().enumerate() {
-                let lead = if i == 0 { "Fix: " } else { "     " };
-                println!("        {}", term::dim(&format!("{lead}{line}")));
-            }
+        for line in row_lines(c) {
+            term::line(&line);
         }
     }
 }

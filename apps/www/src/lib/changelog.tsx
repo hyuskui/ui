@@ -41,9 +41,9 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-25",
-    title: "A live view for deploy submit",
+    title: "A live view for deploy",
     summary:
-      "deploy ios submit and deploy android submit now draw a live view in the terminal: a spinner and log tail while they build, an upload progress bar, and a review panel before anything is sent.",
+      "deploy submit and deploy doctor now draw a live view in the terminal: a spinner and log tail while submit builds, an upload progress bar, a review panel before anything is sent, and doctor's checks filling in as they finish.",
     body: (
       <>
         <P>
@@ -60,6 +60,10 @@ export const changelog: ChangelogEntry[] = [
               on Google Play needs <Code>y</Code>, not Enter.
             </>,
             <>A failed build prints its real error and the path to the whole log.</>,
+            <>
+              <Code>deploy doctor</Code> fills in each check as it finishes, with a spinner on the one still running, so
+              the slower <Code>--online</Code> calls to App Store Connect and Google Play no longer look stuck.
+            </>,
           ]}
         />
         <P>
