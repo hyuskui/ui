@@ -40,6 +40,50 @@ function List({ items }: { items: React.ReactNode[] }) {
 
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-25",
+    title: "cargo hyuskui deploy",
+    summary:
+      "Ship to TestFlight and Google Play from your own computer: deploy doctor checks the setup, and deploy ios submit and deploy android submit build with plain cargo, then sign and upload. No build service, no build quota.",
+    body: (
+      <>
+        <P>
+          <A href="/docs/cli">cargo hyuskui deploy</A> follows the shape of <Code>eas submit</Code>, without the build
+          service. Submit runs <Code>cargo build --release</Code> on your machine, then packages, signs and uploads the
+          result, so you can build as often as you like. It lives in its own crate, <Code>hyuskui-deploy</Code>, which{" "}
+          <Code>cargo hyuskui deploy</Code> runs when it is installed.
+        </P>
+        <List
+          items={[
+            <>
+              <Code>deploy doctor</Code> checks Xcode, the Rust targets, the Android SDK, NDK and cargo-ndk, the icon,
+              privacy manifest, signing certificate, provisioning profile, upload keystore and store keys, with a fix for
+              each failure. <Code>--online</Code> proves the keys with read-only calls to App Store Connect and Google
+              Play.
+            </>,
+            <>
+              <Code>deploy ios submit</Code> assembles the .app without an Xcode project: actool compiles the icon,
+              codesign signs with your Apple Distribution certificate and App Store profile, and altool validates and
+              uploads. The build lands in TestFlight. The build number defaults to one more than App Store Connect has.
+            </>,
+            <>
+              <Code>deploy android submit</Code> builds with cargo-ndk and gradle, signs the .aab with your upload key,
+              and puts it on a Play track through the Play Developer API: internal by default, with{" "}
+              <Code>--track</Code>, <Code>--release-status</Code> and <Code>--rollout</Code>.
+            </>,
+            <>
+              Keys stay out of the repo, in environment variables or <Code>~/.config/hyuskui/</Code>. Every command has{" "}
+              <Code>--dry-run</Code>, and asks before it uploads unless you pass <Code>--non-interactive</Code>.
+            </>,
+          ]}
+        />
+        <P>
+          The hyuskui gallery went to TestFlight and to Google Play&apos;s internal track this way. Install it with{" "}
+          <Code>cargo install --git https://github.com/hyuskui/ui hyuskui-deploy</Code>.
+        </P>
+      </>
+    ),
+  },
+  {
     date: "2026-12-24",
     title: "Push Notifications for iOS and Android",
     summary:

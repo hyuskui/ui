@@ -33,3 +33,13 @@ log = { version = "0.4", optional = true }
 gpui_platform_ios = "0.3"
 # registry/ios/qr_scanner.rs hands camera frames to GPUI as images.
 image = { version = "0.25", default-features = false }
+
+# `cargo hyuskui deploy ios submit` reads these. The Apple team and App Store Connect app ID come
+# from ~/.config/hyuskui/asc.env (APPLE_TEAM_ID, ASC_APP_ID), so they stay out of the repo.
+[package.metadata.hyuskui.ios]
+bundle-id = "com.hyuskui.gallery"
+binary = "hyuskui_ios"
+info-plist = "app/Info.plist"
+assets = "app/Assets.xcassets"
+privacy-manifest = "app/PrivacyInfo.xcprivacy"
+deployment-target = "15.0"

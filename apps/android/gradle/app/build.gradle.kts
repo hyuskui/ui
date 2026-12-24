@@ -46,11 +46,16 @@ android {
         applicationId = "com.hyuskui.gallery"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 1
+        versionName = providers.gradleProperty("versionName").orNull ?: "0.1.0"
         ndk { abiFilters += listOf("arm64-v8a") }
         googleServices.forEach { (name, value) -> resValue("string", name, value) }
     }
+
+    // cargo ndk copies every cdylib it builds into jniLibs, gpui-mobile's own included. Nothing
+    // loads that one: GalleryActivity loads only the manifest's lib_name, which links gpui-mobile
+    // in statically.
+    packaging { jniLibs { excludes += "**/libgpui_mobile.so" } }
 
     sourceSets {
         getByName("main") {

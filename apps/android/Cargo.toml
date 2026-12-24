@@ -73,3 +73,13 @@ gpui_scheduler = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1ad
 gpui_shared_string = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
 gpui_sum_tree = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
 gpui_util = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
+
+# `cargo hyuskui deploy android submit` reads these; keys come from ~/.config/hyuskui/android.env.
+[package.metadata.hyuskui.android]
+application-id = "com.hyuskui.gallery"
+gradle-dir = "gradle"
+abis = ["arm64-v8a"]
+min-sdk = 26
+
+[package.metadata.hyuskui.submit.production.android]
+track = "internal"

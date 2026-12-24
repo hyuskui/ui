@@ -32,6 +32,23 @@ jobs:
       # The same packaging the release uses: catches a registry file that wouldn't make it into the crate.
       - run: ./publish.sh
 
+  deploy:
+    name: Deploy CLI (fmt, clippy, test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: crates/hyuskui-deploy
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/hyuskui-deploy
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+
   registry:
     name: Registry (compile every component and example)
     runs-on: ubuntu-latest

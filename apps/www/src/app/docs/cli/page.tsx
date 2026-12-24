@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 
 import { pageMetadata } from "@/lib/metadata";
 
-import { InlineCommand } from "@/components/code-block";
+import { CodeBlock, InlineCommand } from "@/components/code-block";
 import { Code, DocsPage, H2, P } from "@/components/docs-page";
 
 export const metadata: Metadata = pageMetadata({
@@ -16,6 +16,12 @@ const commands: [string, string][] = [
   ["cargo hyuskui add <component...>", "Copies components into src/ui/ and registers them in mod.rs. Runs init first if needed. --all adds everything; --overwrite replaces existing files."],
   ["cargo hyuskui diff <component>", "Shows how your copy differs from the latest registry version."],
   ["cargo hyuskui list", "Lists every component in the registry."],
+];
+
+const deployCommands: [string, string][] = [
+  ["cargo hyuskui deploy doctor", "Checks that this computer and project can ship: toolchains, signing, icon, privacy manifest and keys, each with a one-line fix. --online also proves the keys with read-only store calls; --json for scripts."],
+  ["cargo hyuskui deploy ios submit", "cargo build --release for the device, then the .app, icon, signing and .ipa, then Apple's validation and upload. The build lands in TestFlight, not App Review."],
+  ["cargo hyuskui deploy android submit", "cargo ndk and gradle build a signed .aab, then the Play Developer API puts it on a track: internal by default, or --track, --release-status and --rollout."],
 ];
 
 export default function CliPage() {
@@ -44,6 +50,58 @@ export default function CliPage() {
           </tbody>
         </table>
       </div>
+
+      <H2>Deploy</H2>
+      <P>
+        <Code>cargo hyuskui deploy</Code> ships your app to the App Store and Google Play from your own computer, with the
+        command shape of <Code>eas submit</Code>. There is no build service and no build quota: submit runs a plain{" "}
+        <Code>cargo build --release</Code> and packages, signs and uploads the result. It lives in its own crate, so
+        people who only copy components don&apos;t install it.
+      </P>
+      <InlineCommand command="cargo install --git https://github.com/hyuskui/ui hyuskui-deploy" />
+      <div className="overflow-hidden rounded-lg border">
+        <table className="w-full text-sm">
+          <tbody>
+            {deployCommands.map(([cmd, what]) => (
+              <tr key={cmd} className="border-b last:border-0">
+                <td className="w-2/5 px-4 py-2.5 font-mono text-xs">{cmd}</td>
+                <td className="px-4 py-2.5 text-muted-foreground">{what}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <P>
+        Every command takes <Code>--profile</Code>, <Code>--dry-run</Code> (builds, but sends nothing) and{" "}
+        <Code>--non-interactive</Code>. Submit can also upload a file you already have with <Code>--ipa</Code> or{" "}
+        <Code>--aab</Code>, or the last one it built with <Code>--latest</Code>. Build numbers and version codes default
+        to <Code>auto</Code>: one more than the store already has. iOS needs a Mac with Xcode; Android needs the Android
+        SDK, NDK and cargo-ndk. It is tested on macOS; on Windows, doctor says it is unverified and links to the issue
+        tracker.
+      </P>
+      <CodeBlock
+        title="Cargo.toml"
+        lang="toml"
+        code={`[package.metadata.hyuskui.ios]
+bundle-id = "com.example.myapp"
+info-plist = "ios/Info.plist"
+assets = "ios/Assets.xcassets"
+privacy-manifest = "ios/PrivacyInfo.xcprivacy"
+
+[package.metadata.hyuskui.android]
+application-id = "com.example.myapp"
+gradle-dir = "android"
+
+[package.metadata.hyuskui.submit.production.android]
+track = "internal"`}
+      />
+      <P>
+        Keys never go in the repo. Deploy reads environment variables, or env files in <Code>~/.config/hyuskui/</Code>:{" "}
+        <Code>asc.env</Code> for the App Store Connect API key and your Apple team, and <Code>android.env</Code> for the
+        upload keystore, plus a Google Play service account key in <Code>play-service-account.json</Code>. Passwords
+        reach jarsigner through its environment or a file, never its command line, and doctor fails a key file other
+        users can read. <Code>cargo hyuskui deploy doctor</Code> prints where to create each one.
+      </P>
 
       <H2>Registry</H2>
       <P>

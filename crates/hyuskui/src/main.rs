@@ -62,6 +62,13 @@ enum Command {
         /// Component name
         name: String,
     },
+    /// Check, build and submit your app to the App Store and Google Play (needs the hyuskui-deploy crate)
+    #[command(disable_help_flag = true)]
+    Deploy {
+        /// Passed to cargo-hyuskui-deploy: `doctor`, `ios submit`, `android submit`, `--help`
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
 }
 
 fn main() {
@@ -75,6 +82,7 @@ fn main() {
 
 fn run(cli: Hyuskui) -> Result<()> {
     match cli.command {
+        Command::Deploy { args } => deploy(cli.path, args),
         Command::List => {
             let width = registry::components()
                 .chain(registry::ios_components())
@@ -186,4 +194,24 @@ fn confirm_overwrite(project: &Project, items: &[&registry::Item]) -> Result<()>
         return Ok(());
     }
     bail!("nothing was replaced.");
+}
+
+/// Runs the separate `hyuskui-deploy` crate, so `cargo hyuskui` stays small for people who only
+/// copy components. Its exit code becomes ours.
+fn deploy(path: Option<PathBuf>, args: Vec<String>) -> Result<()> {
+    let mut command = std::process::Command::new("cargo-hyuskui-deploy");
+    command.arg("hyuskui-deploy");
+    if let Some(path) = path {
+        command.arg("--path").arg(path);
+    }
+    command.args(args);
+    match command.status() {
+        Ok(status) => std::process::exit(status.code().unwrap_or(1)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            bail!(
+                "deploy lives in its own crate. Install it with:\n\n    cargo install --git https://github.com/hyuskui/ui hyuskui-deploy\n"
+            )
+        }
+        Err(e) => Err(e.into()),
+    }
 }
