@@ -42,6 +42,8 @@ struct SwipeState {
     /// The row has been let go past the threshold and is sliding out.
     leaving: bool,
     told: bool,
+    /// The drag is past the threshold, so letting go dismisses.
+    past: bool,
 }
 
 impl SwipeState {
@@ -49,10 +51,16 @@ impl SwipeState {
         self.offset.get_or_insert_with(|| Motion::new(0.0))
     }
 
-    fn follow(&mut self, offset: f32, velocity: f32) {
+    /// Moves the row with the finger. Returns true when the drag passes the threshold of a row
+    /// that can be dismissed and false when it backs out, for the haptic; None otherwise.
+    fn follow(&mut self, offset: f32, velocity: f32, dismissible: bool) -> Option<bool> {
         // Only leftward; to the right the row barely moves.
         let offset = if offset > 0.0 { offset.powf(0.5) } else { offset };
         self.offset().follow(offset, velocity);
+        let past = dismissible && offset < -self.width.max(1.0) * THRESHOLD;
+        let crossed = (past != self.past).then_some(past);
+        self.past = past;
+        crossed
     }
 
     /// Lets go of the row: it leaves if it went far or fast enough and can be dismissed, and
@@ -60,6 +68,7 @@ impl SwipeState {
     fn release(&mut self, velocity: f32, dismissible: bool) {
         let width = self.width.max(1.0);
         let value = self.offset().value();
+        self.past = false;
         let go = dismissible && (velocity < -FLING || (value < -width * THRESHOLD && velocity < FLING));
         self.leaving = go;
         let target = if go { -width } else { 0.0 };
@@ -79,16 +88,24 @@ pub struct SwipeToDismiss {
     item: ListItem,
     action_icon: &'static [u8],
     on_dismiss: Option<Handler>,
+    haptics: bool,
 }
 
 impl SwipeToDismiss {
     /// `action_icon` shows in the pill the swipe reveals, such as `symbols::ARCHIVE`.
     pub fn new(id: impl Into<ElementId>, item: ListItem, action_icon: &'static [u8]) -> Self {
-        Self { id: id.into(), item, action_icon, on_dismiss: None }
+        Self { id: id.into(), item, action_icon, on_dismiss: None, haptics: true }
     }
 
     pub fn on_dismiss(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_dismiss = Some(Rc::new(handler));
+        self
+    }
+
+    /// Plays Android's gesture threshold haptic as the swipe passes the point where letting go
+    /// dismisses, and again if it backs out, through `crate::ui::haptics`. On by default.
+    pub fn haptics(mut self, haptics: bool) -> Self {
+        self.haptics = haptics;
         self
     }
 }
@@ -108,7 +125,12 @@ struct SwipeRowElement {
 
 impl RenderOnce for SwipeRowElement {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let SwipeToDismiss { id, item, action_icon, on_dismiss } = self.row;
+        let SwipeToDismiss { id, item, action_icon, on_dismiss, haptics } = self.row;
+        let tap = move |crossed: Option<bool>, cx: &mut App| {
+            if let Some(crossed) = crossed.filter(|_| haptics) {
+                crate::ui::haptics::threshold(crossed, cx);
+            }
+        };
         let state = window.use_keyed_state(id.clone(), cx, |_, _| SwipeState::default());
         let drag = window.use_keyed_state((id.clone(), "drag"), cx, |_, _| DragState::default());
         let now = clock(cx);
@@ -152,7 +174,7 @@ impl RenderOnce for SwipeRowElement {
             let delta = event.delta.pixel_delta(px(20.0));
             let (dx, dy) = (delta.x.as_f32(), delta.y.as_f32());
             let now = clock(cx);
-            let handled = pan_state.update(cx, |state, _| {
+            let handled = pan_state.update(cx, |state, cx| {
                 if event.touch_phase == TouchPhase::Started {
                     let from = state.offset().value();
                     state.pan = Pan { from, ..Default::default() };
@@ -208,7 +230,7 @@ impl RenderOnce for SwipeRowElement {
                     let dismissible = dismissible && event.touch_phase == TouchPhase::Ended;
                     state.release(velocity, dismissible);
                 } else {
-                    state.follow(from + moved, velocity);
+                    tap(state.follow(from + moved, velocity, dismissible), cx);
                 }
                 true
             });
@@ -231,16 +253,18 @@ impl RenderOnce for SwipeRowElement {
                     drag,
                     move |update, window, cx| {
                         let dx = update.offset.x.as_f32();
-                        drag_state.update(cx, |state, _| {
+                        drag_state.update(cx, |state, cx| {
                             if state.leaving {
                                 return;
                             }
                             match update.phase {
                                 DragPhase::Start => {
                                     state.mouse_from = state.offset().value();
-                                    state.follow(state.mouse_from + dx, 0.0);
+                                    tap(state.follow(state.mouse_from + dx, 0.0, dismissible), cx);
                                 }
-                                DragPhase::Move => state.follow(state.mouse_from + dx, update.velocity.x),
+                                DragPhase::Move => {
+                                    tap(state.follow(state.mouse_from + dx, update.velocity.x, dismissible), cx)
+                                }
                                 DragPhase::End => state.release(update.velocity.x, dismissible),
                             }
                         });

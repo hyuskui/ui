@@ -33,8 +33,8 @@ fn main() {
         }
     }
 
-    // registry/ios/storekit.rs, qr_scanner.rs and keychain.rs call StoreKit 2, AVFoundation and
-    // the Keychain through Swift files; build them for iOS targets only.
+    // registry/ios/storekit.rs, qr_scanner.rs, keychain.rs and the device APIs call Apple
+    // frameworks through Swift files; build them for iOS targets only.
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
         build_swift(
             &registry.join("ios/swift/HyuskuiStoreKit.swift"),
@@ -66,6 +66,26 @@ fn main() {
                 entitlements.display()
             );
         }
+        // registry/ios/haptics.rs, share.rs and review.rs: UIKit's feedback generators, the
+        // share sheet and StoreKit's review prompt.
+        build_swift(
+            &registry.join("ios/swift/HyuskuiHaptics.swift"),
+            "HyuskuiHaptics",
+            "hyuskui_haptics",
+            &["UIKit"],
+        );
+        build_swift(
+            &registry.join("ios/swift/HyuskuiShare.swift"),
+            "HyuskuiShare",
+            "hyuskui_share",
+            &["UIKit", "LinkPresentation"],
+        );
+        build_swift(
+            &registry.join("ios/swift/HyuskuiReview.swift"),
+            "HyuskuiReview",
+            "hyuskui_review",
+            &["StoreKit"],
+        );
     }
 
     let mut out = String::new();

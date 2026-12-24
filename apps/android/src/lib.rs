@@ -276,6 +276,13 @@ fn open_gallery(cx: &mut App, start: Option<String>, dark: bool) {
         ui::secure_storage::DemoVault::with(ui::secure_storage::Biometry::Fingerprint),
         cx,
     );
+    // Haptics, the share sheet and the review prompt, as a real app installs them.
+    #[cfg(target_os = "android")]
+    {
+        ui::haptics::init(android::haptics::Vibrator, cx);
+        ui::share::init(android::share::Sharesheet, cx);
+        ui::review::init(android::review::PlayReview, cx);
+    }
     set_system_bars(false);
     // hyuskui:// links and App Links, at launch and while running.
     #[cfg(target_os = "android")]

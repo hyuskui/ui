@@ -9,7 +9,7 @@ import { AndroidPreview, AndroidScreenshot } from "@/components/android-preview"
 import { StarNote } from "@/components/star-note";
 import { hasSetup, StoreSetup } from "@/components/store-setup";
 import { pageMetadata } from "@/lib/metadata";
-import { androidHref, androidSlug, isAndroidPage } from "@/lib/registry-types";
+import { androidHref, androidSlug, isAndroidPage, sharedApi } from "@/lib/registry-types";
 
 const components = registry.filter(isAndroidPage);
 
@@ -52,6 +52,7 @@ export default async function AndroidComponentPage({ params }: PageProps<"/docs/
   const source = item.files[0];
   const example = item.example ?? "";
   const note = exampleNote(example);
+  const api = sharedApi(item.dependencies);
 
   return (
     <DocsPage href={androidHref(item.name)} title={item.title} description={item.description}>
@@ -91,10 +92,12 @@ export default async function AndroidComponentPage({ params }: PageProps<"/docs/
           <>
             {" "}into your project, along with the link API in <Code>src/ui/deep_links.rs</Code>
           </>
-        ) : (
+        ) : api ? (
           <>
-            {" "}into your project, along with the purchase API in <Code>src/ui/payments.rs</Code>
+            {" "}into your project, along with the {api[1]} in <Code>src/ui/{api[0]}.rs</Code>
           </>
+        ) : (
+          " into your project"
         )}
         , and registers the modules in <Code>src/android/mod.rs</Code>.
       </P>

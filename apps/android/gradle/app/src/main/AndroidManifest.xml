@@ -6,6 +6,9 @@
          still install the app; the scanner says there's no camera. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <!-- registry/android/haptics.rs: the vibrator plays the haptics Android has no feedback
+         constant for, such as a warning. Granted at install, never asked. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- Back reaches GPUI as a key press, so a sheet or dialog can close on it: on API 36 that
          needs predictive back turned off. -->

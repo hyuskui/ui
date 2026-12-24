@@ -43,6 +43,72 @@ export function StoreSetup({ name, files }: { name: string; files: File[] }) {
   );
 }
 
+/** build.rs for one Swift file: compiles it for iOS targets and links it with `frameworks`. */
+function swiftBuildRs(file: string, module: string, lib: string, frameworks: string[]) {
+  return `use std::{env, path::{Path, PathBuf}, process::Command};
+
+fn main() {
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
+        build_swift(Path::new("src/ios/swift/${file}"), "${module}", "${lib}", &[${frameworks.map((f) => `"${f}"`).join(", ")}]);
+    }
+}
+
+fn build_swift(source: &Path, module: &str, lib: &str, frameworks: &[&str]) {
+    println!("cargo:rerun-if-changed={}", source.display());
+    let target = env::var("TARGET").unwrap();
+    let simulator = target.ends_with("-sim") || target.starts_with("x86_64");
+    let sdk = if simulator { "iphonesimulator" } else { "iphoneos" };
+    let arch = if target.starts_with("x86_64") { "x86_64" } else { "arm64" };
+    let os = env::var("IPHONEOS_DEPLOYMENT_TARGET").unwrap_or_else(|_| "15.0".into());
+    let swift_target = format!("{arch}-apple-ios{os}{}", if simulator { "-simulator" } else { "" });
+    let run = |cmd: &mut Command| {
+        let out = cmd.output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    };
+    let sdk_path = run(Command::new("xcrun").args(["--sdk", sdk, "--show-sdk-path"]));
+    let swiftc = run(Command::new("xcrun").args(["--sdk", sdk, "--find", "swiftc"]));
+    let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
+    run(Command::new(&swiftc)
+        .args(["-parse-as-library", "-swift-version", "5", "-O", "-emit-library", "-static"])
+        .args(["-module-name", module, "-target", &swift_target, "-sdk", &sdk_path])
+        .arg(source)
+        .arg("-o")
+        .arg(out_dir.join(format!("lib{lib}.a"))));
+    let toolchain = Path::new(&swiftc).parent().unwrap().join("../lib/swift").join(sdk);
+    println!("cargo:rustc-link-search=native={}", out_dir.display());
+    println!("cargo:rustc-link-search=native={}", toolchain.display());
+    println!("cargo:rustc-link-search=native={sdk_path}/usr/lib/swift");
+    println!("cargo:rustc-link-lib=static={lib}");
+    for framework in frameworks {
+        println!("cargo:rustc-link-lib=framework={framework}");
+    }
+    println!("cargo:rustc-link-lib=dylib=swiftCore");
+}`;
+}
+
+const JAVA_SOURCES = `android {
+    sourceSets {
+        getByName("main") {
+            // The folder cargo hyuskui add wrote, relative to this file.
+            java.srcDir("../../src/android/java")
+        }
+    }
+}`;
+
+function SwiftStep({ what }: { what: string }) {
+  return (
+    <P>
+      {what} Build it for iOS targets and link it with the Swift runtime; your app&apos;s deployment target must be iOS 15
+      or later. With other Swift files, such as{" "}
+      <Link href="/docs/ios/storekit" className={link}>
+        StoreKit
+      </Link>
+      &apos;s, call <Code>build_swift</Code> once for each.
+    </P>
+  );
+}
+
 const UREQ_CLIENT = `use std::io::Read;
 
 use futures::{AsyncReadExt, future::BoxFuture};
@@ -1291,6 +1357,325 @@ adb shell locksettings clear --old 1234`}
           secure storage
         </Link>{" "}
         page covers what is hardware-backed and what invalidates an item.
+      </P>
+    </>
+  ),
+  haptics: (
+    <>
+      <H2>How it fits together</H2>
+      <P>
+        Code calls <Code>haptics::impact</Code>, <Code>selection</Code> or <Code>notification</Code>, and the backend the
+        app installed at startup plays it. Install one per platform:
+      </P>
+      <CodeBlock
+        code={`// iOS: UIKit's feedback generators
+crate::ui::haptics::init(crate::ios::haptics::Taptic, cx);
+
+// Android: haptic feedback constants, and the vibrator where none fits
+crate::ui::haptics::init(crate::android::haptics::Vibrator, cx);`}
+      />
+      <CodeBlock
+        code={`use crate::ui::haptics::{self, Impact, Notification};
+
+haptics::impact(Impact::Medium, cx);              // a card snapped into place
+haptics::selection(cx);                           // a picker moved a step
+haptics::notification(Notification::Success, cx); // the payment went through`}
+      />
+      <P>
+        Without a backend every call does nothing, so desktop and web builds can share the code. The iOS set plays what
+        UIKit plays: a light tap as a switch flips, a tick when a segmented control or stepper changes, a bump when a swipe
+        row&apos;s actions come all the way out or a sheet settles on another detent, and success when the QR scanner
+        reads a code. The Android switch, swipe to dismiss row, time picker and QR scanner do the same with
+        Android&apos;s own haptics. Each takes <Code>.haptics(false)</Code>, and <Code>haptics::set_enabled(false, cx)</Code>{" "}
+        silences the whole app, for example from a setting.
+      </P>
+      <P>
+        The backends: <Link href="/docs/ios/haptics" className={link}>iOS</Link> and{" "}
+        <Link href="/docs/android/haptics" className={link}>Android</Link>.
+      </P>
+    </>
+  ),
+
+  share: (
+    <>
+      <H2>How it fits together</H2>
+      <P>Install the platform&apos;s share sheet once at startup, then share from a button:</P>
+      <CodeBlock
+        code={`// iOS: UIActivityViewController
+crate::ui::share::init(crate::ios::share::ActivitySheet, cx);
+
+// Android: the Sharesheet, through Intent.createChooser
+crate::ui::share::init(crate::android::share::Sharesheet, cx);`}
+      />
+      <CodeBlock
+        code={`use crate::ui::share::{self, Share, ShareOutcome};
+
+let item = Share::url("https://hyuskui.com/blog/designing-for-the-thumb")
+    .text("Designing for the thumb")
+    .subject("Designing for the thumb") // Mail's subject line
+    .anchor(button_bounds);             // where the iPad popover points
+let shared = share::share(item, cx);
+cx.spawn(async move |_, _| match shared.await {
+    Ok(ShareOutcome::Shared { to }) => { /* to: "com.apple.UIKit.activity.Mail", or a package */ }
+    Ok(ShareOutcome::Dismissed | ShareOutcome::Unknown) => {}
+    Err(error) => { /* no share sheet in this build */ }
+})
+.detach();`}
+      />
+      <P>
+        iOS says whether the share finished and to which activity. Android names the app that was picked, but not a
+        dismissal or the sheet&apos;s own Copy and Nearby Share actions, which come back as <Code>Unknown</Code>. Without
+        a backend <Code>share</Code> answers <Code>Unavailable</Code>; <Code>share::available(cx)</Code> lets a desktop
+        or web build hide its Share button.
+      </P>
+      <P>
+        The backends: <Link href="/docs/ios/share" className={link}>iOS</Link> and{" "}
+        <Link href="/docs/android/share" className={link}>Android</Link>.
+      </P>
+    </>
+  ),
+
+  review: (
+    <>
+      <H2>How it fits together</H2>
+      <P>Install the store&apos;s review prompt once at startup, then ask at a good moment:</P>
+      <CodeBlock
+        code={`// iOS: StoreKit's rating prompt
+crate::ui::review::init(crate::ios::review::StoreReview, cx);
+
+// Android: the Google Play In-App Review API
+crate::ui::review::init(crate::android::review::PlayReview, cx);
+
+// After the third finished workout, a sent invoice, a goal reached:
+crate::ui::review::request_review(cx).detach();`}
+      />
+      <H2>Quotas</H2>
+      <P>
+        The store decides whether anything appears, and never says whether it did or what the person chose.{" "}
+        <Code>Ok</Code> means only that the store was asked.
+      </P>
+      <ul className="ml-6 flex list-disc flex-col gap-2 leading-7 text-foreground/90">
+        <li>
+          iOS shows the prompt at most three times in 365 days per app, and never if the person turned off In-App Ratings
+          &amp; Reviews. Development builds show it every time with Submit turned off; TestFlight builds never show it.
+        </li>
+        <li>
+          Google Play applies its own quota, which it doesn&apos;t publish, and shows the card only to an app it installed.
+          A sideloaded or emulator build finishes the flow with nothing on screen.
+        </li>
+      </ul>
+      <H2>When to ask</H2>
+      <P>
+        Ask after something went well, once the person has used the app enough to have an opinion, and not in the middle
+        of a task. Never put it behind a button that promises a review, such as Rate this app: the button may do nothing.
+        For a review on demand, open your store page instead.
+      </P>
+      <P>
+        The backends: <Link href="/docs/ios/review" className={link}>iOS</Link> and{" "}
+        <Link href="/docs/android/review" className={link}>Android</Link>.
+      </P>
+    </>
+  ),
+
+  "ios/haptics": (
+    <>
+      <H2>Set up</H2>
+      <Steps>
+        <Step title="Compile the Swift file in build.rs">
+          <SwiftStep what="UIKit's feedback generators run in a small Swift file." />
+          <CodeBlock title="build.rs" code={swiftBuildRs("HyuskuiHaptics.swift", "HyuskuiHaptics", "hyuskui_haptics", ["UIKit"])} />
+        </Step>
+        <Step title="Install the backend">
+          <CodeBlock code={`crate::ui::haptics::init(crate::ios::haptics::Taptic, cx);`} />
+          <P>
+            Impacts play <Code>UIImpactFeedbackGenerator</Code> in its five styles, selection plays{" "}
+            <Code>UISelectionFeedbackGenerator</Code>, and success, warning and error play{" "}
+            <Code>UINotificationFeedbackGenerator</Code>. Each generator is kept and prepared again after it plays, so the
+            next tap starts without delay.
+          </P>
+        </Step>
+        <Step title="Test it">
+          <P>
+            Feel them on an iPhone. The Simulator and iPads have no Taptic Engine, so calls run and nothing is felt, and
+            people who turned off System Haptics in Settings feel nothing either.
+          </P>
+        </Step>
+      </Steps>
+    </>
+  ),
+
+  "ios/share": (
+    <>
+      <H2>Set up</H2>
+      <Steps>
+        <Step title="Compile the Swift file in build.rs">
+          <SwiftStep what="UIActivityViewController is presented by a small Swift file." />
+          <CodeBlock title="build.rs" code={swiftBuildRs("HyuskuiShare.swift", "HyuskuiShare", "hyuskui_share", ["UIKit", "LinkPresentation"])} />
+        </Step>
+        <Step title="Install the backend">
+          <CodeBlock code={`crate::ui::share::init(crate::ios::share::ActivitySheet, cx);`} />
+        </Step>
+        <Step title="Point the iPad popover at the button">
+          <P>
+            On iPad the sheet is a popover, and UIKit requires it to point somewhere. Pass the Share button&apos;s bounds in
+            window coordinates with <Code>Share::anchor</Code>; read them with a <Code>canvas</Code> laid over the button,
+            as the example does. Without an anchor the popover sits in the middle of the window with no arrow.
+          </P>
+        </Step>
+      </Steps>
+      <P>
+        The answer says whether the share finished, and the activity it went to, such as{" "}
+        <Code>com.apple.UIKit.activity.Mail</Code> or <Code>com.apple.UIKit.activity.CopyToPasteboard</Code>. Text and
+        the link go as separate items, so Messages shows the link&apos;s preview and Copy copies both.
+      </P>
+    </>
+  ),
+
+  "ios/review": (
+    <>
+      <H2>Set up</H2>
+      <Steps>
+        <Step title="Compile the Swift file in build.rs">
+          <SwiftStep what="StoreKit's review prompt is asked for in a small Swift file." />
+          <CodeBlock title="build.rs" code={swiftBuildRs("HyuskuiReview.swift", "HyuskuiReview", "hyuskui_review", ["StoreKit"])} />
+        </Step>
+        <Step title="Install the backend">
+          <CodeBlock code={`crate::ui::review::init(crate::ios::review::StoreReview, cx);`} />
+          <P>
+            On iOS 16 and later it calls <Code>AppStore.requestReview(in:)</Code> with the active window scene; on iOS 15,{" "}
+            <Code>SKStoreReviewController.requestReview(in:)</Code>.
+          </P>
+        </Step>
+        <Step title="Test it">
+          <P>
+            A development build, on the Simulator or a device, shows the prompt on every request with Submit turned off.
+            TestFlight builds never show it. In the App Store it appears at most three times in 365 days.
+          </P>
+        </Step>
+      </Steps>
+      <P>
+        Ask after a success, never from a Rate button: see <Link href="/docs/components/review" className={link}>Review</Link>{" "}
+        for the quotas and when to ask.
+      </P>
+    </>
+  ),
+
+  "android/haptics": (
+    <>
+      <H2>Set up</H2>
+      <Steps>
+        <Step title="Add the helper to your Gradle app">
+          <P>
+            The haptics play from Java, in <Code>src/android/java</Code>, on the UI thread. Compile it into the app.
+          </P>
+          <CodeBlock lang="kotlin" title="app/build.gradle.kts" code={JAVA_SOURCES} />
+        </Step>
+        <Step title="Declare the vibrator">
+          <P>
+            Most haptics play through <Code>View.performHapticFeedback</Code>, which needs no permission and follows the
+            Touch feedback setting. A warning, and success or error before Android 11, have no haptic feedback constant and
+            use the vibrator&apos;s predefined effects, which need <Code>VIBRATE</Code>. It&apos;s granted at install; without
+            it those play a plain click.
+          </P>
+          <CodeBlock lang="xml" title="AndroidManifest.xml" code={`<uses-permission android:name="android.permission.VIBRATE" />`} />
+        </Step>
+        <Step title="Keep the helper in release builds">
+          <P>
+            Rust finds the helper by name through JNI, which R8 can&apos;t see. With <Code>isMinifyEnabled</Code> on, keep
+            it:
+          </P>
+          <CodeBlock lang="txt" title="app/proguard-rules.pro" code={`-keep class dev.hyuskui.haptics.HyuskuiHaptics { public static *; }`} />
+        </Step>
+        <Step title="Install the backend">
+          <CodeBlock code={`crate::ui::haptics::init(crate::android::haptics::Vibrator, cx);`} />
+          <P>
+            Selection plays <Code>SEGMENT_TICK</Code> (<Code>CLOCK_TICK</Code> before Android 14), success{" "}
+            <Code>CONFIRM</Code>, error <Code>REJECT</Code>, a switch <Code>TOGGLE_ON</Code> or <Code>TOGGLE_OFF</Code>, and
+            a swipe&apos;s action point <Code>GESTURE_THRESHOLD_ACTIVATE</Code>. Impacts use the nearest clicks:{" "}
+            <Code>CONTEXT_CLICK</Code>, <Code>VIRTUAL_KEY</Code>, <Code>LONG_PRESS</Code>. Older versions fall back to the
+            closest constant they have.
+          </P>
+        </Step>
+        <Step title="Test it">
+          <P>
+            The emulator has no motor, but it logs each one: <Code>adb shell dumpsys vibrator_manager</Code> lists recent
+            vibrations with their effect and the app that played them.
+          </P>
+        </Step>
+      </Steps>
+    </>
+  ),
+
+  "android/share": (
+    <>
+      <H2>Set up</H2>
+      <Steps>
+        <Step title="Add the helper to your Gradle app">
+          <P>
+            The Sharesheet opens from Java, in <Code>src/android/java</Code>. Compile it into the app with AndroidX Core,
+            which keeps the receiver for the picked app private on every Android version. No permission or manifest
+            entry is needed.
+          </P>
+          <CodeBlock
+            lang="kotlin"
+            title="app/build.gradle.kts"
+            code={`${JAVA_SOURCES}
+
+dependencies {
+    implementation("androidx.core:core:1.13.1")
+}`}
+          />
+        </Step>
+        <Step title="Keep the helper in release builds">
+          <CodeBlock lang="txt" title="app/proguard-rules.pro" code={`-keep class dev.hyuskui.share.HyuskuiShare { public static *; }`} />
+        </Step>
+        <Step title="Install the backend">
+          <CodeBlock code={`crate::ui::share::init(crate::android::share::Sharesheet, cx);`} />
+        </Step>
+      </Steps>
+      <P>
+        It sends <Code>ACTION_SEND</Code> as <Code>text/plain</Code>, with the text and link in <Code>EXTRA_TEXT</Code> and
+        the subject in <Code>EXTRA_SUBJECT</Code> and as the sheet&apos;s preview title. The chooser reports the app that was
+        picked through an <Code>IntentSender</Code>; when the sheet closes without one, the answer is <Code>Unknown</Code>.
+      </P>
+    </>
+  ),
+
+  "android/review": (
+    <>
+      <H2>Set up</H2>
+      <Steps>
+        <Step title="Add the helper and Play's review library">
+          <P>
+            The review flow runs in Java, in <Code>src/android/java</Code>, with Google Play&apos;s In-App Review library.
+          </P>
+          <CodeBlock
+            lang="kotlin"
+            title="app/build.gradle.kts"
+            code={`${JAVA_SOURCES}
+
+dependencies {
+    implementation("com.google.android.play:review:2.0.2")
+}`}
+          />
+        </Step>
+        <Step title="Keep the helper in release builds">
+          <CodeBlock lang="txt" title="app/proguard-rules.pro" code={`-keep class dev.hyuskui.review.HyuskuiReview { public static *; }`} />
+        </Step>
+        <Step title="Install the backend">
+          <CodeBlock code={`crate::ui::review::init(crate::android::review::PlayReview, cx);`} />
+        </Step>
+        <Step title="Test it">
+          <P>
+            Play shows the card only to an app it installed. Upload a build to internal app sharing or an internal testing
+            track and install it from Play on a device signed in to the Play Store. A sideloaded or emulator build runs the
+            flow and shows nothing; a device without the Play Store answers that it&apos;s missing.
+          </P>
+        </Step>
+      </Steps>
+      <P>
+        Ask after a success, never from a Rate button: see <Link href="/docs/components/review" className={link}>Review</Link>{" "}
+        for the quotas and when to ask.
       </P>
     </>
   ),

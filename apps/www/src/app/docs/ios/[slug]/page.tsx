@@ -9,7 +9,7 @@ import { IosPreview, IosScreenshot } from "@/components/ios-preview";
 import { StarNote } from "@/components/star-note";
 import { hasSetup, StoreSetup } from "@/components/store-setup";
 import { pageMetadata } from "@/lib/metadata";
-import { iosHref, iosSlug, isIosPage } from "@/lib/registry-types";
+import { iosHref, iosSlug, isIosPage, sharedApi } from "@/lib/registry-types";
 
 const components = registry.filter(isIosPage);
 
@@ -52,6 +52,7 @@ export default async function IosComponentPage({ params }: PageProps<"/docs/ios/
   const source = item.files[0];
   const example = item.example ?? "";
   const note = exampleNote(example);
+  const api = sharedApi(item.dependencies);
 
   return (
     <DocsPage href={iosHref(item.name)} title={item.title} description={item.description}>
@@ -87,10 +88,12 @@ export default async function IosComponentPage({ params }: PageProps<"/docs/ios/
             {" "}and the shared <Code>src/ios/kit.rs</Code> into your project, along with the theme
             {item.dependencies.includes("icons") ? " and icons" : ""}
           </>
-        ) : (
+        ) : api ? (
           <>
-            {" "}into your project, along with the purchase API in <Code>src/ui/payments.rs</Code>
+            {" "}into your project, along with the {api[1]} in <Code>src/ui/{api[0]}.rs</Code>
           </>
+        ) : (
+          " into your project"
         )}
         , and registers the modules in <Code>src/ios/mod.rs</Code>.
       </P>

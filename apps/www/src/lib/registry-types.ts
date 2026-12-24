@@ -85,3 +85,17 @@ export function androidSlug(name: string) {
 export function androidHref(name: string) {
   return `/docs/android/${androidSlug(name)}`;
 }
+
+/** The cross-platform APIs a native backend plugs into, by registry name: `payments`, `haptics`... */
+const SHARED_APIS: Record<string, string> = {
+  payments: "purchase API",
+  haptics: "haptics API",
+  share: "share API",
+  review: "review API",
+};
+
+/** The cross-platform API an iOS or Android backend installs with, such as `["haptics", "haptics API"]`. */
+export function sharedApi(dependencies: string[]): [string, string] | undefined {
+  const name = dependencies.find((dependency) => dependency in SHARED_APIS);
+  return name ? [name, SHARED_APIS[name]] : undefined;
+}

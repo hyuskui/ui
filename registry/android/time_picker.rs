@@ -47,6 +47,7 @@ pub struct TimePicker {
     twenty_four_hour: bool,
     on_confirm: Option<ConfirmHandler>,
     on_dismiss: Option<Handler>,
+    haptics: bool,
 }
 
 impl TimePicker {
@@ -59,6 +60,7 @@ impl TimePicker {
             twenty_four_hour: false,
             on_confirm: None,
             on_dismiss: None,
+            haptics: true,
         }
     }
 
@@ -90,6 +92,13 @@ impl TimePicker {
         self.on_dismiss = Some(Rc::new(handler));
         self
     }
+
+    /// Ticks as the hand moves onto another number, like Android's clock dial, through
+    /// `crate::ui::haptics`. On by default.
+    pub fn haptics(mut self, haptics: bool) -> Self {
+        self.haptics = haptics;
+        self
+    }
 }
 
 /// "7:05 PM", or "19:05" in 24-hour time.
@@ -108,12 +117,14 @@ fn on_ring(step: f32, radius: f32) -> Point<f32> {
     point(DIAL / 2.0 + radius * angle.sin(), DIAL / 2.0 - radius * angle.cos())
 }
 
-/// Sets the hour or minute under `position` (window coordinates) on a dial at `bounds`.
-fn pick(state: &Entity<TimeState>, position: Point<Pixels>, twenty_four_hour: bool, cx: &mut App) {
-    state.update(cx, |state, _| {
+/// Sets the hour or minute under `position` (window coordinates) on a dial at `bounds`, with a
+/// tick when it changes.
+fn pick(state: &Entity<TimeState>, position: Point<Pixels>, twenty_four_hour: bool, haptics: bool, cx: &mut App) {
+    let changed = state.update(cx, |state, _| {
         let Some(dial) = state.dial else {
-            return;
+            return false;
         };
+        let before = (state.hour, state.minute);
         let center = dial.center();
         let (dx, dy) = ((position.x - center.x).as_f32(), (position.y - center.y).as_f32());
         // Clockwise from the top, 0 to 1.
@@ -130,7 +141,11 @@ fn pick(state: &Entity<TimeState>, position: Point<Pixels>, twenty_four_hour: bo
             }
             Part::Minute => state.minute = ((turn * 60.0).round() as u8) % 60,
         }
+        (state.hour, state.minute) != before
     });
+    if changed && haptics {
+        crate::ui::haptics::selection(cx);
+    }
 }
 
 impl RenderOnce for TimePicker {
@@ -138,6 +153,7 @@ impl RenderOnce for TimePicker {
         let open = self.open;
         let (start_hour, start_minute) = self.time;
         let h24 = self.twenty_four_hour;
+        let haptics = self.haptics;
         let state = window.use_keyed_state((self.id.clone(), "time"), cx, |_, _| TimeState {
             was_open: false,
             hour: start_hour,
@@ -287,7 +303,7 @@ impl RenderOnce for TimePicker {
                     DragInput::TouchAndMouse,
                     drag.clone(),
                     move |update, window, cx| {
-                        pick(&state, update.position, h24, cx);
+                        pick(&state, update.position, h24, haptics, cx);
                         if update.phase == DragPhase::End {
                             release.update(cx, |state, _| state.part = Part::Minute);
                         }
@@ -337,7 +353,7 @@ impl RenderOnce for TimePicker {
             }))
             // A mouse click without a drag sets the value too, and a released hour moves on.
             .on_mouse_down(gpui::MouseButton::Left, move |event, window, cx| {
-                pick(&click_state, event.position, h24, cx);
+                pick(&click_state, event.position, h24, haptics, cx);
                 window.refresh();
             })
             .on_mouse_up(gpui::MouseButton::Left, {

@@ -41,6 +41,46 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-24",
+    title: "Haptics, Share Sheet and Review Prompt for iOS and Android",
+    summary:
+      "Three native APIs with one Rust call each on iOS and Android: haptics, the system share sheet and the store's review prompt. The iOS and Android sets now play the haptics their platform plays.",
+    body: (
+      <>
+        <P>
+          Like payments, each is a small cross-platform module you install a backend for at startup, so the same code runs
+          on both phones and does nothing (or says it isn&apos;t set up) on desktop and the web.
+        </P>
+        <List
+          items={[
+            <>
+              <A href="/docs/components/haptics">Haptics</A>: <Code>impact</Code> in five styles,{" "}
+              <Code>selection</Code>, and <Code>notification</Code> for success, warning and error. On{" "}
+              <A href="/docs/ios/haptics">iOS</A> they play UIKit&apos;s feedback generators; on{" "}
+              <A href="/docs/android/haptics">Android</A>, the haptic feedback constants such as <Code>CONFIRM</Code>,{" "}
+              <Code>REJECT</Code> and <Code>TOGGLE_ON</Code>, with predefined vibrations where none fits.
+            </>,
+            <>
+              <A href="/docs/components/share">Share</A> opens UIActivityViewController or the Android Sharesheet with
+              text, a link and a subject, and says where it went when the platform tells. On iPad the sheet points at the
+              Share button.
+            </>,
+            <>
+              <A href="/docs/components/review">Review</A> asks StoreKit or Google Play for the rating prompt. The docs
+              and the demo explain the quotas (Apple shows it at most three times a year) and why it never belongs behind a
+              Rate button.
+            </>,
+          ]}
+        />
+        <P>
+          The iOS switch, segmented control, stepper, swipe row, sheet and QR scanner, and the Android switch, swipe to
+          dismiss row, time picker and QR scanner, play the haptic their platform plays. Each takes{" "}
+          <Code>.haptics(false)</Code>, and <Code>haptics::set_enabled</Code> turns them off for the whole app.
+        </P>
+      </>
+    ),
+  },
+  {
+    date: "2026-12-24",
     title: "Hot reload on Android",
     summary:
       "apps/android/dev.sh runs the Android gallery with hot reload: save a file in registry/ and the app on the emulator updates in place, keeping its state.",

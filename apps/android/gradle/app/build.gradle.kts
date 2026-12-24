@@ -26,8 +26,8 @@ android {
         getByName("main") {
             jniLibs.srcDirs("src/main/jniLibs")
             java.srcDir(File(gpuiMobile, "src/android/java"))
-            // The Java helpers of registry/android/play_billing.rs, qr_scanner.rs,
-            // deep_links.rs and keystore.rs.
+            // The Java helpers of registry/android/play_billing.rs, qr_scanner.rs, deep_links.rs,
+            // keystore.rs, haptics.rs, share.rs and review.rs.
             java.srcDir("../../../../registry/android/java")
         }
     }
@@ -51,4 +51,9 @@ dependencies {
     // BiometricPrompt for registry/android/keystore.rs; it brings androidx.fragment for the
     // FragmentActivity that hosts the prompt.
     implementation("androidx.biometric:biometric:1.1.0")
+    // ContextCompat.registerReceiver, for registry/android/share.rs: an unexported receiver on
+    // every API level.
+    implementation("androidx.core:core:1.13.1")
+    // Google Play's In-App Review card, for registry/android/review.rs.
+    implementation("com.google.android.play:review:2.0.2")
 }

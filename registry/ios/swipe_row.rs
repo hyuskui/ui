@@ -65,6 +65,8 @@ struct SwipeState {
     offset: Motion,
     pan: Pan,
     mouse_from: f32,
+    /// The drag has pulled the actions all the way out.
+    revealed: bool,
 }
 
 impl SwipeState {
@@ -76,7 +78,17 @@ impl SwipeState {
         self.offset.release(target, velocity);
     }
 
-    fn follow(&mut self, offset: f32, open_at: f32, velocity: f32) {
+    /// Notes where a drag starts, so a row that's already open doesn't tap as it moves.
+    fn begin(&mut self, open_at: f32) {
+        self.revealed = self.offset.value() <= open_at + 0.5;
+    }
+
+    /// Moves the row with the finger. Returns true when the actions come all the way out and
+    /// false when they go back in, for the haptic; None otherwise.
+    fn follow(&mut self, offset: f32, open_at: f32, velocity: f32) -> Option<bool> {
+        let revealed = offset <= open_at;
+        let crossed = (revealed != self.revealed).then_some(revealed);
+        self.revealed = revealed;
         // Past fully open, and to the right of closed, the row resists.
         let offset = if offset > 0.0 {
             offset.powf(0.6)
@@ -86,6 +98,7 @@ impl SwipeState {
             offset
         };
         self.offset.follow(offset, velocity);
+        crossed
     }
 }
 
@@ -97,16 +110,24 @@ pub struct SwipeRow {
     id: ElementId,
     content: AnyElement,
     actions: Vec<SwipeAction>,
+    haptics: bool,
 }
 
 impl SwipeRow {
     pub fn new(id: impl Into<ElementId>, content: impl IntoElement) -> Self {
-        Self { id: id.into(), content: content.into_any_element(), actions: Vec::new() }
+        Self { id: id.into(), content: content.into_any_element(), actions: Vec::new(), haptics: true }
     }
 
     /// Actions in order from the row's edge outward; the first sits closest to the content.
     pub fn action(mut self, action: SwipeAction) -> Self {
         self.actions.push(action);
+        self
+    }
+
+    /// Plays a tap as a drag pulls the actions all the way out, through `crate::ui::haptics`. On
+    /// by default.
+    pub fn haptics(mut self, haptics: bool) -> Self {
+        self.haptics = haptics;
         self
     }
 }
@@ -117,6 +138,7 @@ impl RenderOnce for SwipeRow {
             offset: Motion::new(0.0),
             pan: Pan::default(),
             mouse_from: 0.0,
+            revealed: false,
         });
         let drag = window.use_keyed_state((self.id.clone(), "drag"), cx, |_, _| DragState::default());
         let now = clock(cx);
@@ -128,6 +150,12 @@ impl RenderOnce for SwipeRow {
             window.request_animation_frame();
         }
         let open_at = -(self.actions.len() as f32) * ACTION_WIDTH;
+        let haptics = self.haptics;
+        let tap = move |crossed: Option<bool>, cx: &mut App| {
+            if let Some(crossed) = crossed.filter(|_| haptics) {
+                crate::ui::haptics::threshold(crossed, cx);
+            }
+        };
         let revealed = (-offset).max(0.0);
         let is_open = offset < -1.0;
         let theme = cx.theme();
@@ -177,7 +205,7 @@ impl RenderOnce for SwipeRow {
             let delta = event.delta.pixel_delta(px(20.0));
             let (dx, dy) = (delta.x.as_f32(), delta.y.as_f32());
             let now = clock(cx);
-            let handled = pan_state.update(cx, |state, _| {
+            let handled = pan_state.update(cx, |state, cx| {
                 if event.touch_phase == TouchPhase::Started {
                     state.pan = Pan { from: state.offset.value(), ..Default::default() };
                 }
@@ -198,6 +226,7 @@ impl RenderOnce for SwipeRow {
                     pan.active = true;
                     pan.claimed = true;
                     pan.from = state.offset.value();
+                    state.begin(open_at);
                 }
                 let pan = &mut state.pan;
                 pan.moved += dx;
@@ -231,7 +260,7 @@ impl RenderOnce for SwipeRow {
                     state.pan = Pan { ignored: true, claimed: true, ..Default::default() };
                     state.settle(open_at, velocity);
                 } else {
-                    state.follow(from + moved, open_at, velocity);
+                    tap(state.follow(from + moved, open_at, velocity), cx);
                 }
                 true
             });
@@ -252,12 +281,15 @@ impl RenderOnce for SwipeRow {
                     drag,
                     move |update, window, cx| {
                         let dx = update.offset.x.as_f32();
-                        drag_state.update(cx, |state, _| match update.phase {
+                        drag_state.update(cx, |state, cx| match update.phase {
                             DragPhase::Start => {
                                 state.mouse_from = state.offset.value();
-                                state.follow(state.mouse_from + dx, open_at, 0.0);
+                                state.begin(open_at);
+                                tap(state.follow(state.mouse_from + dx, open_at, 0.0), cx);
                             }
-                            DragPhase::Move => state.follow(state.mouse_from + dx, open_at, update.velocity.x),
+                            DragPhase::Move => {
+                                tap(state.follow(state.mouse_from + dx, open_at, update.velocity.x), cx)
+                            }
                             DragPhase::End => state.settle(open_at, update.velocity.x),
                         });
                         window.refresh();

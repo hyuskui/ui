@@ -258,6 +258,13 @@ fn main() {
         ui::secure_storage::init(ios::keychain::Keychain::new(), cx);
         #[cfg(not(target_os = "ios"))]
         ui::secure_storage::init(ui::secure_storage::DemoVault::new(), cx);
+        // Haptics, the share sheet and the review prompt, as a real app installs them.
+        #[cfg(target_os = "ios")]
+        {
+            ui::haptics::init(ios::haptics::Taptic, cx);
+            ui::share::init(ios::share::ActivitySheet, cx);
+            ui::review::init(ios::review::StoreReview, cx);
+        }
         #[cfg(target_os = "ios")]
         gpui_platform_ios::ios::set_status_bar_style(gpui_platform_ios::StatusBarContentStyle::Dark);
         // HYUSKUI_DEMO opens one demo at launch, for screenshots; HYUSKUI_DARK starts dark.

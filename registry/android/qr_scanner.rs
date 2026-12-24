@@ -79,19 +79,26 @@ impl Scan {
 pub struct QrScanner {
     id: ElementId,
     demo: bool,
+    haptics: bool,
     on_use: Option<UseHandler>,
     on_close: Option<Handler>,
 }
 
 impl QrScanner {
     pub fn new(id: impl Into<ElementId>) -> Self {
-        Self { id: id.into(), demo: !cfg!(target_os = "android"), on_use: None, on_close: None }
+        Self { id: id.into(), demo: !cfg!(target_os = "android"), haptics: true, on_use: None, on_close: None }
     }
 
     /// Scans a drawn sample code instead of the camera, for previews and screenshots. On by default
     /// off Android, where there is no camera to use.
     pub fn demo(mut self, demo: bool) -> Self {
         self.demo = demo || !cfg!(target_os = "android");
+        self
+    }
+
+    /// Plays the success haptic when a code is read, through `crate::ui::haptics`. On by default.
+    pub fn haptics(mut self, haptics: bool) -> Self {
+        self.haptics = haptics;
         self
     }
 
@@ -203,7 +210,14 @@ impl RenderOnce for QrScanner {
         let dark = crate::android::kit::is_dark(crate::theme::ActiveTheme::theme(cx));
 
         // Move between phases and take the camera's newest frame and code.
-        let (stale, moving, wait) = state.update(cx, |s, _| s.step(now, view));
+        let (stale, moving, wait, read) = state.update(cx, |s, _| {
+            let scanning = s.phase == Phase::Scanning;
+            let (stale, moving, wait) = s.step(now, view);
+            (stale, moving, wait, scanning && s.phase == Phase::Detected)
+        });
+        if read && self.haptics {
+            crate::ui::haptics::notification(crate::ui::haptics::Notification::Success, cx);
+        }
         for image in stale {
             window.drop_image(image).ok();
         }

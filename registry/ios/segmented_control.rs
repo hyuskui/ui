@@ -15,12 +15,13 @@ pub struct SegmentedControl {
     id: ElementId,
     segments: Vec<SharedString>,
     selected: usize,
+    haptics: bool,
     on_select: Option<SelectHandler>,
 }
 
 impl SegmentedControl {
     pub fn new(id: impl Into<ElementId>) -> Self {
-        Self { id: id.into(), segments: Vec::new(), selected: 0, on_select: None }
+        Self { id: id.into(), segments: Vec::new(), selected: 0, haptics: true, on_select: None }
     }
 
     pub fn segment(mut self, label: impl Into<SharedString>) -> Self {
@@ -30,6 +31,13 @@ impl SegmentedControl {
 
     pub fn selected(mut self, index: usize) -> Self {
         self.selected = index;
+        self
+    }
+
+    /// Plays a selection tick when the choice changes, as UISegmentedControl does, through
+    /// `crate::ui::haptics`. On by default.
+    pub fn haptics(mut self, haptics: bool) -> Self {
+        self.haptics = haptics;
         self
     }
 
@@ -64,6 +72,7 @@ impl RenderOnce for SegmentedControl {
         }
 
         let share = 1.0 / count as f32;
+        let haptics = self.haptics;
         div()
             .id(self.id)
             .relative()
@@ -131,7 +140,12 @@ impl RenderOnce for SegmentedControl {
                         })
                         .child(label)
                         .when_some(handler, |this, handler| {
-                            this.on_click(move |_, window, cx| handler(&ix, window, cx))
+                            this.on_click(move |_, window, cx| {
+                                if haptics && ix != selected {
+                                    crate::ui::haptics::selection(cx);
+                                }
+                                handler(&ix, window, cx)
+                            })
                         })
                 },
             )))
