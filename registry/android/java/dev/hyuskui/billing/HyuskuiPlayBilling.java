@@ -3,6 +3,8 @@ package dev.hyuskui.billing;
 import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 
 import com.android.billingclient.api.AcknowledgePurchaseParams;
 import com.android.billingclient.api.BillingClient;
@@ -38,6 +40,11 @@ public final class HyuskuiPlayBilling {
     private static final Map<Integer, String> ANSWERS = new ConcurrentHashMap<>();
     private static final Map<String, ProductDetails> DETAILS = new HashMap<>();
     private static final List<Runnable> WAITING = new ArrayList<>();
+    /** Lookups to run again if Play drops them while it's still connecting. */
+    private static final Map<Integer, Retry> RETRIES = new ConcurrentHashMap<>();
+    /** How many times, and how long apart, a dropped lookup runs again. */
+    private static final int LOOKUP_RETRIES = 3;
+    private static final long RETRY_DELAY_MS = 1000;
 
     private static BillingClient client;
     private static boolean connecting;
@@ -58,7 +65,7 @@ public final class HyuskuiPlayBilling {
         for (String s : newlineSeparatedIds.split("\n")) {
             if (!s.isEmpty()) ids.add(s);
         }
-        whenReady(activity, id, new Runnable() {
+        lookup(activity, id, new Runnable() {
             @Override public void run() {
                 query(id, ids, BillingClient.ProductType.SUBS, new ArrayList<ProductDetails>());
             }
@@ -102,7 +109,7 @@ public final class HyuskuiPlayBilling {
     /** Everything the buyer owns now: active subscriptions, then one-time products. */
     public static int restore(final Activity activity) {
         final int id = NEXT_ID.getAndIncrement();
-        whenReady(activity, id, new Runnable() {
+        lookup(activity, id, new Runnable() {
             @Override public void run() {
                 owned(id, BillingClient.ProductType.SUBS, new StringBuilder("ok\n"));
             }
@@ -121,6 +128,40 @@ public final class HyuskuiPlayBilling {
     }
 
     // Connection
+
+    /**
+     * Runs a lookup that is safe to repeat once Play is connected. Just after launch Play can
+     * answer the first requests with SERVICE_UNAVAILABLE ("Timeout communicating with service")
+     * or SERVICE_DISCONNECTED and connect a moment later, so those two run again before failing.
+     * Purchases never go through here: running one twice could open two purchase sheets.
+     */
+    private static void lookup(final Activity activity, final int id, final Runnable work) {
+        RETRIES.put(id, new Retry(activity, work, LOOKUP_RETRIES));
+        whenReady(activity, id, work);
+    }
+
+    /** A lookup to run again, and how many more times it may. */
+    private static final class Retry {
+        final Activity activity;
+        final Runnable work;
+        int left;
+
+        Retry(Activity activity, Runnable work, int left) {
+            this.activity = activity;
+            this.work = work;
+            this.left = left;
+        }
+    }
+
+    /** Whether `text` is an error Play gives while it's still connecting. */
+    private static boolean whileConnecting(String text) {
+        if (!text.startsWith("error\n")) return false;
+        String rest = text.substring("error\n".length());
+        int tab = rest.indexOf('\t');
+        String code = tab < 0 ? rest.trim() : rest.substring(0, tab);
+        return code.equals(String.valueOf(BillingClient.BillingResponseCode.SERVICE_UNAVAILABLE))
+            || code.equals(String.valueOf(BillingClient.BillingResponseCode.SERVICE_DISCONNECTED));
+    }
 
     private static void whenReady(final Activity activity, final int id, final Runnable work) {
         activity.runOnUiThread(new Runnable() {
@@ -330,7 +371,18 @@ public final class HyuskuiPlayBilling {
 
     // Answers
 
-    private static void answer(int id, String text) {
+    private static void answer(final int id, String text) {
+        final Retry retry = RETRIES.get(id);
+        if (retry != null && retry.left > 0 && whileConnecting(text)) {
+            retry.left--;
+            new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+                @Override public void run() {
+                    whenReady(retry.activity, id, retry.work);
+                }
+            }, RETRY_DELAY_MS);
+            return;
+        }
+        RETRIES.remove(id);
         ANSWERS.put(id, text);
     }
 

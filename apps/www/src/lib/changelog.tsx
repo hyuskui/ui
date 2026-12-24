@@ -79,6 +79,11 @@ export const changelog: ChangelogEntry[] = [
           that was waiting when Play disconnected now fails instead of loading forever. Prices group their thousands,
           so a monthly price reads &quot;₩3,333&quot;, not &quot;₩3333&quot;.
         </P>
+        <P>
+          The Android paywall no longer opens on Try again. Just after launch, Play can drop the first requests and
+          connect a moment later, so plan and ownership lookups now run again, up to three times, before failing.
+          Purchases are never repeated.
+        </P>
       </>
     ),
   },
