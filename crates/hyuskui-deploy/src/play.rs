@@ -112,6 +112,31 @@ fn plain_text(body: &str) -> String {
         .to_string()
 }
 
+/// Sends a file as the body, reporting progress as it goes. Content-Length is set by hand: a
+/// reader body would otherwise go chunked, and Google wants a length.
+fn send_file(request: ureq::Request, path: &Path) -> Result<std::result::Result<ureq::Response, ureq::Error>> {
+    struct Counted {
+        file: std::fs::File,
+        sent: u64,
+        total: u64,
+    }
+    impl std::io::Read for Counted {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.file.read(buf)?;
+            self.sent += n as u64;
+            crate::term::progress(self.sent, self.total);
+            Ok(n)
+        }
+    }
+    let total = std::fs::metadata(path)?.len();
+    let body = Counted {
+        file: std::fs::File::open(path)?,
+        sent: 0,
+        total,
+    };
+    Ok(request.set("Content-Length", &total.to_string()).send(body))
+}
+
 fn api_error(code: u16, body: &str) -> anyhow::Error {
     let message = serde_json::from_str::<serde_json::Value>(body)
         .ok()
@@ -197,7 +222,6 @@ impl Edit<'_> {
     }
 
     pub fn upload_bundle(&self, aab: &Path) -> Result<u64> {
-        let bytes = std::fs::read(aab)?;
         let url = format!(
             "{UPLOAD}/{}/edits/{}/bundles?uploadType=media",
             self.client.package, self.id
@@ -206,7 +230,7 @@ impl Edit<'_> {
             .client
             .auth(ureq::post(&url))
             .set("Content-Type", "application/octet-stream");
-        let v: serde_json::Value = match request.send_bytes(&bytes) {
+        let v: serde_json::Value = match send_file(request, aab)? {
             Ok(r) => r.into_json()?,
             Err(ureq::Error::Status(code, r)) => return Err(api_error(code, &r.into_string().unwrap_or_default())),
             Err(e) => return Err(e).context("couldn't upload the bundle"),
@@ -270,6 +294,47 @@ pub fn release(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn uploads_send_a_length_not_chunks() {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut headers = Vec::new();
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line == "\r\n" {
+                    break;
+                }
+                headers.push(line.trim().to_lowercase());
+            }
+            let mut body = vec![0u8; 5000];
+            reader.read_exact(&mut body).unwrap();
+            let mut stream = stream;
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+                .unwrap();
+            (headers, body)
+        });
+        let dir = std::env::temp_dir().join(format!("hyuskui-upload-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("app.aab");
+        std::fs::write(&file, vec![7u8; 5000]).unwrap();
+        let response = send_file(ureq::post(&format!("http://127.0.0.1:{port}/upload")), &file).unwrap();
+        assert!(response.is_ok());
+        let (headers, body) = server.join().unwrap();
+        assert!(headers.contains(&"content-length: 5000".to_string()), "{headers:?}");
+        assert!(
+            !headers.iter().any(|h| h.starts_with("transfer-encoding")),
+            "{headers:?}"
+        );
+        assert_eq!(body, vec![7u8; 5000]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn finds_the_highest_version_code_on_any_track() {

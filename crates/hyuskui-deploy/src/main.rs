@@ -113,7 +113,7 @@ enum AndroidCommand {
     Submit(AndroidSubmit),
 }
 
-#[derive(Args)]
+#[derive(Args, Clone)]
 pub struct AndroidSubmit {
     /// Upload this .aab as it is, skipping the build
     #[arg(long = "aab", value_name = "FILE", conflicts_with = "latest")]
@@ -170,6 +170,9 @@ fn main() {
         dry_run: cli.dry_run,
         non_interactive: cli.non_interactive,
     };
+    if matches!(cli.command, Command::Ios { .. } | Command::Android { .. }) {
+        term::start(cli.non_interactive);
+    }
     let result: Result<i32> = match cli.command {
         Command::Doctor(args) => doctor::run(&options, &args),
         Command::Ios {
@@ -179,6 +182,7 @@ fn main() {
             command: AndroidCommand::Submit(args),
         } => android::submit(&options, &args).map(|()| 0),
     };
+    term::finish();
     match result {
         Ok(code) => std::process::exit(code),
         Err(error) => {

@@ -41,6 +41,56 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-25",
+    title: "A live view for deploy submit",
+    summary:
+      "deploy ios submit and deploy android submit now draw a live view in the terminal: a spinner and log tail while they build, an upload progress bar, and a review panel before anything is sent.",
+    body: (
+      <>
+        <P>
+          Submit used to print each tool&apos;s output in full and end with a yes or no question. In a terminal it now
+          draws an inline view under your prompt, and what is done stays in your scrollback.
+        </P>
+        <List
+          items={[
+            <>The running step has a spinner and its time, with the last six lines of the build log under it.</>,
+            <>Uploading to Google Play shows a progress bar.</>,
+            <>
+              Before uploading, a panel shows the app, file and version. On Android you can change the track, release
+              status and rollout there, and each change is checked the way the flags are. A release that reaches people
+              on Google Play needs <Code>y</Code>, not Enter.
+            </>,
+            <>A failed build prints its real error and the path to the whole log.</>,
+          ]}
+        />
+        <P>
+          CI, pipes and <Code>--non-interactive</Code> get the plain output they had before.
+        </P>
+      </>
+    ),
+  },
+  {
+    date: "2026-12-25",
+    title: "Every haptic, on the page",
+    summary:
+      "The Haptics page now has a live preview of all thirteen haptics, and the Haptics, iOS and Android pages list each one with what UIKit and Android play for it.",
+    body: (
+      <>
+        <P>
+          <A href="/docs/components/haptics">Haptics</A> had no preview and never said which haptics there are. It now
+          opens with all thirteen: five impacts, selection, success, warning and error, a switch turning on and off, and
+          a drag passing or backing out of its action point. Each draws its taps, the strongest tallest, since a
+          browser can&apos;t play them; in an app the iOS or Android backend does.
+        </P>
+        <P>
+          A table on the Haptics, <A href="/docs/ios/haptics">iOS</A> and <A href="/docs/android/haptics">Android</A>{" "}
+          pages names the call for each, when to use it, the UIKit generator it plays and the Android constant, with
+          what older Android versions get instead.
+        </P>
+      </>
+    ),
+  },
+  {
+    date: "2026-12-25",
     title: "cargo hyuskui deploy",
     summary:
       "Ship to TestFlight and Google Play from your own computer: deploy doctor checks the setup, and deploy ios submit and deploy android submit build with plain cargo, then sign and upload. No build service, no build quota.",

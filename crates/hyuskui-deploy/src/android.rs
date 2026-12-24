@@ -86,11 +86,12 @@ pub fn submit(options: &Options, args: &AndroidSubmit) -> Result<()> {
         ),
     };
 
-    println!(
-        "\n  {} {}",
+    term::line("");
+    term::line(&format!(
+        "  {} {}",
         term::bold(&package),
         term::dim(&format!("profile {}", options.profile))
-    );
+    ));
     // One client for the whole run: auto version codes read through it before building.
     let client = match &account {
         Some(a) if !options.dry_run => Some(play::Client::new(a, &package)?),
@@ -124,10 +125,10 @@ pub fn submit(options: &Options, args: &AndroidSubmit) -> Result<()> {
                         next
                     }
                     None => {
-                        println!(
+                        term::line(&format!(
                             "  {} --version-code auto asks Google Play; this dry run uses 1",
                             term::dim("note:")
-                        );
+                        ));
                         1
                     }
                 },
@@ -143,46 +144,76 @@ pub fn submit(options: &Options, args: &AndroidSubmit) -> Result<()> {
     }
 
     let size = std::fs::metadata(&aab)?.len();
-    let to_users = release.track == "production" && release.status != "draft";
-    println!(
-        "\n  {}",
-        term::bold(&format!("Upload to Google Play's {} track?", release.track))
-    );
-    println!("    {}  {}", term::dim("app     "), package);
-    println!(
-        "    {}  {} ({})",
-        term::dim("file    "),
-        aab.display(),
-        term::megabytes(size)
-    );
+    let mut fields = vec![
+        term::Field::fixed("app", package.clone()),
+        term::Field::fixed(
+            "file",
+            format!("{} ({})", tools::file_name(&aab), term::megabytes(size)),
+        ),
+        term::Field::fixed("in", tools::tilde(aab.parent().unwrap_or(&aab))),
+    ];
     if let Some(code) = version_code {
-        println!("    {}  {} ({code})", term::dim("version "), project.version);
+        fields.push(term::Field::fixed("version", format!("{} ({code})", project.version)));
     }
+    // The version is baked into the signed bundle; only where and how it is released can change.
+    let first = fields.len();
+    fields.push(term::Field::editable(
+        "track",
+        &release.track,
+        &["internal", "alpha", "beta", "production"],
+    ));
+    fields.push(term::Field::editable("release", &release.status, &STATUSES));
+    fields.push(term::Field::editable(
+        "rollout",
+        release.rollout.map(|f| f.to_string()).unwrap_or_default(),
+        &[],
+    ));
+    let release_from = |v: &[String]| -> Result<Release> {
+        let mut edited = args.clone();
+        edited.track = Some(v[first].clone());
+        edited.release_status = Some(v[first + 1].clone());
+        edited.rollout = match v[first + 2].trim() {
+            "" => None,
+            f => Some(
+                f.parse()
+                    .map_err(|_| anyhow::anyhow!("rollout is a fraction like 0.1, not `{f}`"))?,
+            ),
+        };
+        let mut r = resolve(&edited, &crate::config::AndroidSubmitProfile::default())?;
+        r.changes_not_sent_for_review = release.changes_not_sent_for_review;
+        Ok(r)
+    };
+    let check = |v: &[String]| -> Result<term::Check> {
+        let r = release_from(v)?;
+        let to_users = r.track == "production" && r.status != "draft";
+        Ok(term::Check {
+            title: format!("Upload to Google Play's {} track?", r.track),
+            warning: to_users.then(|| "This reaches people who have the app from Google Play.".to_string()),
+            to_users,
+        })
+    };
+    let release = match term::review(fields, check, options.dry_run, options.non_interactive)? {
+        term::Answer::Upload(values) => release_from(&values)?,
+        term::Answer::Cancel => {
+            term::line(&format!("  Not uploaded. The .aab is at {}", aab.display()));
+            return Ok(());
+        }
+    };
     let status = match release.rollout {
         Some(f) => format!("{} to {}% of users", release.status, (f * 100.0).round()),
         None => release.status.clone(),
     };
-    println!("    {}  {status}", term::dim("release "));
-    if to_users {
-        println!(
-            "    {}",
-            term::yellow("This reaches people who have the app from Google Play.")
-        );
-    }
 
     if options.dry_run {
-        println!(
-            "\n  {} nothing sent. Would call the Play Developer API:",
+        term::line("");
+        term::line(&format!(
+            "  {} nothing sent. Would call the Play Developer API:",
             term::yellow("dry run:")
-        );
-        println!(
+        ));
+        term::line(&format!(
             "    POST edits  →  upload the bundle  →  PUT tracks/{} ({status})  →  commit",
             release.track
-        );
-        return Ok(());
-    }
-    if !term::confirm("Upload?", !to_users, options.non_interactive)? {
-        println!("  Not uploaded. The .aab is at {}", aab.display());
+        ));
         return Ok(());
     }
 
@@ -250,7 +281,8 @@ fn build(
 
     let mut gradle = Command::new(gradle_dir.join(if cfg!(windows) { "gradlew.bat" } else { "gradlew" }));
     gradle
-        .args(["-q", "bundleRelease"])
+        .arg(if term::is_live() { "--console=plain" } else { "-q" })
+        .arg("bundleRelease")
         .arg(format!("-PversionCode={version_code}"))
         .arg(format!("-PversionName={}", project.version))
         .env("ANDROID_HOME", &sdk)

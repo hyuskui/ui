@@ -5,13 +5,89 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 
-/// Runs a command and fails with its name if it fails. Its output goes straight to the terminal.
+/// Runs a command and fails with its name if it fails. In plain mode its output goes straight to
+/// the terminal; in live mode it feeds the log tail, and all of it is kept in a log file whose end
+/// is shown if the command fails.
 pub fn run(command: &mut Command) -> Result<()> {
     let name = describe(command);
-    let status = command.status().with_context(|| format!("couldn't run {name}"))?;
-    if !status.success() {
-        bail!("{name} failed ({status})");
+    if !crate::term::is_live() {
+        let status = command.status().with_context(|| format!("couldn't run {name}"))?;
+        if !status.success() {
+            bail!("{name} failed ({status})");
+        }
+        return Ok(());
     }
+
+    use std::io::{Read, Write};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc;
+    static RUNS: AtomicUsize = AtomicUsize::new(0);
+    let log_path = std::env::temp_dir().join(format!(
+        "hyuskui-deploy-{}-{}.log",
+        std::process::id(),
+        RUNS.fetch_add(1, Ordering::SeqCst)
+    ));
+    let mut log = std::fs::File::create(&log_path)?;
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .with_context(|| format!("couldn't run {name}"))?;
+    let (tx, rx) = mpsc::channel::<String>();
+    let pipes: Vec<Box<dyn Read + Send>> = vec![
+        Box::new(child.stdout.take().context("no stdout")?),
+        Box::new(child.stderr.take().context("no stderr")?),
+    ];
+    // Both pipes drain at once, or a tool that fills one while we wait on the other hangs.
+    for mut pipe in pipes {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 8192];
+            let mut pending = Vec::new();
+            while let Ok(n) = pipe.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                for &b in &buf[..n] {
+                    // Progress bars redraw with \r; each redraw counts as a line.
+                    if b == b'\n' || b == b'\r' {
+                        if !pending.is_empty() {
+                            let _ = tx.send(String::from_utf8_lossy(&pending).into_owned());
+                            pending.clear();
+                        }
+                    } else {
+                        pending.push(b);
+                    }
+                }
+            }
+            if !pending.is_empty() {
+                let _ = tx.send(String::from_utf8_lossy(&pending).into_owned());
+            }
+        });
+    }
+    drop(tx);
+    loop {
+        match rx.recv_timeout(std::time::Duration::from_millis(80)) {
+            Ok(line) => {
+                let line = crate::term::strip_ansi(&line);
+                let _ = writeln!(log, "{line}");
+                crate::term::log(&line);
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => crate::term::tick(),
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    let status = child.wait()?;
+    if !status.success() {
+        let text = std::fs::read_to_string(&log_path).unwrap_or_default();
+        let lines: Vec<&str> = text.lines().collect();
+        for l in &lines[lines.len().saturating_sub(40)..] {
+            crate::term::line(&format!("    {}", crate::term::dim(l)));
+        }
+        bail!("{name} failed ({status}); the whole log is in {}", log_path.display());
+    }
+    let _ = std::fs::remove_file(&log_path);
     Ok(())
 }
 
@@ -179,6 +255,19 @@ pub fn newest(dir: &Path, extension: &str) -> Option<PathBuf> {
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|e| e == extension))
         .max_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
+}
+
+/// A path as people read it: the home directory as `~`.
+pub fn tilde(path: &Path) -> String {
+    match home().and_then(|h| path.strip_prefix(&h).ok().map(Path::to_path_buf)) {
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.display().to_string(),
+    }
+}
+
+pub fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
 
 /// Where submit writes what it builds. A dry run writes apart, so `--latest` never uploads it.

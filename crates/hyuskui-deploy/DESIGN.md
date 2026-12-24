@@ -212,10 +212,11 @@ Secrets never live in the repo. They are read from env vars first, then from `~/
 1. Done: `deploy doctor` (with `--online`), `ios submit`, `android submit`. Proven on the
    gallery app with the real accounts: build 0.1.0 (2) in TestFlight, versionCode 2 on
    Play's internal track.
-2. An Expo-like terminal UI with ratatui's inline viewport: a preview panel before submit
-   (Enter, edit a field, cancel), live steps with a log tail and an upload progress bar, a
-   live doctor checklist, and pickers for `--latest` and profiles. Plain output stays for
-   `--non-interactive`, `--json`, CI and pipes.
+2. In progress: an Expo-like terminal UI with ratatui's inline viewport. Shipped: live steps with
+   a spinner and a 6-line log tail, an upload progress bar, and a review panel before submit
+   (Enter uploads, arrows and `e` edit the Android release, `q` cancels; a release to users needs
+   `y`). Still to do: a live doctor checklist, and pickers for `--latest` and profiles. Plain
+   output stays for `--non-interactive`, `--json`, CI and pipes.
 3. `ios builds`, `testflight`, `review`, `release`; `android tracks`, `promote`,
    `rollout`, `testers`. Publish `hyuskui-deploy` to crates.io.
 4. Store listing metadata and screenshots (`metadata pull|push`). Windows and

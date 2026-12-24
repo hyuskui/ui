@@ -70,11 +70,12 @@ pub fn submit(options: &Options, args: &IosSubmit) -> Result<()> {
         key: apple.key,
     };
 
-    println!(
-        "\n  {} {}",
+    term::line("");
+    term::line(&format!(
+        "  {} {}",
         term::bold(&plan.bundle_id),
         term::dim(&format!("profile {}", options.profile))
-    );
+    ));
     let ipa = match (&args.file, args.latest) {
         (Some(path), _) => path.clone(),
         (None, true) => {
@@ -89,15 +90,23 @@ pub fn submit(options: &Options, args: &IosSubmit) -> Result<()> {
     }
 
     let size = std::fs::metadata(&ipa)?.len();
-    println!("\n  {}", term::bold("Upload to App Store Connect?"));
-    println!("    {}  {}", term::dim("app    "), plan.bundle_id);
-    println!(
-        "    {}  {} ({})",
-        term::dim("file   "),
-        ipa.display(),
-        term::megabytes(size)
-    );
-    println!("    {}  TestFlight, not App Review", term::dim("lands in"));
+    let fields = vec![
+        term::Field::fixed("app", plan.bundle_id.clone()),
+        term::Field::fixed(
+            "file",
+            format!("{} ({})", tools::file_name(&ipa), term::megabytes(size)),
+        ),
+        term::Field::fixed("in", tools::tilde(ipa.parent().unwrap_or(&ipa))),
+        term::Field::fixed("lands in", "TestFlight, not App Review"),
+    ];
+    let check = |_: &[String]| -> Result<term::Check> {
+        Ok(term::Check {
+            title: "Upload to App Store Connect?".into(),
+            warning: None,
+            to_users: false,
+        })
+    };
+    let answer = term::review(fields, check, options.dry_run, options.non_interactive)?;
 
     let altool = |action: &str| -> Command {
         let mut c = Command::new("xcrun");
@@ -110,12 +119,13 @@ pub fn submit(options: &Options, args: &IosSubmit) -> Result<()> {
         c
     };
     if options.dry_run {
-        println!("\n  {} nothing sent. Would run:", term::yellow("dry run:"));
-        println!(
+        term::line("");
+        term::line(&format!("  {} nothing sent. Would run:", term::yellow("dry run:")));
+        term::line(&format!(
             "    xcrun altool --validate-app {} --api-key … --api-issuer … --p8-file-path …",
             ipa.display()
-        );
-        println!(
+        ));
+        term::line(&format!(
             "    xcrun altool --upload-package {} --api-key … --api-issuer … --p8-file-path …{}{}",
             ipa.display(),
             plan.asc_app_id
@@ -123,11 +133,11 @@ pub fn submit(options: &Options, args: &IosSubmit) -> Result<()> {
                 .map(|id| format!(" --apple-id {id}"))
                 .unwrap_or_default(),
             if args.no_wait { "" } else { " --wait" }
-        );
+        ));
         return Ok(());
     }
-    if !term::confirm("Upload?", true, options.non_interactive)? {
-        println!("  Not uploaded. The .ipa is at {}", ipa.display());
+    if let term::Answer::Cancel = answer {
+        term::line(&format!("  Not uploaded. The .ipa is at {}", ipa.display()));
         return Ok(());
     }
 
@@ -263,10 +273,10 @@ fn build(plan: &Plan, options: &Options, build_number: &str) -> Result<PathBuf> 
 /// uses 1, since nothing may be sent.
 fn auto_build_number(plan: &Plan, options: &Options) -> Result<u64> {
     if options.dry_run {
-        println!(
+        term::line(&format!(
             "  {} --build-number auto asks App Store Connect; this dry run uses 1",
             term::dim("note:")
-        );
+        ));
         return Ok(1);
     }
     let key = plan
