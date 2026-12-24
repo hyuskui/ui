@@ -983,9 +983,12 @@ push::cancel(&id_you_kept, cx);`}
 
       <H2>Notifications are untrusted input</H2>
       <P>
-        Anyone holding your key can send any payload, and on Android other apps can start the tap activity. Treat the
-        data like a link: <Code>open_links</Code> routes the url through your <Code>Router</Code>, and a tap only shows a
-        screen. Don&apos;t put secrets, one-time codes or personal details you wouldn&apos;t show on a lock screen in a
+        Anyone holding your key can send any payload. Treat the data like a link: <Code>open_links</Code> routes the url
+        through your <Code>Router</Code>, and a tap only shows a screen. On Android, keep{" "}
+        <Code>HyuskuiPushActivity</Code> unexported, as above: your notifications and FCM&apos;s{" "}
+        <Code>click_action</Code> start it from inside the app, and no other app can. A tap on a notification Android
+        showed without <Code>click_action</Code> arrives through the launcher activity, which any app can open with the
+        same extras, so it comes with <Code>unverified</Code> set; check it before acting on more than a screen. Don&apos;t put secrets, one-time codes or personal details you wouldn&apos;t show on a lock screen in a
         notification.
       </P>
     </>
@@ -1125,7 +1128,7 @@ android {
 <application>
     <activity
         android:name="dev.hyuskui.push.HyuskuiPushActivity"
-        android:exported="true"
+        android:exported="false"
         android:excludeFromRecents="true"
         android:noHistory="true"
         android:taskAffinity=""

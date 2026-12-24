@@ -10,8 +10,10 @@ import org.json.JSONObject;
 /**
  * Receives notification taps for registry/android/push.rs. A notification this app shows opens it
  * with the notification's JSON; an FCM notification sent with
- * {@code click_action: "dev.hyuskui.push.OPEN"} opens it with the message's data as extras. That
- * intent filter makes it exported, so anything here is untrusted input, as deep links are.
+ * {@code click_action: "dev.hyuskui.push.OPEN"} opens it with the message's data as extras. Keep it
+ * unexported (android:exported="false"): both come from inside the app, and no other app can
+ * start it with a made-up tap. The payload is still the sender's text, so URLs go through the
+ * deep link Router.
  *
  * It never shows a window: it hands the tap to Rust, brings the app's launcher activity to the
  * front, which starts the app if it wasn't running, and finishes.

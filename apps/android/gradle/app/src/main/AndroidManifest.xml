@@ -69,10 +69,12 @@
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <!-- registry/android/push.rs: taps land here, never on screen, and go on to GPUI. FCM
-             notifications sent with click_action "dev.hyuskui.push.OPEN" open it too. -->
+             notifications sent with click_action "dev.hyuskui.push.OPEN" open it too. Not
+             exported: only this app's own notifications can start it, so no other app can fake
+             a tap. -->
         <activity
             android:name="dev.hyuskui.push.HyuskuiPushActivity"
-            android:exported="true"
+            android:exported="false"
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:taskAffinity=""

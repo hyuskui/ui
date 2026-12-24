@@ -99,6 +99,10 @@ pub struct Notification {
     pub data: Vec<(SharedString, SharedString)>,
     /// Sent by a server, rather than scheduled on the device.
     pub remote: bool,
+    /// Arrived through a door any app can open, so it may not be a real notification: on Android,
+    /// a tap on a notification FCM showed without `click_action`, which comes in through the
+    /// launcher activity. Route it like any link, and don't act on more than a screen.
+    pub unverified: bool,
 }
 
 impl Notification {
@@ -598,6 +602,7 @@ impl Backend for DemoPush {
             body: local.body.clone(),
             data: local.data.clone(),
             remote: false,
+            unverified: false,
         };
         let (pending, id) = (Rc::downgrade(&self.pending), local.id.clone());
         let task = cx.foreground_executor().spawn(async move {
@@ -623,7 +628,7 @@ impl Backend for DemoPush {
 }
 
 /// Reads a notification from the JSON the iOS and Android bridges send:
-/// `{"id", "title", "body", "data": {key: text}, "remote"}`.
+/// `{"id", "title", "body", "data": {key: text}, "remote", "unverified"}`.
 pub fn notification_from_json(value: &serde_json::Value) -> Notification {
     let text = |key: &str| SharedString::from(value.get(key).and_then(|v| v.as_str()).unwrap_or_default().to_string());
     let data = value
@@ -647,6 +652,7 @@ pub fn notification_from_json(value: &serde_json::Value) -> Notification {
         body: text("body"),
         data,
         remote: value.get("remote").and_then(|v| v.as_bool()).unwrap_or(false),
+        unverified: value.get("unverified").and_then(|v| v.as_bool()).unwrap_or(false),
     }
 }
 
@@ -719,6 +725,13 @@ mod tests {
         assert_eq!(notification.get("count"), Some("3"));
         assert_eq!(notification.get("nested"), Some(r#"{"a":1}"#));
         assert!(notification.remote);
+        assert!(!notification.unverified);
+
+        let launcher = serde_json::json!({"type": "tapped", "launched": true, "notification": {"id": "m1", "unverified": true}});
+        let Some(Event::Tapped { notification, .. }) = event_from_json(&launcher, Service::Fcm) else {
+            panic!("not a tap");
+        };
+        assert!(notification.unverified);
 
         let token = serde_json::json!({"type": "token", "value": "ab12"});
         assert_eq!(

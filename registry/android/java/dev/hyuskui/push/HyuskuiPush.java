@@ -67,14 +67,20 @@ public final class HyuskuiPush {
             listening = true;
             // A notification FCM showed by itself opens the launcher activity with its data as
             // extras, marked by google.message_id. Recents hands the same intent back later, even
-            // after the process is gone, so each message counts once.
+            // after the process is gone, so each message counts once. Any app can open the launcher
+            // with the same extras, so the tap is marked unverified.
             Intent intent = activity.getIntent();
             Bundle extras = intent == null ? null : intent.getExtras();
             String message = extras == null ? null : extras.getString("google.message_id");
             SharedPreferences prefs = prefs(context);
             if (message != null && !message.equals(prefs.getString(LAUNCH_MESSAGE, null))) {
                 prefs.edit().putString(LAUNCH_MESSAGE, message).apply();
-                emit(tapEvent(fromExtras(extras), true));
+                JSONObject notification = fromExtras(extras);
+                try {
+                    notification.put("unverified", true);
+                } catch (JSONException ignored) {
+                }
+                emit(tapEvent(notification, true));
             }
         }
         wake();

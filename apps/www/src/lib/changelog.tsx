@@ -63,7 +63,8 @@ export const changelog: ChangelogEntry[] = [
             <>
               <A href="/docs/android/push">Android</A> asks for the Android 13 permission, shows notifications on its own
               channel and gets an FCM token. It reads your google-services.json without the Google Services plugin, and
-              builds without one, with FCM off.
+              builds without one, with FCM off. Its tap activity isn&apos;t exported, so no other app can fake a tap,
+              and a tap that comes in through the launcher activity is marked <Code>unverified</Code>.
             </>,
             <>
               Both galleries have a demo: a page that says why before the system prompt, a test notification, one that
