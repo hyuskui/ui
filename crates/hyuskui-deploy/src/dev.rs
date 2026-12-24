@@ -403,6 +403,8 @@ struct Session {
     watched: Mutex<BTreeMap<Platform, Vec<PathBuf>>>,
     /// Where a build asks the loop a yes-or-no question; none without a terminal.
     ask: Option<Sender<Event2>>,
+    /// --new-profile asks for one new profile per run, not one per build.
+    made_profile: std::sync::atomic::AtomicBool,
 }
 
 impl Session {
@@ -414,6 +416,7 @@ impl Session {
             logs: Mutex::new(Logs::default()),
             watched: Mutex::new(BTreeMap::new()),
             ask,
+            made_profile: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -527,10 +530,13 @@ fn run_iphone(session: &Session) -> Result<String> {
         );
     }
     // Signing first: no point compiling to find there's no profile.
-    let (identity, profile, team) =
-        ios::development_signing(&project, &phone.udid, &phone.name, session.args.new_profile, &|q| {
-            session.confirm(q)
-        })?;
+    let (identity, profile, team) = ios::development_signing(
+        &project,
+        &phone.udid,
+        &phone.name,
+        session.args.new_profile && !session.made_profile.swap(true, std::sync::atomic::Ordering::SeqCst),
+        &|q| session.confirm(q),
+    )?;
     term::step(&format!("signing with \"{}\"", profile.name));
     let (app, bundle_id) = ios::dev_app(&project, ios::Dest::Phone, Some((&identity, &profile, &team)))?;
     term::step(&format!("built {}", tools::file_name(&app)));
@@ -614,7 +620,8 @@ fn phone_error(phone: &Phone, what: &str, e: anyhow::Error) -> anyhow::Error {
     if hint.is_empty() {
         anyhow::anyhow!("couldn't {what} on {}: {reason}", phone.name)
     } else {
-        anyhow::anyhow!("couldn't {what} on {}: {hint}\n({reason})", phone.name)
+        let _ = reason;
+        anyhow::anyhow!("couldn't {what} on {}: {hint}", phone.name)
     }
 }
 
@@ -877,7 +884,14 @@ fn stream(
                         Launch::Line(line.to_string())
                     });
                 }
-                if !line.is_empty() && !line.starts_with("--------- beginning of") {
+                // Before the launch, devicectl talks about tunnels and disk images; only the app's
+                // own output belongs above the menu. A failed launch reports its reason instead.
+                let quiet = !launched.load(std::sync::atomic::Ordering::SeqCst);
+                if !quiet
+                    && !line.is_empty()
+                    && !line.starts_with("--------- beginning of")
+                    && !line.contains("Launched application")
+                {
                     term::line(&format!("  {} {line}", dim(&format!("{tag:>7} │"))));
                 }
             }
@@ -1212,7 +1226,8 @@ fn event_loop(session: &Arc<Session>, first: Vec<Platform>, tx: Sender<Event2>, 
                     for more in format!("{e:#}").lines().skip(1) {
                         term::line(&format!("    {more}"));
                     }
-                    if state.watch {
+                    // Phone errors say what to do themselves; saving won't help those.
+                    if state.watch && !format!("{e:#}").contains("press p again") {
                         term::line(&format!("  {} fix it and save to try again, or press r", dim("…")));
                     }
                 }
