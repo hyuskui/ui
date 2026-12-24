@@ -41,6 +41,33 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-24",
+    title: "Hot reload on Android",
+    summary:
+      "apps/android/dev.sh runs the Android gallery with hot reload: save a file in registry/ and the app on the emulator updates in place, keeping its state.",
+    body: (
+      <>
+        <P>
+          <Code>apps/android/dev.sh</Code> runs the Android gallery under <Code>dx serve --hot-patch</Code>, as its own
+          app <Code>com.hyuskui.gallery.dev</Code> next to the gallery from <Code>run-emulator.sh</Code>. Edit a demo or
+          a component in <Code>registry/</Code> and the running app redraws with the change in about ten seconds, with
+          selections and other state kept.
+        </P>
+        <P>
+          GPUI 0.3.0 leaves Android out of its hot reload platforms, so <Code>apps/android</Code> takes GPUI from{" "}
+          <A href="https://github.com/hyuskui/gpui/tree/android-hot-reload-v0.3.0">hyuskui/gpui</A>: v0.3.0 with Android
+          added. The registry and the published crates still use GPUI from crates.io.
+        </P>
+        <P>
+          Hot reload isn&apos;t authenticated: during a <Code>dx serve</Code> session, a malicious app on the same
+          device could send the app code to run. Use it in debug builds on a development device only, not one
+          with apps you don&apos;t trust. GPUI and <Code>dev.sh</Code> refuse the cases they can detect; see{" "}
+          <A href="/docs/hot-reload">Hot Reload</A>.
+        </P>
+      </>
+    ),
+  },
+  {
+    date: "2026-12-24",
     title: "Secure storage and biometric unlock",
     summary:
       "One API for secrets over the iOS Keychain and the Android Keystore, readable only after Face ID or a fingerprint when you ask, with lock screens for both sets.",

@@ -1,6 +1,9 @@
-//! hyuskui on Android: a gallery of every registry demo, run through gpui-mobile, since GPUI has no
-//! Android backend of its own yet. The Android set (registry/android) comes first and fills the
-//! screen; the iOS and the desktop and web sets follow.
+// hyuskui on Android: a gallery of every registry demo, run through gpui-mobile, since GPUI has no
+// Android backend of its own yet. The Android set (registry/android) comes first and fills the
+// screen; the iOS and the desktop and web sets follow.
+//
+// Plain comments, not `//!`: src/dev.rs includes this file, and an included file can't have inner
+// doc comments.
 
 include!(concat!(env!("OUT_DIR"), "/registry.rs"));
 

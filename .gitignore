@@ -8,3 +8,4 @@ target/
 apps/previews/hot-registry/
 # apps/ios/dev.sh: the same, for the iOS gallery
 apps/ios/hot-registry/
+apps/android/hot-registry/

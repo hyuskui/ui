@@ -14,6 +14,17 @@ name = "hyuskui_android"
 crate-type = ["cdylib", "lib"]
 path = "src/lib.rs"
 
+# `./dev.sh` runs this under `dx serve --hot-patch`: dx builds a bin, links it as the app's shared
+# library and patches it while it runs. It compiles the same gallery as the library above.
+[[bin]]
+name = "hyuskui_android_dev"
+path = "src/dev.rs"
+required-features = ["hot-reload"]
+
+[features]
+# `./dev.sh` turns this on: save a registry file and the app on the emulator updates in place.
+hot-reload = ["gpui/hot-reload"]
+
 [dependencies]
 gpui = { version = "=0.3.0", default-features = false }
 # registry/ui/qr_code.rs encodes with hyuskui's own QR crate.
@@ -37,3 +48,28 @@ jni = "0.22"
 # without them keeps debug builds running there.
 [profile.dev.package.wgpu-types]
 debug-assertions = false
+
+# The profile dx builds ./dev.sh with. Without debug info the library is a third of the size, and
+# hot patching needs only its symbols.
+[profile.android-dev]
+inherits = "dev"
+debug = false
+
+[profile.android-dev.package.wgpu-types]
+debug-assertions = false
+
+# GPUI 0.3.0 with Android added to its hot reload platforms, for ./dev.sh: the v0.3.0 tag of
+# zed-industries/gpui plus the commits on hyuskui/gpui's android-hot-reload-v0.3.0 branch. Its
+# sibling crates come from the same commit so their types stay one set. Only this app uses it; the
+# registry and published crates use GPUI from crates.io.
+[patch.crates-io]
+gpui = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
+gpui-macros = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
+gpui_derive_refineable = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
+gpui_http_client = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
+gpui_refineable = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
+gpui_renderer_wgpu = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
+gpui_scheduler = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
+gpui_shared_string = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
+gpui_sum_tree = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
+gpui_util = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }

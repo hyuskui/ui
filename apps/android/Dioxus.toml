@@ -1,0 +1,24 @@
+# For ./dev.sh: `dx serve --hot-patch --platform android` generates its own Gradle project from this.
+[application]
+name = "hyuskui"
+# dx always launches dev.dioxus.main.MainActivity; this one is the gallery's activity.
+android_manifest = "dev/AndroidManifest.xml"
+android_main_activity = "dev/MainActivity.kt"
+
+[bundle]
+# Its own app, next to com.hyuskui.gallery from run-emulator.sh.
+identifier = "com.hyuskui.gallery.dev"
+publisher = "hyuskui"
+
+[android]
+lib_name = "hyuskui_android_dev"
+min_sdk = 26
+target_sdk = 36
+compile_sdk = 36
+# The libraries gradle/app/build.gradle.kts adds.
+gradle_dependencies = [
+  "androidx.biometric:biometric:1.1.0",
+  "androidx.core:core-splashscreen:1.0.1",
+  "com.android.billingclient:billing:9.2.1",
+  "com.google.zxing:core:3.5.3",
+]

@@ -57,8 +57,28 @@ export default function HotReloadPage() {
         </li>
       </ul>
       <P>
-        It works in debug builds on macOS, Linux, Windows and iOS, not in the browser. macOS doesn&apos;t redraw a window
-        that others cover completely, so keep the app visible while you edit.
+        It works in debug builds on macOS, Linux, Windows and iOS, not in the browser. Android needs a GPUI with Android
+        added to its hot reload platforms, which hasn&apos;t been released yet: <Code>apps/android</Code> takes it from{" "}
+        <Code>hyuskui/gpui</Code> (below). macOS doesn&apos;t redraw a window that others cover completely, so keep the app
+        visible while you edit.
+      </P>
+
+      <H2>Use it on a development device</H2>
+      <P>
+        Hot reload has no authentication. A patch is native code the app loads and runs, and the app takes it from
+        whatever answers on the development server&apos;s port. It only exists in debug builds with the{" "}
+        <Code>hot-reload</Code> feature, and only while you run <Code>dx serve</Code>, but during that time a malicious
+        app on the same device could listen on that port and serve patches. On Android that is any app on the phone or
+        emulator, since apps can listen on loopback ports. Don&apos;t use hot reload on a device with apps you
+        don&apos;t trust.
+      </P>
+      <P>
+        On Android, GPUI makes this harder without closing it: it connects only when the settings <Code>dx</Code> pushed
+        for this launch are less than two minutes old, and loads patch libraries only from{" "}
+        <Code>/data/local/tmp/dx/</Code>, which apps can&apos;t write to. <Code>apps/android/dev.sh</Code> also stops
+        if anything but <Code>adb</Code> listens on the port, or if the app runs without <Code>dx</Code>&apos;s{" "}
+        <Code>adb reverse</Code>. Closing it needs <Code>dx</Code> to give each session a secret, pass it to the app at
+        launch and require it on the connection.
       </P>
 
       <H2>Working on hyuskui itself</H2>
@@ -73,6 +93,13 @@ export default function HotReloadPage() {
         at code signing.
       </P>
       <InlineCommand command="apps/ios/dev.sh ios/paywall" />
+      <P>
+        <Code>apps/android/dev.sh</Code> runs the Android gallery on the emulator or a phone, as its own app{" "}
+        <Code>com.hyuskui.gallery.dev</Code>. With more than one device attached, choose one with{" "}
+        <Code>ANDROID_SERIAL</Code>. The first run downloads the Gradle version <Code>dx</Code>&apos;s Android project
+        uses, and builds take a few minutes; after that a patch takes about ten seconds.
+      </P>
+      <InlineCommand command="apps/android/dev.sh android/paywall" />
     </DocsPage>
   );
 }
