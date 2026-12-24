@@ -33,8 +33,8 @@ fn main() {
         }
     }
 
-    // registry/ios/storekit.rs and qr_scanner.rs call StoreKit 2 and AVFoundation through Swift
-    // files; build them for iOS targets only.
+    // registry/ios/storekit.rs, qr_scanner.rs and keychain.rs call StoreKit 2, AVFoundation and
+    // the Keychain through Swift files; build them for iOS targets only.
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
         build_swift(
             &registry.join("ios/swift/HyuskuiStoreKit.swift"),
@@ -48,6 +48,24 @@ fn main() {
             "hyuskui_qr_scanner",
             &["AVFoundation", "CoreMedia", "CoreVideo"],
         );
+        build_swift(
+            &registry.join("ios/swift/HyuskuiKeychain.swift"),
+            "HyuskuiKeychain",
+            "hyuskui_keychain",
+            &["Security", "LocalAuthentication"],
+        );
+        // The Keychain refuses an app without an application identifier. On a device the
+        // provisioning profile brings one; for the gallery's ad-hoc signed Simulator builds, embed
+        // it the way Xcode does, as a section the Simulator reads in place of a signed one.
+        let simulator = env::var("TARGET").is_ok_and(|t| t.ends_with("-sim"));
+        let entitlements = manifest_dir.join("app/Simulator.entitlements");
+        if simulator && entitlements.exists() {
+            println!("cargo:rerun-if-changed={}", entitlements.display());
+            println!(
+                "cargo:rustc-link-arg-bins=-Wl,-sectcreate,__TEXT,__entitlements,{}",
+                entitlements.display()
+            );
+        }
     }
 
     let mut out = String::new();

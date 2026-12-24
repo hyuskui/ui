@@ -253,6 +253,11 @@ fn main() {
         }
         #[cfg(not(target_os = "ios"))]
         ui::payments::init(ui::payments::DemoStore::new(), cx);
+        // Secrets go to the real Keychain on iOS, as in an app.
+        #[cfg(target_os = "ios")]
+        ui::secure_storage::init(ios::keychain::Keychain::new(), cx);
+        #[cfg(not(target_os = "ios"))]
+        ui::secure_storage::init(ui::secure_storage::DemoVault::new(), cx);
         #[cfg(target_os = "ios")]
         gpui_platform_ios::ios::set_status_bar_style(gpui_platform_ios::StatusBarContentStyle::Dark);
         // HYUSKUI_DEMO opens one demo at launch, for screenshots; HYUSKUI_DARK starts dark.

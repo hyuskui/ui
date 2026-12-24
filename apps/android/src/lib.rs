@@ -265,6 +265,14 @@ fn open_gallery(cx: &mut App, start: Option<String>, dark: bool) {
     }
     #[cfg(not(target_os = "android"))]
     ui::payments::init(ui::payments::DemoStore::new(), cx);
+    // Secrets go to the real Android Keystore, as in an app.
+    #[cfg(target_os = "android")]
+    ui::secure_storage::init(android::keystore::Keystore::new(), cx);
+    #[cfg(not(target_os = "android"))]
+    ui::secure_storage::init(
+        ui::secure_storage::DemoVault::with(ui::secure_storage::Biometry::Fingerprint),
+        cx,
+    );
     set_system_bars(false);
     // hyuskui:// links and App Links, at launch and while running.
     #[cfg(target_os = "android")]

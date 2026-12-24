@@ -26,7 +26,8 @@ android {
         getByName("main") {
             jniLibs.srcDirs("src/main/jniLibs")
             java.srcDir(File(gpuiMobile, "src/android/java"))
-            // The Java helpers of registry/android/play_billing.rs, qr_scanner.rs and deep_links.rs.
+            // The Java helpers of registry/android/play_billing.rs, qr_scanner.rs,
+            // deep_links.rs and keystore.rs.
             java.srcDir("../../../../registry/android/java")
         }
     }
@@ -47,4 +48,7 @@ dependencies {
     implementation("com.android.billingclient:billing:9.2.1")
     // ZXing reads QR codes for registry/android/qr_scanner.rs: plain Java, no Play Services.
     implementation("com.google.zxing:core:3.5.3")
+    // BiometricPrompt for registry/android/keystore.rs; it brings androidx.fragment for the
+    // FragmentActivity that hosts the prompt.
+    implementation("androidx.biometric:biometric:1.1.0")
 }

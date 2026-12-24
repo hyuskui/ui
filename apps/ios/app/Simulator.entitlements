@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The Keychain (registry/ios/keychain.rs) refuses an app without an application identifier
+	     (errSecMissingEntitlement, -34018). apps/previews/build.rs links this into Simulator builds
+	     as the __TEXT,__entitlements section, as Xcode does. On a device the provisioning profile
+	     supplies the real identifier. -->
+	<key>application-identifier</key>
+	<string>FAKETEAMID.com.hyuskui.gallery</string>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>FAKETEAMID.com.hyuskui.gallery</string>
+	</array>
+</dict>
+</plist>

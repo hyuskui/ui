@@ -8,6 +8,8 @@ mod deep_links_tests;
 mod form_tests;
 #[cfg(test)]
 mod payments_tests;
+#[cfg(test)]
+mod secure_storage_tests;
 
 use std::{borrow::Cow, cell::Cell, rc::Rc};
 
@@ -375,6 +377,13 @@ fn run(app: gpui::Application) {
         cx.set_global(if dark { Theme::dark() } else { Theme::light() });
         // The gallery sells through the demo store; a real app installs StoreKit, Play Billing or Stripe.
         ui::payments::init(ui::payments::DemoStore::new(), cx);
+        // An iPhone with Face ID for the iOS set, a phone with a fingerprint sensor for Android's.
+        let sensor = if name.starts_with("android/") {
+            ui::secure_storage::Biometry::Fingerprint
+        } else {
+            ui::secure_storage::Biometry::FaceId
+        };
+        ui::secure_storage::init(ui::secure_storage::DemoVault::with(sensor), cx);
         if name.starts_with("ios/") {
             // The docs site draws an iPhone 15 Pro's status bar and home indicator over the frame.
             cx.set_global(ios::kit::SafeAreaOverride(gpui::Edges {

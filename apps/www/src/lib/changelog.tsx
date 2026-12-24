@@ -41,6 +41,42 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-24",
+    title: "Secure storage and biometric unlock",
+    summary:
+      "One API for secrets over the iOS Keychain and the Android Keystore, readable only after Face ID or a fingerprint when you ask, with lock screens for both sets.",
+    body: (
+      <>
+        <P>
+          <A href="/docs/components/secure-storage">Secure storage</A> keeps secrets with <Code>set</Code>,{" "}
+          <Code>get</Code> and <Code>delete</Code>, on this device only. Store an item with{" "}
+          <Code>Protection::Biometrics</Code> and the key itself refuses to open it until the Secure Enclave or the TEE has
+          seen the match, not just a prompt that came first. <Code>availability</Code> says whether Face ID, Touch ID or a
+          fingerprint is ready, and <Code>authenticate</Code> shows the prompt on its own. The docs spell out what is
+          hardware-backed, what survives a reinstall or a backup, and what invalidates a key.
+        </P>
+        <List
+          items={[
+            <>
+              <A href="/docs/ios/keychain">Keychain</A> stores generic passwords readable only while the iPhone is unlocked,
+              with <Code>.biometryCurrentSet</Code> or <Code>.userPresence</Code> for protected ones, through a small Swift
+              file.
+            </>,
+            <>
+              <A href="/docs/android/keystore">Keystore</A> seals values with AES-256-GCM under keys in StrongBox or the TEE,
+              and unwraps protected ones only inside BiometricPrompt. A new fingerprint invalidates them.
+            </>,
+            <>
+              The <A href="/docs/ios/biometric-lock">iOS</A> and <A href="/docs/android/biometric-lock">Android</A>{" "}
+              Biometric Lock screens unlock with Face ID or a fingerprint and say plainly when it&apos;s locked out, not set
+              up, or invalidated.
+            </>,
+          ]}
+        />
+      </>
+    ),
+  },
+  {
+    date: "2026-12-24",
     title: "Debug builds of the Android gallery run on the emulator",
     summary:
       "Debug builds of the Android gallery no longer crash at launch on the Android emulator, so run-emulator.sh works without RELEASE=1.",

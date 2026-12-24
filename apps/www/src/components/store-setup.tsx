@@ -898,4 +898,400 @@ dependencies {
       </P>
     </>
   ),
+
+  secure_storage: (
+    <>
+      <H2>How it fits together</H2>
+      <P>
+        Screens never talk to the Keychain or the Keystore directly. They call <Code>secure_storage</Code>, which hands
+        each request to whatever <Code>Vault</Code> the app installed at startup. Install one per platform:
+      </P>
+      <CodeBlock
+        code={`// iOS: the Keychain, with Face ID and Touch ID from LocalAuthentication
+crate::ui::secure_storage::init(crate::ios::keychain::Keychain::new(), cx);
+
+// Android: the Android Keystore, with BiometricPrompt
+crate::ui::secure_storage::init(crate::android::keystore::Keystore::new().title("Unlock Wallet"), cx);
+
+// Previews and desktop builds: values in memory only, prompts that answer as you tell them
+crate::ui::secure_storage::init(DemoVault::new(), cx);`}
+      />
+      <P>
+        If nothing is installed, every call fails with &quot;No secure storage is set up in this app&quot;: a missing line
+        never writes a secret somewhere unsafe.
+      </P>
+      <CodeBlock
+        code={`use crate::ui::secure_storage::{self, Accessible, Options, Protection};
+
+// Readable whenever the app runs, only while the device is unlocked, never synced.
+secure_storage::set_string("session.token", token, Protection::None, cx).detach();
+
+// Only after Face ID, Touch ID or a fingerprint enrolled right now.
+secure_storage::set("wallet.seed", seed_bytes, Protection::Biometrics, cx).detach();
+
+// Readable by background work (a push, a background fetch) after the first unlock.
+secure_storage::set_string("sync.cursor", cursor, Options { protection: Protection::None, accessible: Accessible::AfterFirstUnlock }, cx).detach();
+
+// Shows the system prompt for a protected item; Ok(None) when nothing is stored.
+let seed = secure_storage::get("wallet.seed", "Unlock your wallet", cx);
+let saved = secure_storage::contains("wallet.seed", cx); // never prompts
+secure_storage::delete("wallet.seed", cx).detach();`}
+      />
+
+      <H2>Biometrics</H2>
+      <P>
+        <Code>secure_storage::availability(cx)</Code> says what the device can do right now, without a prompt:{" "}
+        <Code>Ready</Code>, <Code>NotEnrolled</Code> or <Code>LockedOut</Code> with the kind of sensor (Face ID, Touch ID,
+        Optic ID, fingerprint, face, iris), <Code>PasscodeOnly</Code>, or <Code>None</Code>. iOS reports a lockout ahead of
+        time; Android only says so when a prompt is shown.
+      </P>
+      <P>
+        <Code>secure_storage::authenticate(reason, Policy::Biometrics, cx)</Code> shows the prompt and returns{" "}
+        <Code>Ok(())</Code> or one of <Code>Cancelled</Code>, <Code>Failed</Code> (not recognized), <Code>LockedOut</Code>,{" "}
+        <Code>NotEnrolled</Code> or <Code>PasscodeNotSet</Code>. <Code>Policy::BiometricsOrPasscode</Code> lets the
+        passcode, PIN or pattern stand in.
+      </P>
+
+      <H2>Bound to the key, not to a prompt</H2>
+      <P>
+        <Code>authenticate</Code> proves only that someone is at the device now. If an app shows the prompt and then reads
+        a secret from ordinary storage, anything that can skip the prompt (a hooked or jailbroken app, a debugger, a backup
+        of the files) gets the secret without a face or a finger. So a protected item is guarded by the key itself:
+      </P>
+      <ul className="ml-6 list-disc space-y-2 text-[15px] leading-7">
+        <li>
+          On iOS the Keychain item carries a <Code>SecAccessControl</Code>. The Keychain and the Secure Enclave refuse to
+          return it until the match has happened on the same <Code>LAContext</Code>.
+        </li>
+        <li>
+          On Android the item&apos;s value is encrypted with a key that is wrapped by a Keystore key pair needing
+          authentication for every use. The Keystore (the TEE or StrongBox) unwraps it only inside the{" "}
+          <Code>BiometricPrompt</Code> that saw the match, through a <Code>CryptoObject</Code>.
+        </li>
+      </ul>
+      <P>
+        Reading a protected item is what shows the prompt. Storing one never does, on either platform.
+      </P>
+
+      <H2>What protects what</H2>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-[14px] leading-6">
+          <thead>
+            <tr className="border-b">
+              <th className="py-2 pr-4 font-medium"></th>
+              <th className="py-2 pr-4 font-medium">iOS</th>
+              <th className="py-2 font-medium">Android</th>
+            </tr>
+          </thead>
+          <tbody className="align-top">
+            <tr className="border-b">
+              <td className="py-2 pr-4 font-medium">Where keys live</td>
+              <td className="py-2 pr-4">
+                The Keychain, encrypted with keys from the Secure Enclave. Biometric matching happens in the Secure Enclave.
+              </td>
+              <td className="py-2">
+                The Android Keystore: StrongBox (a separate secure chip) when the phone has one, otherwise the TEE,
+                which phones have shipped with for years; only a phone with neither keeps keys in software. Values are
+                AES-256-GCM files in the app&apos;s no-backup folder.
+              </td>
+            </tr>
+            <tr className="border-b">
+              <td className="py-2 pr-4 font-medium">
+                <Code>Protection::None</Code>
+              </td>
+              <td className="py-2 pr-4">
+                <Code>kSecAttrAccessibleWhenUnlockedThisDeviceOnly</Code>, or <Code>AfterFirstUnlockThisDeviceOnly</Code>{" "}
+                with <Code>Accessible::AfterFirstUnlock</Code>.
+              </td>
+              <td className="py-2">
+                A Keystore AES key. <Code>WhenUnlocked</Code> adds <Code>setUnlockedDeviceRequired</Code> on Android 9 and
+                later; before that, and with <Code>AfterFirstUnlock</Code>, it is readable whenever the app runs.
+              </td>
+            </tr>
+            <tr className="border-b">
+              <td className="py-2 pr-4 font-medium">
+                <Code>Protection::Biometrics</Code>
+              </td>
+              <td className="py-2 pr-4">
+                <Code>.biometryCurrentSet</Code>: only the faces or fingers enrolled when it was stored. No passcode
+                fallback. Protected items are <Code>WhenPasscodeSetThisDeviceOnly</Code>, whatever{" "}
+                <Code>Accessible</Code> says.
+              </td>
+              <td className="py-2">
+                <Code>setUserAuthenticationRequired</Code> with <Code>AUTH_BIOMETRIC_STRONG</Code> for every use, and{" "}
+                <Code>setInvalidatedByBiometricEnrollment(true)</Code>. Class 3 (strong) sensors only.
+              </td>
+            </tr>
+            <tr className="border-b">
+              <td className="py-2 pr-4 font-medium">
+                <Code>Protection::BiometricsOrPasscode</Code>
+              </td>
+              <td className="py-2 pr-4">
+                <Code>.userPresence</Code>: Face ID, Touch ID or the passcode. Survives enrollment changes.
+              </td>
+              <td className="py-2">
+                <Code>AUTH_BIOMETRIC_STRONG | AUTH_DEVICE_CREDENTIAL</Code>, Android 11 and later; earlier versions answer{" "}
+                <Code>NotAvailable</Code>.
+              </td>
+            </tr>
+            <tr className="border-b">
+              <td className="py-2 pr-4 font-medium">What invalidates it</td>
+              <td className="py-2 pr-4">
+                <Code>Biometrics</Code>: adding or removing a face or finger. Any protected item: turning off the passcode,
+                which deletes it. The next read returns <Code>Invalidated</Code>.
+              </td>
+              <td className="py-2">
+                <Code>Biometrics</Code>: enrolling a new fingerprint or face, or removing all of them. Any protected item:
+                removing the screen lock. The next read returns <Code>Invalidated</Code> and deletes the item.
+              </td>
+            </tr>
+            <tr className="border-b">
+              <td className="py-2 pr-4 font-medium">Reinstalling the app</td>
+              <td className="py-2 pr-4">
+                Keychain items <strong>survive deleting the app</strong> and come back if it is installed again.
+              </td>
+              <td className="py-2">Uninstalling deletes the keys and the files.</td>
+            </tr>
+            <tr>
+              <td className="py-2 pr-4 font-medium">Backups and new phones</td>
+              <td className="py-2 pr-4">
+                &quot;This device only&quot;: never in iCloud Keychain, and never restored to another device, even from an
+                encrypted backup.
+              </td>
+              <td className="py-2">
+                Keys never leave the phone, and the files sit in <Code>getNoBackupFilesDir()</Code>, so Auto Backup and
+                device transfer skip them. An item without its key reads as <Code>Invalidated</Code>.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <P>
+        Because iOS keeps Keychain items after the app is deleted, a reinstalled app can find a signed-in user&apos;s token
+        from before. If that&apos;s wrong for your app, clear your keys on first launch:
+      </P>
+      <CodeBlock
+        code={`// A flag in ordinary app storage (deleted with the app) says whether this install has run before.
+if !first_run_flag_exists() {
+    for key in ["session.token", "wallet.seed"] {
+        crate::ui::secure_storage::delete(key, cx).detach();
+    }
+    write_first_run_flag();
+}`}
+      />
+      <P>
+        Values pass through memory as plain bytes while they are read and written. The bridges zero the buffers they
+        own once they are done, but the Keychain&apos;s and the JVM&apos;s own copies are freed by the system, and
+        anything the app keeps is up to the app. Errors are logged; values never are.
+      </P>
+    </>
+  ),
+
+  "ios/keychain": (
+    <>
+      <H2>Set up</H2>
+      <Steps>
+        <Step title="Compile the Swift file in build.rs">
+          <P>
+            Keychain Services and LocalAuthentication are reached through a small Swift file. Build it for iOS targets with
+            the same <Code>build_swift</Code> function the{" "}
+            <Link href="/docs/ios/qr-scanner" className={link}>
+              QR scanner
+            </Link>{" "}
+            uses, linking Security and LocalAuthentication:
+          </P>
+          <CodeBlock
+            title="build.rs"
+            code={`if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
+    build_swift(
+        Path::new("src/ios/swift/HyuskuiKeychain.swift"),
+        "HyuskuiKeychain",
+        "hyuskui_keychain",
+        &["Security", "LocalAuthentication"],
+    );
+}`}
+          />
+        </Step>
+        <Step title="Say why in Info.plist">
+          <P>
+            iOS shows this line the first time the app uses Face ID, and refuses Face ID to an app without one.
+          </P>
+          <CodeBlock
+            lang="xml"
+            title="Info.plist"
+            code={`<key>NSFaceIDUsageDescription</key>
+<string>Face ID unlocks the secrets this app keeps in your Keychain.</string>`}
+          />
+        </Step>
+        <Step title="Sign with an application identifier">
+          <P>
+            The Keychain refuses an app whose signature has no <Code>application-identifier</Code> (error -34018). A build
+            signed with your provisioning profile has one. For an ad-hoc signed Simulator build, embed entitlements the way
+            Xcode does, as a section the Simulator reads:
+          </P>
+          <CodeBlock
+            title="build.rs"
+            code={`if env::var("TARGET").is_ok_and(|t| t.ends_with("-sim")) {
+    println!("cargo:rustc-link-arg-bins=-Wl,-sectcreate,__TEXT,__entitlements,app/Simulator.entitlements");
+}`}
+          />
+          <CodeBlock
+            lang="xml"
+            title="app/Simulator.entitlements"
+            code={`<dict>
+    <key>application-identifier</key>
+    <string>FAKETEAMID.com.example.app</string>
+    <key>keychain-access-groups</key>
+    <array><string>FAKETEAMID.com.example.app</string></array>
+</dict>`}
+          />
+        </Step>
+        <Step title="Install the vault">
+          <CodeBlock code={`crate::ui::secure_storage::init(crate::ios::keychain::Keychain::new(), cx);`} />
+          <P>
+            Items are generic passwords under the service <Code>&lt;bundle id&gt;.hyuskui.secure</Code>, with your key as
+            the account. A protected item also gets a small unprotected marker under{" "}
+            <Code>&lt;bundle id&gt;.hyuskui.secure.protection</Code>, holding only how it is protected, so a read can tell
+            an item iOS dropped after a Face ID change (<Code>Invalidated</Code>) from one that was never stored.
+          </P>
+        </Step>
+        <Step title="Test it">
+          <P>
+            In the Simulator, turn on Features › Face ID › Enrolled, or from a script:
+          </P>
+          <CodeBlock
+            lang="bash"
+            code={`xcrun simctl spawn <device> notifyutil -s com.apple.BiometricKit.enrollmentChanged 1
+xcrun simctl spawn <device> notifyutil -p com.apple.BiometricKit.enrollmentChanged
+# While the prompt is up: a matching face, or one that isn't
+xcrun simctl spawn <device> notifyutil -p com.apple.BiometricKit_Sim.pearl.match
+xcrun simctl spawn <device> notifyutil -p com.apple.BiometricKit_Sim.pearl.nomatch`}
+          />
+          <P>
+            The Simulator doesn&apos;t invalidate <Code>.biometryCurrentSet</Code> items when enrollment is toggled; check
+            that on a device by adding a face in Settings.
+          </P>
+        </Step>
+      </Steps>
+    </>
+  ),
+
+  "android/keystore": (
+    <>
+      <H2>Set up</H2>
+      <Steps>
+        <Step title="Add the helpers and androidx.biometric to your Gradle app">
+          <P>
+            The Keystore and BiometricPrompt work is Java, in <Code>src/android/java</Code>. Compile it into the app and add
+            androidx.biometric, whose manifest brings the <Code>USE_BIOMETRIC</Code> permission. Don&apos;t add
+            androidx.security&apos;s <Code>EncryptedSharedPreferences</Code>: it is deprecated, and this uses the Keystore
+            directly.
+          </P>
+          <CodeBlock
+            lang="kotlin"
+            title="app/build.gradle.kts"
+            code={`android {
+    sourceSets {
+        getByName("main") {
+            // The folder cargo hyuskui add wrote, relative to this file.
+            java.srcDir("../../src/android/java")
+        }
+    }
+}
+
+dependencies {
+    implementation("androidx.biometric:biometric:1.1.0")
+}`}
+          />
+        </Step>
+        <Step title="Declare the prompt's Activity">
+          <P>
+            BiometricPrompt needs a <Code>FragmentActivity</Code>, which a <Code>NativeActivity</Code> is not. A
+            see-through one opens over the app for each prompt and closes with the answer.
+          </P>
+          <CodeBlock
+            lang="xml"
+            title="AndroidManifest.xml"
+            code={`<application>
+    <activity
+        android:name="dev.hyuskui.secure.HyuskuiSecurePrompt"
+        android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode|density|locale|layoutDirection|fontScale"
+        android:exported="false"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+</application>`}
+          />
+        </Step>
+        <Step title="Keep the helpers in release builds">
+          <P>
+            Rust finds the helper by name through JNI and Android starts the Activity by name, neither of which R8 can see.
+            With <Code>isMinifyEnabled</Code> on, keep them:
+          </P>
+          <CodeBlock lang="txt" title="app/proguard-rules.pro" code={`-keep class dev.hyuskui.secure.** { *; }`} />
+        </Step>
+        <Step title="Install the vault">
+          <CodeBlock code={`crate::ui::secure_storage::init(crate::android::keystore::Keystore::new().title("Unlock Wallet"), cx);`} />
+          <P>
+            The title heads every BiometricPrompt; the reason passed to <Code>get</Code> goes under it. Unprotected items
+            share one AES-256-GCM Keystore key per accessibility. Each protected item gets its own RSA-2048 key pair: the
+            value is sealed with a fresh AES key, and that key is wrapped with the public half, so storing never prompts.
+            Reading unwraps it with the private half inside the prompt. Each item&apos;s name is bound in as GCM associated
+            data, so a file copied under another name won&apos;t open.
+          </P>
+        </Step>
+        <Step title="Test it">
+          <P>
+            On the emulator, set a screen lock, enroll a fingerprint in Settings › Security, and touch the virtual sensor
+            while the prompt is up:
+          </P>
+          <CodeBlock
+            lang="bash"
+            code={`adb shell locksettings set-pin 1234
+# Settings › Security & privacy › Device unlock › Fingerprint, then for each touch it asks for:
+adb -e emu finger touch 1
+# Later, at a prompt: finger 1 matches, finger 2 doesn't
+adb -e emu finger touch 1
+adb -e emu finger touch 2
+# Afterwards
+adb shell locksettings clear --old 1234`}
+          />
+        </Step>
+      </Steps>
+    </>
+  ),
+
+  "ios/biometric_lock": (
+    <>
+      <H2>Set up</H2>
+      <P>
+        The lock draws the screen; the{" "}
+        <Link href="/docs/ios/keychain" className={link}>
+          Keychain
+        </Link>{" "}
+        keeps the secret. Install it, store the secret with <Code>Protection::Biometrics</Code>, and wire Unlock to{" "}
+        <Code>secure_storage::get</Code>, passing back the error it returns. The{" "}
+        <Link href="/docs/components/secure-storage" className={link}>
+          secure storage
+        </Link>{" "}
+        page covers what is hardware-backed and what invalidates an item.
+      </P>
+    </>
+  ),
+
+  "android/biometric_lock": (
+    <>
+      <H2>Set up</H2>
+      <P>
+        The lock draws the screen; the{" "}
+        <Link href="/docs/android/keystore" className={link}>
+          Keystore
+        </Link>{" "}
+        keeps the secret. Install it, store the secret with <Code>Protection::Biometrics</Code>, and wire Unlock to{" "}
+        <Code>secure_storage::get</Code>, passing back the error it returns. The{" "}
+        <Link href="/docs/components/secure-storage" className={link}>
+          secure storage
+        </Link>{" "}
+        page covers what is hardware-backed and what invalidates an item.
+      </P>
+    </>
+  ),
 };

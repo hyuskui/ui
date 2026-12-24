@@ -55,6 +55,12 @@
                 <data android:pathPrefix="/demo/" />
             </intent-filter>
         </activity>
+        <!-- registry/android/keystore.rs: hosts BiometricPrompt over the app. -->
+        <activity
+            android:name="dev.hyuskui.secure.HyuskuiSecurePrompt"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode|density|locale|layoutDirection|fontScale"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity
             android:name="dev.gpui.mobile.GpuiPathPicker"
             android:exported="false"

@@ -33,6 +33,9 @@
 	<!-- registry/ios/qr_scanner.rs: iOS shows this in its camera prompt. -->
 	<key>NSCameraUsageDescription</key>
 	<string>The camera is used only to read QR codes. Nothing is recorded or saved.</string>
+	<!-- registry/ios/keychain.rs: iOS shows this the first time the app uses Face ID. -->
+	<key>NSFaceIDUsageDescription</key>
+	<string>Face ID unlocks the secrets this app keeps in your Keychain.</string>
 	<key>MinimumOSVersion</key>
 	<string>15.0</string>
 	<key>UIApplicationSceneManifest</key>
