@@ -67,6 +67,12 @@ export default function HotReloadPage() {
         <Code>registry/</Code>:
       </P>
       <InlineCommand command="apps/previews/dev.sh input/sizes" />
+      <P>
+        <Code>apps/ios/dev.sh</Code> does the same for the iOS gallery on the Simulator. Keep one simulator booted. The
+        bundle identifier in <Code>apps/ios/Dioxus.toml</Code> must match a provisioning profile, or <Code>dx</Code> fails
+        at code signing.
+      </P>
+      <InlineCommand command="apps/ios/dev.sh ios/paywall" />
     </DocsPage>
   );
 }

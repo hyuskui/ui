@@ -41,6 +41,19 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-24",
+    title: "Hot reload in the iOS gallery",
+    summary:
+      "The iOS gallery now hot reloads on the iOS Simulator: save a component in registry/ and the running app redraws with it.",
+    body: (
+      <P>
+        In the repository, <Code>apps/ios/dev.sh</Code> opens the iOS gallery, or one demo, on the Simulator with{" "}
+        <A href="/docs/hot-reload">hot reload</A>. Save a file in <Code>registry/</Code> and the running app redraws with
+        it, keeping its state.
+      </P>
+    ),
+  },
+  {
+    date: "2026-12-24",
     title: "StoreKit, Play Billing and Stripe behind the paywalls",
     summary:
       "The paywalls and checkout card now connect to the real stores: StoreKit 2 on iOS, Google Play Billing 9 on Android and Stripe Checkout on desktop and the web, each installed with one line.",

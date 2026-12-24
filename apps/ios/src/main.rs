@@ -197,7 +197,31 @@ fn load_fonts(cx: &App) {
     }
 }
 
+/// Prints GPUI's log, where hot reloading reports its connection and each patch it applied or
+/// couldn't apply.
+#[cfg(feature = "hot-reload")]
+struct PrintLog;
+
+#[cfg(feature = "hot-reload")]
+impl log::Log for PrintLog {
+    fn enabled(&self, metadata: &log::Metadata) -> bool {
+        metadata.level() <= log::Level::Warn || metadata.target().starts_with("gpui::hot_reload")
+    }
+
+    fn log(&self, record: &log::Record) {
+        if self.enabled(record.metadata()) {
+            println!("{}", record.args());
+        }
+    }
+
+    fn flush(&self) {}
+}
+
 fn main() {
+    #[cfg(feature = "hot-reload")]
+    if log::set_logger(&PrintLog).is_ok() {
+        log::set_max_level(log::LevelFilter::Info);
+    }
     gpui_platform::application().run(|cx| {
         load_fonts(cx);
         cx.set_global(Theme::light());

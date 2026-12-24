@@ -13,6 +13,10 @@ build = "../previews/build.rs"
 name = "hyuskui_ios"
 path = "src/main.rs"
 
+[features]
+# `./dev.sh` turns this on: save a registry file and the app on the simulator updates in place.
+hot-reload = ["gpui/hot-reload", "dep:log"]
+
 [dependencies]
 gpui = "0.3"
 # runtime_shaders: compile the Metal shaders at launch, so building needs no Metal Toolchain.
@@ -22,6 +26,8 @@ hyuskui-qrcode = { path = "../../crates/hyuskui-qrcode" }
 # registry/ui/stripe_checkout.rs reads its server's JSON answers.
 futures = "0.3"
 serde_json = "1"
+# Prints what GPUI's hot reloading reports; see src/main.rs.
+log = { version = "0.4", optional = true }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 gpui_platform_ios = "0.3"

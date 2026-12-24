@@ -1,0 +1,6 @@
+[application]
+name = "hyuskui"
+
+[bundle]
+identifier = "com.hyuskui.gallery"
+publisher = "hyuskui"
