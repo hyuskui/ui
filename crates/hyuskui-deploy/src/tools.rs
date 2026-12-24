@@ -22,12 +22,7 @@ pub fn run(command: &mut Command) -> Result<()> {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc;
     static RUNS: AtomicUsize = AtomicUsize::new(0);
-    let log_path = std::env::temp_dir().join(format!(
-        "hyuskui-deploy-{}-{}.log",
-        std::process::id(),
-        RUNS.fetch_add(1, Ordering::SeqCst)
-    ));
-    let mut log = std::fs::File::create(&log_path)?;
+    let (log_path, mut log) = private_log(RUNS.fetch_add(1, Ordering::SeqCst))?;
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -257,6 +252,34 @@ pub fn newest(dir: &Path, extension: &str) -> Option<PathBuf> {
         .max_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
 }
 
+/// A new log file only this user can read. The name isn't guessable and the file must not exist
+/// yet, so on a shared /tmp nobody can plant a file or link there first.
+fn private_log(run: usize) -> Result<(PathBuf, std::fs::File)> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    for attempt in 0..8u32 {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let path = std::env::temp_dir().join(format!(
+            "hyuskui-deploy-{}-{run}-{:x}.log",
+            std::process::id(),
+            nanos ^ (u128::from(attempt) << 64)
+        ));
+        match options.open(&path) {
+            Ok(file) => return Ok((path, file)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e).context("couldn't create a build log"),
+        }
+    }
+    bail!("couldn't create a build log in {}", std::env::temp_dir().display())
+}
+
 /// A path as people read it: the home directory as `~`.
 pub fn tilde(path: &Path) -> String {
     match home().and_then(|h| path.strip_prefix(&h).ok().map(Path::to_path_buf)) {
@@ -295,6 +318,20 @@ pub fn without_secrets(command: &mut Command) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn build_logs_are_new_and_private() {
+        let (a, _) = private_log(0).unwrap();
+        let (b, _) = private_log(0).unwrap();
+        assert_ne!(a, b);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&a).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        let _ = std::fs::remove_file(a);
+        let _ = std::fs::remove_file(b);
+    }
 
     #[test]
     fn version_key_orders_ndk_versions() {
