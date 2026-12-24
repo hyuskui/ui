@@ -1,9 +1,12 @@
-//! `cargo hyuskui dev`: run the app on the iOS Simulator, an Android emulator or an Android phone
-//! from one terminal, like `npx expo start`. `i` and `a` build and open it, `r` rebuilds, and a
-//! saved source file rebuilds whatever is open. The app's own logs scroll above the menu.
+//! `cargo hyuskui dev`: run the app on the iOS Simulator, an iPhone, an Android emulator or an
+//! Android phone from one terminal, like `npx expo start`. `i`, `p` and `a` build and open it, `r`
+//! rebuilds, and a saved source file rebuilds whatever is open. The app's own logs scroll above
+//! the menu.
 //!
-//! Every build is a real one (cargo, then the simulator `.app` or a debug APK), so a change takes
-//! as long as an incremental build plus an install; there is no hot reload here yet.
+//! Every build is a real one (cargo, then a `.app` or a debug APK), so a change takes as long as an
+//! incremental build plus an install; there is no hot reload here yet. An iPhone needs a
+//! development profile that lists it; dev uses one on this Mac, or makes one through the App Store
+//! Connect API after asking.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Read};
@@ -23,6 +26,7 @@ use crate::{DevArgs, Options, android, ios, tools};
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Hash)]
 pub enum Platform {
     Ios,
+    Iphone,
     Android,
 }
 
@@ -30,7 +34,16 @@ impl Platform {
     fn name(self) -> &'static str {
         match self {
             Platform::Ios => "iOS",
+            Platform::Iphone => "iPhone",
             Platform::Android => "Android",
+        }
+    }
+
+    fn tag(self) -> &'static str {
+        match self {
+            Platform::Ios => "ios",
+            Platform::Iphone => "iphone",
+            Platform::Android => "android",
         }
     }
 }
@@ -296,15 +309,73 @@ fn pick_android(wanted: Option<&str>) -> Result<String> {
     }
 }
 
-/// Paired iPhones, which `dev` can't run on yet: phones need development signing.
-fn paired_iphones() -> Vec<String> {
-    let Some(out) = tools::any_output(Command::new("xcrun").args(["devicectl", "list", "devices"])) else {
+/// A paired iPhone, from `devicectl list devices`.
+#[derive(Clone, Debug, PartialEq)]
+struct Phone {
+    /// The hardware UDID, which Apple's provisioning uses.
+    udid: String,
+    name: String,
+    developer_mode: bool,
+}
+
+/// Paired iPhones. Pairing alone doesn't mean it's reachable now; installing finds that out.
+fn paired_iphones(scratch: &Path) -> Vec<Phone> {
+    let _ = std::fs::create_dir_all(scratch);
+    let json = scratch.join(format!("devices-{}.json", std::process::id()));
+    let ran = tools::any_output(
+        Command::new("xcrun")
+            .args(["devicectl", "list", "devices", "--quiet", "--json-output"])
+            .arg(&json),
+    );
+    let text = std::fs::read_to_string(&json).unwrap_or_default();
+    let _ = std::fs::remove_file(&json);
+    if ran.is_none() && text.is_empty() {
+        return Vec::new();
+    }
+    parse_devices(&text)
+}
+
+fn parse_devices(text: &str) -> Vec<Phone> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else {
         return Vec::new();
     };
-    out.lines()
-        .filter(|l| l.contains("available (paired)") && l.contains("iPhone"))
-        .filter_map(|l| l.split("  ").map(str::trim).find(|p| !p.is_empty()).map(str::to_string))
+    v["result"]["devices"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|d| {
+            d["hardwareProperties"]["platform"] == "iOS"
+                && d["hardwareProperties"]["deviceType"] == "iPhone"
+                && d["connectionProperties"]["pairingState"] == "paired"
+        })
+        .filter_map(|d| {
+            Some(Phone {
+                udid: d["hardwareProperties"]["udid"].as_str()?.to_string(),
+                name: d["deviceProperties"]["name"].as_str().unwrap_or("iPhone").to_string(),
+                developer_mode: d["deviceProperties"]["developerModeStatus"] == "enabled",
+            })
+        })
         .collect()
+}
+
+fn pick_phone(phones: Vec<Phone>, wanted: Option<&str>) -> Result<Phone> {
+    if let Some(w) = wanted {
+        return phones
+            .into_iter()
+            .find(|p| p.name == w || p.udid.eq_ignore_ascii_case(w))
+            .with_context(|| format!("no paired iPhone named or with the UDID `{w}`"));
+    }
+    match phones.len() {
+        0 => bail!(
+            "no paired iPhone. Connect it with a cable, unlock it and tap Trust, then press p again. After that it works over Wi-Fi too"
+        ),
+        1 => Ok(phones.into_iter().next().unwrap()),
+        _ => bail!(
+            "{} iPhones are paired ({}); pick one with --phone",
+            phones.len(),
+            phones.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")
+        ),
+    }
 }
 
 // ---- building and launching ----
@@ -319,6 +390,7 @@ struct Logs {
 #[derive(Default)]
 struct Targets {
     simulator: Option<Simulator>,
+    iphone: Option<Phone>,
     android: Option<String>,
 }
 
@@ -329,10 +401,47 @@ struct Session {
     logs: Mutex<Logs>,
     /// Files whose change means a rebuild, per platform, from cargo's dep-info after each build.
     watched: Mutex<BTreeMap<Platform, Vec<PathBuf>>>,
+    /// Where a build asks the loop a yes-or-no question; none without a terminal.
+    ask: Option<Sender<Event2>>,
+}
+
+impl Session {
+    fn new(root: Project, args: DevArgs, ask: Option<Sender<Event2>>) -> Session {
+        Session {
+            root,
+            args,
+            targets: Mutex::new(Targets::default()),
+            logs: Mutex::new(Logs::default()),
+            watched: Mutex::new(BTreeMap::new()),
+            ask,
+        }
+    }
+
+    /// Asks in the terminal and waits for y or n. Without a terminal the answer is no.
+    fn confirm(&self, question: &str) -> bool {
+        let Some(ask) = &self.ask else {
+            term::line(&format!("  {question}"));
+            term::line("  dev needs a terminal to ask; run it in one and press y");
+            return false;
+        };
+        let (tx, rx) = mpsc::channel();
+        if ask.send(Event2::Ask(question.to_string(), tx)).is_err() {
+            return false;
+        }
+        rx.recv().unwrap_or(false)
+    }
+
+    fn scratch(&self) -> PathBuf {
+        self.root
+            .target_dir()
+            .unwrap_or_else(|_| self.root.dir.join("target"))
+            .join("hyuskui")
+    }
 }
 
 enum Event2 {
     Built(Platform, Result<String>),
+    Ask(String, Sender<bool>),
 }
 
 fn spawn_build(session: Arc<Session>, platform: Platform, tx: Sender<Event2>) {
@@ -340,6 +449,7 @@ fn spawn_build(session: Arc<Session>, platform: Platform, tx: Sender<Event2>) {
         let since = Instant::now();
         let result = match platform {
             Platform::Ios => run_ios(&session),
+            Platform::Iphone => run_iphone(&session),
             Platform::Android => run_android(&session),
         }
         .map(|on| format!("{on} in {:.1}s", since.elapsed().as_secs_f64()));
@@ -363,13 +473,13 @@ fn run_ios(session: &Session) -> Result<String> {
             }
         }
     };
-    let (app, bundle_id) = ios::simulator_app(&project)?;
+    let (app, bundle_id) = ios::dev_app(&project, ios::Dest::Simulator, None)?;
     term::step(&format!("built {}", tools::file_name(&app)));
     remember_sources(
         session,
         Platform::Ios,
         &project,
-        &dep_info_dir(&project, ios::simulator_target(), "debug"),
+        &dep_info_dir(&project, ios::Dest::Simulator.target(), "debug"),
     );
 
     stop_logs(session, Platform::Ios);
@@ -390,6 +500,122 @@ fn run_ios(session: &Session) -> Result<String> {
     stream_logs(session, Platform::Ios, launch, None)?;
     term::step_done();
     Ok(format!("opened on {}", sim.name))
+}
+
+fn run_iphone(session: &Session) -> Result<String> {
+    if !cfg!(target_os = "macos") {
+        bail!("an iPhone build needs a Mac");
+    }
+    let project = session.root.for_ios()?;
+    let phone = {
+        let known = session.targets.lock().unwrap().iphone.clone();
+        match known {
+            Some(p) => p,
+            None => {
+                term::doing("looking for a paired iPhone");
+                let p = pick_phone(paired_iphones(&session.scratch()), session.args.phone.as_deref())?;
+                session.targets.lock().unwrap().iphone = Some(p.clone());
+                p
+            }
+        }
+    };
+    if !phone.developer_mode {
+        session.targets.lock().unwrap().iphone = None;
+        bail!(
+            "Developer Mode is off on {}. Turn it on in Settings → Privacy & Security → Developer Mode, let the phone restart, then press p again",
+            phone.name
+        );
+    }
+    // Signing first: no point compiling to find there's no profile.
+    let (identity, profile, team) =
+        ios::development_signing(&project, &phone.udid, &phone.name, session.args.new_profile, &|q| {
+            session.confirm(q)
+        })?;
+    term::step(&format!("signing with \"{}\"", profile.name));
+    let (app, bundle_id) = ios::dev_app(&project, ios::Dest::Phone, Some((&identity, &profile, &team)))?;
+    term::step(&format!("built {}", tools::file_name(&app)));
+    remember_sources(
+        session,
+        Platform::Iphone,
+        &project,
+        &dep_info_dir(&project, ios::Dest::Phone.target(), "debug"),
+    );
+
+    stop_logs(session, Platform::Iphone);
+    term::doing(&format!("installing on {}", phone.name));
+    tools::output(
+        Command::new("xcrun")
+            .args([
+                "devicectl",
+                "device",
+                "install",
+                "app",
+                "--timeout",
+                "180",
+                "--device",
+                &phone.udid,
+            ])
+            .arg(&app),
+    )
+    .map_err(|e| phone_error(&phone, "install", e))?;
+    // --console streams the app's output until it exits; --terminate-existing relaunches it.
+    let mut launch = Command::new("xcrun");
+    launch.args([
+        "devicectl",
+        "device",
+        "process",
+        "launch",
+        "--console",
+        "--terminate-existing",
+        "--device",
+        &phone.udid,
+        &bundle_id,
+    ]);
+    term::doing(&format!("opening on {}", phone.name));
+    stream_logs_until(
+        session,
+        Platform::Iphone,
+        launch,
+        "Launched application",
+        Duration::from_secs(60),
+    )
+    .map_err(|e| phone_error(&phone, "open the app", e))?;
+    term::step_done();
+    Ok(format!("opened on {}", phone.name))
+}
+
+/// devicectl's errors, with what to do about the usual ones.
+fn phone_error(phone: &Phone, what: &str, e: anyhow::Error) -> anyhow::Error {
+    let text = format!("{e:#}");
+    let lower = text.to_lowercase();
+    let hint = if lower.contains("locked") {
+        format!("unlock {} and press p again", phone.name)
+    } else if lower.contains("developer mode") {
+        format!(
+            "turn on Developer Mode on {}: Settings → Privacy & Security → Developer Mode",
+            phone.name
+        )
+    } else if lower.contains("timed out") || lower.contains("not connected") || lower.contains("unavailable") {
+        format!(
+            "{} isn't reachable. Unlock it and keep it on the same Wi-Fi as this Mac, or connect the cable",
+            phone.name
+        )
+    } else if lower.contains("provision") {
+        "the profile doesn't cover this phone or app; check that the phone is enabled at developer.apple.com → Devices"
+            .into()
+    } else {
+        String::new()
+    };
+    // devicectl's whole answer is already in the log above; keep its one ERROR line here.
+    let reason = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("ERROR:").map(str::trim))
+        .unwrap_or_else(|| text.lines().next().unwrap_or_default());
+    if hint.is_empty() {
+        anyhow::anyhow!("couldn't {what} on {}: {reason}", phone.name)
+    } else {
+        anyhow::anyhow!("couldn't {what} on {}: {hint}\n({reason})", phone.name)
+    }
 }
 
 /// The application ID suffix of dev builds: `.preview` unless the project says otherwise.
@@ -551,7 +777,66 @@ fn read_output_metadata(dir: &Path) -> Result<(String, PathBuf)> {
 
 /// Runs a log command in the background, printing each line above the menu tagged with its
 /// platform until it ends.
-fn stream_logs(session: &Session, platform: Platform, mut command: Command, on_exit: Option<String>) -> Result<u32> {
+fn stream_logs(session: &Session, platform: Platform, command: Command, on_exit: Option<String>) -> Result<u32> {
+    stream(session, platform, command, on_exit, None).map(|(pid, _)| pid)
+}
+
+/// Like `stream_logs`, but waits until a line containing `ready` shows the launch worked, and
+/// fails with the command's own output if it exits first or `limit` passes.
+fn stream_logs_until(
+    session: &Session,
+    platform: Platform,
+    command: Command,
+    ready: &str,
+    limit: Duration,
+) -> Result<()> {
+    let (pid, events) = stream(session, platform, command, None, Some(ready.to_string()))?;
+    let events = events.context("no readiness channel")?;
+    let mut seen = Vec::new();
+    let deadline = Instant::now() + limit;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match events.recv_timeout(left) {
+            Ok(Launch::Line(l)) => {
+                seen.push(l);
+                if seen.len() > 12 {
+                    seen.remove(0);
+                }
+            }
+            Ok(Launch::Ready) => return Ok(()),
+            Ok(Launch::Exited) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+                bail!(
+                    "{}",
+                    if seen.is_empty() {
+                        "it exited without saying why".into()
+                    } else {
+                        seen.join("\n")
+                    }
+                )
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                stop_logs(session, platform);
+                let _ = pid;
+                bail!("timed out after {}s waiting for the app to start", limit.as_secs())
+            }
+        }
+    }
+}
+
+enum Launch {
+    Line(String),
+    Ready,
+    Exited,
+}
+
+#[allow(clippy::type_complexity)]
+fn stream(
+    session: &Session,
+    platform: Platform,
+    mut command: Command,
+    on_exit: Option<String>,
+    ready: Option<String>,
+) -> Result<(u32, Option<Receiver<Launch>>)> {
     tools::own_group(&mut command);
     let mut child = command
         .stdin(Stdio::null())
@@ -562,20 +847,36 @@ fn stream_logs(session: &Session, platform: Platform, mut command: Command, on_e
     let pid = child.id();
     tools::track(pid);
     session.logs.lock().unwrap().children.insert(platform, pid);
-    let tag = match platform {
-        Platform::Ios => "ios",
-        Platform::Android => "android",
+    let tag = platform.tag();
+    let (ready_tx, ready_rx) = match &ready {
+        Some(_) => {
+            let (tx, rx) = mpsc::channel();
+            (Some(tx), Some(rx))
+        }
+        None => (None, None),
     };
     let pipes: Vec<Box<dyn Read + Send>> = vec![
         Box::new(child.stdout.take().context("no stdout")?),
         Box::new(child.stderr.take().context("no stderr")?),
     ];
+    let launched = Arc::new(std::sync::atomic::AtomicBool::new(ready.is_none()));
     let mut readers = Vec::new();
     for pipe in pipes {
+        let ready_tx = ready_tx.clone();
+        let ready = ready.clone();
+        let launched = launched.clone();
         readers.push(std::thread::spawn(move || {
             for line in BufReader::new(pipe).lines().map_while(Result::ok) {
                 let line = term::strip_ansi(&line);
                 let line = line.trim_end();
+                if let (Some(tx), Some(marker)) = (&ready_tx, &ready) {
+                    let _ = tx.send(if line.contains(marker.as_str()) {
+                        launched.store(true, std::sync::atomic::Ordering::SeqCst);
+                        Launch::Ready
+                    } else {
+                        Launch::Line(line.to_string())
+                    });
+                }
                 if !line.is_empty() && !line.starts_with("--------- beginning of") {
                     term::line(&format!("  {} {line}", dim(&format!("{tag:>7} │"))));
                 }
@@ -588,15 +889,19 @@ fn stream_logs(session: &Session, platform: Platform, mut command: Command, on_e
         }
         let _ = child.wait();
         tools::untrack(pid);
+        if let Some(tx) = ready_tx {
+            let _ = tx.send(Launch::Exited);
+        }
         let still_current = !STOPPED.lock().unwrap().remove(&pid);
-        if still_current {
+        // A launch that never started is reported as the build's error, not as an exit.
+        if still_current && launched.load(std::sync::atomic::Ordering::SeqCst) {
             match on_exit {
                 Some(text) => term::line(&format!("  {} {text}", yellow("●"))),
                 None => term::line(&format!("  {} the {} app exited", yellow("●"), tag)),
             }
         }
     });
-    Ok(pid)
+    Ok((pid, ready_rx))
 }
 
 /// Log streams ended on purpose (a relaunch, quitting), which shouldn't print "exited".
@@ -638,7 +943,7 @@ fn remember_sources(session: &Session, platform: Platform, project: &Project, de
     }
     files.insert(project.file("Cargo.toml"));
     match platform {
-        Platform::Ios => {
+        Platform::Ios | Platform::Iphone => {
             if let Some(ios) = &project.ios {
                 for f in [&ios.info_plist, &ios.privacy_manifest].into_iter().flatten() {
                     files.insert(project.file(f));
@@ -745,27 +1050,26 @@ fn changed(watched: &BTreeMap<Platform, Vec<PathBuf>>, snapshot: &mut BTreeMap<P
 
 pub fn run(options: &Options, args: &DevArgs) -> Result<i32> {
     let root = Project::find(options.path.as_deref())?;
-    let first: Vec<Platform> = [(args.ios, Platform::Ios), (args.android, Platform::Android)]
-        .into_iter()
-        .filter_map(|(on, p)| on.then_some(p))
-        .collect();
+    let first: Vec<Platform> = [
+        (args.ios, Platform::Ios),
+        (args.iphone, Platform::Iphone),
+        (args.android, Platform::Android),
+    ]
+    .into_iter()
+    .filter_map(|(on, p)| on.then_some(p))
+    .collect();
     if !term::start_dev() {
         if first.is_empty() {
             bail!(
-                "dev needs a terminal for its keys. Without one, pass --ios or --android to build, open and stream the app's logs"
+                "dev needs a terminal for its keys. Without one, pass --ios, --iphone or --android to build, open and stream the app's logs"
             );
         }
         return plain(root, args.clone(), first);
     }
     tools::group_children();
-    let session = Arc::new(Session {
-        root,
-        args: args.clone(),
-        targets: Mutex::new(Targets::default()),
-        logs: Mutex::new(Logs::default()),
-        watched: Mutex::new(BTreeMap::new()),
-    });
-    let result = event_loop(&session, first);
+    let (tx, rx): (Sender<Event2>, Receiver<Event2>) = mpsc::channel();
+    let session = Arc::new(Session::new(root, args.clone(), Some(tx.clone())));
+    let result = event_loop(&session, first, tx, rx);
     tools::stop_all();
     term::finish();
     result.map(|_| 0)
@@ -773,17 +1077,12 @@ pub fn run(options: &Options, args: &DevArgs) -> Result<i32> {
 
 /// Without a terminal: build and open each platform asked for once, then stream logs until killed.
 fn plain(root: Project, args: DevArgs, platforms: Vec<Platform>) -> Result<i32> {
-    let session = Session {
-        root,
-        args,
-        targets: Mutex::new(Targets::default()),
-        logs: Mutex::new(Logs::default()),
-        watched: Mutex::new(BTreeMap::new()),
-    };
+    let session = Session::new(root, args, None);
     for p in platforms {
         let since = Instant::now();
         match p {
             Platform::Ios => run_ios(&session),
+            Platform::Iphone => run_iphone(&session),
             Platform::Android => run_android(&session),
         }
         .with_context(|| format!("{} failed", p.name()))?;
@@ -799,16 +1098,17 @@ fn plain(root: Project, args: DevArgs, platforms: Vec<Platform>) -> Result<i32> 
     }
 }
 
-fn event_loop(session: &Arc<Session>, first: Vec<Platform>) -> Result<()> {
-    let (tx, rx): (Sender<Event2>, Receiver<Event2>) = mpsc::channel();
+fn event_loop(session: &Arc<Session>, first: Vec<Platform>, tx: Sender<Event2>, rx: Receiver<Event2>) -> Result<()> {
+    let mut asking: Option<Sender<bool>> = None;
     let mut state = State::new(!session.args.no_watch);
     let mut snapshot: BTreeMap<PathBuf, Option<SystemTime>> = BTreeMap::new();
     let mut last_scan = Instant::now();
     let mut last_devices = Instant::now();
-    let iphones: Arc<Mutex<Vec<String>>> = Arc::default();
+    let iphones: Arc<Mutex<Vec<Phone>>> = Arc::default();
     {
         let iphones = iphones.clone();
-        std::thread::spawn(move || *iphones.lock().unwrap() = paired_iphones());
+        let scratch = session.scratch();
+        std::thread::spawn(move || *iphones.lock().unwrap() = paired_iphones(&scratch));
     }
 
     term::line(&format!(
@@ -827,6 +1127,7 @@ fn event_loop(session: &Arc<Session>, first: Vec<Platform>) -> Result<()> {
                         bold("›"),
                         match p {
                             Platform::Ios => "building for the iOS Simulator",
+                            Platform::Iphone => "building for the iPhone",
                             Platform::Android => "building for Android",
                         }
                     ));
@@ -836,7 +1137,13 @@ fn event_loop(session: &Arc<Session>, first: Vec<Platform>) -> Result<()> {
                 Effect::Quit => return Ok(()),
             }
         }
-        footer(session, &state, &iphones.lock().unwrap(), snapshot.len());
+        footer(
+            session,
+            &state,
+            &iphones.lock().unwrap(),
+            snapshot.len(),
+            asking.is_some(),
+        );
 
         if event::poll(Duration::from_millis(50))?
             && let Event::Key(key) = event::read()?
@@ -844,10 +1151,30 @@ fn event_loop(session: &Arc<Session>, first: Vec<Platform>) -> Result<()> {
             if key.kind != KeyEventKind::Press {
                 continue;
             }
+            if let Some(answer) = asking.take() {
+                match key.code {
+                    KeyCode::Char('y') => {
+                        let _ = answer.send(true);
+                        continue;
+                    }
+                    KeyCode::Char('n') | KeyCode::Esc => {
+                        let _ = answer.send(false);
+                        continue;
+                    }
+                    KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                        let _ = answer.send(false);
+                    }
+                    _ => {
+                        asking = Some(answer);
+                        continue;
+                    }
+                }
+            }
             let input = match key.code {
                 KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => Some(Input::Quit),
                 KeyCode::Char('q') | KeyCode::Esc => Some(Input::Quit),
                 KeyCode::Char('i') => Some(Input::Open(Platform::Ios)),
+                KeyCode::Char('p') => Some(Input::Open(Platform::Iphone)),
                 KeyCode::Char('a') => Some(Input::Open(Platform::Android)),
                 KeyCode::Char('r') => Some(Input::Rebuild),
                 KeyCode::Char('w') => Some(Input::ToggleWatch),
@@ -855,12 +1182,23 @@ fn event_loop(session: &Arc<Session>, first: Vec<Platform>) -> Result<()> {
             };
             if let Some(input) = input {
                 if input == Input::Rebuild && state.open.is_empty() {
-                    term::line(&format!("  {} nothing is open yet: press i or a", dim("note:")));
+                    term::line(&format!("  {} nothing is open yet: press i, p or a", dim("note:")));
                 }
                 pending.extend(state.handle(input));
             }
         }
-        while let Ok(Event2::Built(p, result)) = rx.try_recv() {
+        while let Ok(event) = rx.try_recv() {
+            let (p, result) = match event {
+                Event2::Ask(question, answer) => {
+                    for l in question.lines() {
+                        term::line(&format!("  {l}"));
+                    }
+                    term::line(&format!("  {} add it   {} don't", bold("y"), bold("n")));
+                    asking = Some(answer);
+                    continue;
+                }
+                Event2::Built(p, result) => (p, result),
+            };
             match result {
                 Ok(text) => term::line(&format!("  {} {} {text}", green("✓"), p.name())),
                 Err(e) => {
@@ -917,10 +1255,20 @@ fn first_line(text: &str) -> &str {
     text.lines().next().unwrap_or(text)
 }
 
-fn footer(session: &Session, state: &State, iphones: &[String], watching: usize) {
+fn footer(session: &Session, state: &State, iphones: &[Phone], watching: usize, asking: bool) {
+    if asking {
+        term::footer(vec![
+            format!("  {} dev is asking above", yellow("?")),
+            format!("  {} yes   {} no", bold("y"), bold("n")),
+        ]);
+        return;
+    }
     let targets = session.targets.lock().unwrap();
     let mut status = Vec::new();
-    for p in [Platform::Ios, Platform::Android] {
+    for p in [Platform::Ios, Platform::Iphone, Platform::Android] {
+        if p == Platform::Iphone && iphones.is_empty() && !state.open.contains(&p) && targets.iphone.is_none() {
+            continue;
+        }
         let dot = if state.building == Some(p) {
             yellow("●")
         } else if state.open.contains(&p) {
@@ -930,6 +1278,7 @@ fn footer(session: &Session, state: &State, iphones: &[String], watching: usize)
         };
         let place = match p {
             Platform::Ios => targets.simulator.as_ref().map(|s| s.name.clone()),
+            Platform::Iphone => targets.iphone.as_ref().or(iphones.first()).map(|p| p.name.clone()),
             Platform::Android => targets.android.clone(),
         };
         status.push(format!(
@@ -947,22 +1296,18 @@ fn footer(session: &Session, state: &State, iphones: &[String], watching: usize)
     } else {
         "save does nothing (w turns rebuild on save back on)".into()
     };
-    let mut lines = vec![
+    let lines = vec![
         format!("  {}   {}", status.join("   "), dim(&watch)),
         format!(
-            "  {} iOS Simulator  {} Android  {} rebuild  {} watch  {} quit",
+            "  {} iOS Simulator  {} iPhone  {} Android  {} rebuild  {} watch  {} quit",
             bold("i"),
+            bold("p"),
             bold("a"),
             bold("r"),
             bold("w"),
             bold("q")
         ),
     ];
-    if let Some(phone) = iphones.first() {
-        lines.push(dim(&format!(
-            "  {phone} is connected; dev runs iOS on the Simulator for now (an iPhone needs development signing)"
-        )));
-    }
     drop(targets);
     term::footer(lines);
 }
@@ -1065,5 +1410,32 @@ mod tests {
         assert!(changed(&watched, &mut snapshot));
         assert!(!changed(&watched, &mut snapshot));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reads_paired_iphones_out_of_devicectl() {
+        let json = r#"{"result":{"devices":[
+ {"hardwareProperties":{"platform":"iOS","deviceType":"iPhone","udid":"00008101-AAAA"},
+  "deviceProperties":{"name":"Jo's iPhone","developerModeStatus":"enabled"},
+  "connectionProperties":{"pairingState":"paired"}},
+ {"hardwareProperties":{"platform":"iOS","deviceType":"iPad","udid":"X"},
+  "deviceProperties":{"name":"iPad"},"connectionProperties":{"pairingState":"paired"}},
+ {"hardwareProperties":{"platform":"iOS","deviceType":"iPhone","udid":"Y"},
+  "deviceProperties":{"name":"Old","developerModeStatus":"disabled"},
+  "connectionProperties":{"pairingState":"unpaired"}}]}}"#;
+        let phones = parse_devices(json);
+        assert_eq!(
+            phones,
+            vec![Phone {
+                udid: "00008101-AAAA".into(),
+                name: "Jo's iPhone".into(),
+                developer_mode: true
+            }]
+        );
+        assert_eq!(pick_phone(phones.clone(), None).unwrap().name, "Jo's iPhone");
+        assert!(pick_phone(phones.clone(), Some("00008101-aaaa")).is_ok());
+        assert!(pick_phone(phones, Some("nope")).is_err());
+        assert!(pick_phone(Vec::new(), None).is_err());
+        assert!(parse_devices("not json").is_empty());
     }
 }

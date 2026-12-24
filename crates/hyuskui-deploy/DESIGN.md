@@ -223,8 +223,14 @@ Secrets never live in the repo. They are read from env vars first, then from `~/
    and Ctrl-C (a key in raw mode) stop them. Android dev builds get an application ID suffix
    (`.preview`) through a gradle init script and Rust in release; only the device's ABI is built,
    and `build_rust` removes other ABIs' libraries so a dev build never reaches a store bundle.
-   Next: an iPhone over USB or Wi-Fi with a development profile that dev creates through the App
-   Store Connect API (register the device, make the profile, sign, `devicectl install`).
+   `p` runs on a paired iPhone over USB or Wi-Fi: a debug `aarch64-apple-ios` build signed with an
+   Apple Development identity and a development profile that lists the phone (one on the Mac first,
+   such as Xcode's team profile; otherwise the App Store Connect API registers the phone if needed
+   and creates an `IOS_APP_DEVELOPMENT` profile for every enabled device, after a y/n listing what
+   it adds), then `devicectl device install app` and `devicectl device process launch --console`,
+   which counts as opened only once devicectl says "Launched application". The identity is matched
+   to ASC certificates by SHA-1, since a development certificate's name holds a personal ID, not the
+   team. The iPhone build keeps the real bundle ID (a suffix would need its own App ID).
 3. `ios builds`, `testflight`, `review`, `release`; `android tracks`, `promote`,
    `rollout`, `testers`. Publish `hyuskui-deploy` to crates.io.
 4. Store listing metadata and screenshots (`metadata pull|push`). Windows and

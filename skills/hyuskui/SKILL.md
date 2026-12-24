@@ -35,7 +35,7 @@ Run it from anywhere inside the project. It finds the nearest `Cargo.toml`.
 | `cargo hyuskui add <name...>` | Copies components into `src/ui/` with what they depend on, and registers them in `mod.rs`. Runs `init` if needed. `--all` adds everything. `--overwrite` replaces existing files. |
 | `cargo hyuskui list` | Lists every component. |
 | `cargo hyuskui diff <name>` | Shows how the local copy differs from the registry. |
-| `cargo hyuskui dev` | Runs the app on the iOS Simulator (`i`), an Android emulator or USB phone (`a`), like `npx expo start`. A save rebuilds what is open; `r` rebuilds, `q` quits. `--ios` / `--android` open one at start. |
+| `cargo hyuskui dev` | Runs the app on the iOS Simulator (`i`), a paired iPhone (`p`), or an Android emulator or USB phone (`a`), like `npx expo start`. A save rebuilds what is open; `r` rebuilds, `q` quits. `--ios` / `--iphone` / `--android` open one at start. |
 | `cargo hyuskui deploy <doctor\|ios submit\|android submit>` | Checks the machine and keys, then builds, signs and uploads to App Store Connect (TestFlight) or a Google Play track, from this computer. |
 | `cargo hyuskui clean` | Frees disk space: removes builds in `target/` not built for 7 days (`--days N`) and deploy's dry runs; `--all` removes every build but keeps deploy's `.ipa`/`.aab`; `--dry-run` only lists. |
 
@@ -148,7 +148,7 @@ Each of these is a cross-platform module (`cargo hyuskui add <name>`) with a pla
 
 ### Running and shipping a phone app
 
-- `cargo hyuskui dev` builds and opens the app on the iOS Simulator or Android. Android dev builds install as `<id>.preview` next to the store build, and Rust is built in release (a debug wgpu build crashes on the emulator). When iOS and Android are separate crates, link them so one terminal opens both:
+- `cargo hyuskui dev` builds and opens the app on the iOS Simulator, an iPhone or Android. An iPhone must be paired once (cable, Trust, Developer Mode) and unlocked when the app opens; dev signs with a development profile on the Mac, or makes one through the App Store Connect API key after asking. Android dev builds install as `<id>.preview` next to the store build, and Rust is built in release (a debug wgpu build crashes on the emulator). When iOS and Android are separate crates, link them so one terminal opens both:
   ```toml
   [package.metadata.hyuskui.dev]
   android = "../android"   # in the iOS crate; ios = "../ios" in the Android one

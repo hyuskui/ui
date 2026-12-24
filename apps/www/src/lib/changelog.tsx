@@ -41,6 +41,32 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-25",
+    title: "cargo hyuskui dev runs on your iPhone",
+    summary:
+      "Press p in cargo hyuskui dev to build, sign, install and open the app on a paired iPhone, with its logs in the terminal and a rebuild on every save.",
+    body: (
+      <>
+        <P>
+          dev signs with your Apple Development certificate and a development profile that lists the phone. It uses a
+          profile already on your computer. Without one, it makes one through the App Store Connect API key{" "}
+          <Code>deploy</Code> uses, after listing what it will add to your Apple account and waiting for{" "}
+          <Code>y</Code>.
+        </P>
+        <List
+          items={[
+            <>Works over the cable, or over Wi-Fi once the phone is paired.</>,
+            <>A locked phone, Developer Mode turned off or an unreachable phone each get a message saying what to do.</>,
+            <>
+              The iPhone build keeps the real bundle ID, so it replaces a TestFlight copy on that phone;{" "}
+              <Code>--phone</Code> picks one of several.
+            </>,
+          ]}
+        />
+      </>
+    ),
+  },
+  {
+    date: "2026-12-25",
     title: "cargo hyuskui dev and cargo hyuskui clean",
     summary:
       "dev runs your app on the iOS Simulator or Android from one terminal, like npx expo start, and rebuilds on save. clean frees the disk space old builds hold in target/.",

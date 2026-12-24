@@ -16,7 +16,7 @@ const commands: [string, string][] = [
   ["cargo hyuskui add <component...>", "Copies components into src/ui/ and registers them in mod.rs. Runs init first if needed. --all adds everything; --overwrite replaces existing files."],
   ["cargo hyuskui diff <component>", "Shows how your copy differs from the latest registry version."],
   ["cargo hyuskui list", "Lists every component in the registry."],
-  ["cargo hyuskui dev", "Runs your app on the iOS Simulator, an Android emulator or an Android phone: i and a build and open it, r rebuilds, and saving a source file rebuilds what is open. Needs the hyuskui-deploy crate."],
+  ["cargo hyuskui dev", "Runs your app on the iOS Simulator, an iPhone, an Android emulator or an Android phone: i, p and a build and open it, r rebuilds, and saving a source file rebuilds what is open. Needs the hyuskui-deploy crate."],
   ["cargo hyuskui clean", "Frees disk space: removes the builds in target/ you haven't built for 7 days (--days), and deploy's dry runs. --all removes every build but keeps deploy's .ipa and .aab files; --dry-run only shows."],
 ];
 
@@ -81,8 +81,19 @@ android = "../android"        # in the iOS crate; ios = "../ios" in the Android 
 # android-id-suffix = ""      # install over the store build instead`}
       />
       <P>
-        An iPhone isn&apos;t supported yet: it needs a development profile for the phone, which dev will set up for you
-        next. Until then, phones get builds through <Code>deploy ios submit</Code> and TestFlight.
+        <Code>p</Code> runs the app on an iPhone, over the cable or Wi-Fi once the phone has been paired. Pair it once:
+        connect it with a cable, unlock it, tap Trust, and turn on Developer Mode in Settings → Privacy &amp; Security.
+        The phone has to be unlocked when the app opens. Signing needs an Apple Development certificate in your
+        keychain and a development profile that lists the phone. dev uses one already on your computer, such as the
+        one Xcode makes. Without one, it makes one with the same App Store Connect API key <Code>deploy</Code> uses.
+        Before it adds anything to your Apple account, it lists what it will add and waits for <Code>y</Code>: the
+        profile, and registering the phone if it isn&apos;t registered yet. A registered iPhone takes one of the
+        year&apos;s 100 device slots, and can be disabled but not removed until the membership renews.
+        <Code>--new-profile</Code> makes a fresh profile, for example after you register another phone.
+      </P>
+      <P>
+        Unlike Android, the iPhone build keeps the real bundle ID, so it replaces a TestFlight or App Store copy of the
+        app on that phone. <Code>--phone</Code> picks an iPhone by name or UDID when more than one is paired.
       </P>
 
       <H2>Deploy</H2>

@@ -310,13 +310,70 @@ pub fn simulator_target() -> &'static str {
     }
 }
 
-/// Builds the app for the iOS Simulator in debug, the way `dev` runs it: cargo build, the binary in
-/// a `.app` with the project's Info.plist, icon and privacy manifest, signed ad hoc. Returns the
-/// `.app` and its bundle ID.
-pub fn simulator_app(project: &Project) -> Result<(PathBuf, String)> {
+/// Where a `dev` build runs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Dest {
+    Simulator,
+    Phone,
+}
+
+impl Dest {
+    pub fn target(self) -> &'static str {
+        match self {
+            Dest::Simulator => simulator_target(),
+            Dest::Phone => "aarch64-apple-ios",
+        }
+    }
+    fn sdk(self) -> &'static str {
+        match self {
+            Dest::Simulator => "iphonesimulator",
+            Dest::Phone => "iphoneos",
+        }
+    }
+    fn platform(self) -> &'static str {
+        match self {
+            Dest::Simulator => "iPhoneSimulator",
+            Dest::Phone => "iPhoneOS",
+        }
+    }
+    fn stage(self) -> &'static str {
+        match self {
+            Dest::Simulator => "simulator",
+            Dest::Phone => "phone",
+        }
+    }
+}
+
+/// The bundle ID: [package.metadata.hyuskui.ios] bundle-id, else the Info.plist's.
+pub fn bundle_id(project: &Project) -> Result<String> {
+    let ios = project.ios()?;
+    if let Some(id) = ios.bundle_id.clone().filter(|b| !b.is_empty()) {
+        return Ok(id);
+    }
+    let info_plist = ios
+        .info_plist
+        .as_deref()
+        .context("set info-plist in [package.metadata.hyuskui.ios]")?;
+    let info: plist::Dictionary =
+        plist::from_file(project.file(info_plist)).with_context(|| format!("couldn't read {info_plist}"))?;
+    Ok(info
+        .get("CFBundleIdentifier")
+        .and_then(|v| v.as_string())
+        .context("set bundle-id in [package.metadata.hyuskui.ios]")?
+        .to_string())
+}
+
+/// Builds the app in debug the way `dev` runs it: cargo build, the binary in a `.app` with the
+/// project's Info.plist, icon and privacy manifest, then signed: ad hoc for the Simulator, with the
+/// development identity and profile for a phone. Returns the `.app` and its bundle ID.
+pub fn dev_app(
+    project: &Project,
+    dest: Dest,
+    signer: Option<(&Identity, &Profile, &str)>,
+) -> Result<(PathBuf, String)> {
     let ios = project.ios()?;
     let binary = ios.binary(project);
-    let target = simulator_target();
+    let target = dest.target();
     term::doing(&format!("cargo build --target {target} --bin {binary}"));
     tools::run(
         tools::cargo()
@@ -326,7 +383,7 @@ pub fn simulator_app(project: &Project) -> Result<(PathBuf, String)> {
     )?;
 
     let out = project.target_dir()?;
-    let stage = out.join("hyuskui/simulator");
+    let stage = out.join("hyuskui").join(dest.stage());
     let app = stage.join(format!("{binary}.app"));
     let _ = std::fs::remove_dir_all(&app);
     std::fs::create_dir_all(&app)?;
@@ -339,14 +396,7 @@ pub fn simulator_app(project: &Project) -> Result<(PathBuf, String)> {
         .context("set info-plist in [package.metadata.hyuskui.ios]")?;
     let mut info: plist::Dictionary =
         plist::from_file(project.file(info_plist)).with_context(|| format!("couldn't read {info_plist}"))?;
-    let bundle_id = match &ios.bundle_id {
-        Some(id) => id.clone(),
-        None => info
-            .get("CFBundleIdentifier")
-            .and_then(|v| v.as_string())
-            .context("set bundle-id in [package.metadata.hyuskui.ios]")?
-            .to_string(),
-    };
+    let bundle_id = bundle_id(project)?;
     check_info(&info, &bundle_id, binary)?;
     if let Some(assets) = &ios.assets {
         let partial = stage.join("assets-info.plist");
@@ -358,7 +408,7 @@ pub fn simulator_app(project: &Project) -> Result<(PathBuf, String)> {
                 .arg(&app)
                 .args([
                     "--platform",
-                    "iphonesimulator",
+                    dest.sdk(),
                     "--minimum-deployment-target",
                     ios.deployment_target(),
                 ])
@@ -385,7 +435,7 @@ pub fn simulator_app(project: &Project) -> Result<(PathBuf, String)> {
         ("MinimumOSVersion", s(ios.deployment_target())),
         (
             "CFBundleSupportedPlatforms",
-            plist::Value::Array(vec![s("iPhoneSimulator")]),
+            plist::Value::Array(vec![s(dest.platform())]),
         ),
     ] {
         if !info.contains_key(key) {
@@ -394,9 +444,132 @@ pub fn simulator_app(project: &Project) -> Result<(PathBuf, String)> {
     }
     add_defaults(&mut info);
     plist::to_file_binary(app.join("Info.plist"), &info)?;
-    tools::output(Command::new("codesign").args(["--force", "--sign", "-"]).arg(&app))
-        .context("couldn't sign the app for the Simulator")?;
+    match (dest, signer) {
+        (Dest::Simulator, _) => {
+            tools::output(Command::new("codesign").args(["--force", "--sign", "-"]).arg(&app))
+                .context("couldn't sign the app for the Simulator")?;
+        }
+        (Dest::Phone, Some((identity, profile, team))) => {
+            std::fs::copy(&profile.path, app.join("embedded.mobileprovision"))?;
+            let entitlements = stage.join("entitlements.plist");
+            plist::to_file_xml(
+                &entitlements,
+                &plist::Value::Dictionary(signing::app_entitlements(profile, team, &bundle_id)),
+            )?;
+            codesign(&app, identity, &entitlements)?;
+        }
+        (Dest::Phone, None) => bail!("a phone build needs a development identity and profile"),
+    }
     Ok((app, bundle_id))
+}
+
+/// What `dev` needs to sign for a phone: the development identity, a profile that lists the phone,
+/// and the team. Uses a profile already on this Mac when one fits. Otherwise makes one through the
+/// App Store Connect API, after `confirm` says yes to what it will add to the account.
+pub fn development_signing(
+    project: &Project,
+    udid: &str,
+    phone: &str,
+    fresh: bool,
+    confirm: &dyn Fn(&str) -> bool,
+) -> Result<(Identity, Profile, String)> {
+    let ios = project.ios()?;
+    let apple = creds::apple();
+    let team = team(&apple, None, ios).context(
+        "no Apple team ID: set APPLE_TEAM_ID in ~/.config/hyuskui/asc.env, or team-id in [package.metadata.hyuskui.ios]",
+    )?;
+    let bundle = bundle_id(project)?;
+    let identities: Vec<Identity> = signing::identities()
+        .into_iter()
+        .filter(Identity::is_development)
+        .collect();
+    if identities.is_empty() {
+        bail!(
+            "no Apple Development certificate in the keychain. Make one in Xcode: Settings → Accounts → your team → Manage Certificates → + → Apple Development"
+        );
+    }
+    let profiles = signing::installed_profiles();
+    if !fresh
+        && let Some((identity, profile)) = signing::development_profile(&profiles, &identities, &team, &bundle, udid)
+    {
+        return Ok((identity.clone(), profile.clone(), team));
+    }
+
+    let key = apple.key.as_ref().with_context(|| {
+        format!(
+            "no development profile for {bundle} lists {phone}. dev makes one with your App Store Connect API key: set {} (run `cargo hyuskui deploy doctor` for the steps), or open the app in Xcode once with automatic signing",
+            apple.missing.join(", ")
+        )
+    })?;
+    term::doing("looking up your Apple developer account");
+    let token = asc::token(key)?;
+    let certificates = asc::development_certificates(&token)?;
+    let (identity, certificate) = identities
+        .iter()
+        .find_map(|i| {
+            certificates
+                .iter()
+                .find(|(_, sha1)| *sha1 == i.sha1)
+                .map(|(id, _)| (i.clone(), id.clone()))
+        })
+        .with_context(|| {
+            format!(
+                "none of the Apple Development certificates in your keychain belongs to team {team}. Make one in Xcode: Settings → Accounts → Manage Certificates"
+            )
+        })?;
+    let record = asc::find_bundle_id(&token, &bundle)?.with_context(|| {
+        format!(
+            "team {team} has no App ID for {bundle}. Add it at developer.apple.com → Identifiers, then press p again"
+        )
+    })?;
+    let device = asc::find_device(&token, udid)?;
+    if device.as_ref().is_some_and(|d| !d.enabled) {
+        bail!("{phone} is disabled in your Apple developer account. Enable it at developer.apple.com → Devices");
+    }
+    let name = format!(
+        "hyuskui dev {bundle} {}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_secs()
+    );
+    let mut adds = Vec::new();
+    if device.is_none() {
+        adds.push(format!(
+            "register {phone} ({udid}) as a development device: it uses one of the year's 100 iPhone slots, and can be disabled but not removed until the membership renews"
+        ));
+    }
+    adds.push(format!(
+        "create the development profile \"{name}\" for {bundle} (delete it any time at developer.apple.com → Profiles)"
+    ));
+    if !confirm(&format!(
+        "To run on {phone}, dev will add to team {team}'s account:\n{}",
+        adds.iter().map(|a| format!("  · {a}")).collect::<Vec<_>>().join("\n")
+    )) {
+        bail!("nothing was added to your Apple developer account");
+    }
+    if device.is_none() {
+        asc::register_device(&token, udid, phone)?;
+        term::step(&format!("registered {phone}"));
+    }
+    let devices = asc::enabled_devices(&token)?;
+    let bytes = asc::create_development_profile(&token, &name, &record, &certificate, &devices)?;
+    let dir = tools::home()
+        .context("no home directory")?
+        .join("Library/MobileDevice/Provisioning Profiles");
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join(format!(
+        "hyuskui-dev-{}.mobileprovision",
+        name.rsplit(' ').next().unwrap_or("0")
+    ));
+    std::fs::write(&path, &bytes)?;
+    let profile = Profile::decode(&path)?;
+    if !profile.devices.iter().any(|d| d.eq_ignore_ascii_case(udid)) {
+        bail!(
+            "Apple made the profile, but {phone} isn't in it yet. Apple can take 24 to 72 hours to add a new device to a new or renewed membership; press p again later"
+        );
+    }
+    term::step(&format!("created the development profile \"{name}\""));
+    Ok((identity, profile, team))
 }
 
 fn check_info(info: &plist::Dictionary, bundle_id: &str, binary: &str) -> Result<()> {
@@ -487,6 +660,10 @@ fn sign(app: &Path, stage: &Path, identity: &Identity, profile: &Profile) -> Res
     std::fs::copy(&profile.path, app.join("embedded.mobileprovision"))?;
     let entitlements = stage.join("entitlements.plist");
     plist::to_file_xml(&entitlements, &plist::Value::Dictionary(profile.entitlements.clone()))?;
+    codesign(app, identity, &entitlements)
+}
+
+fn codesign(app: &Path, identity: &Identity, entitlements: &Path) -> Result<()> {
     tools::output(
         Command::new("codesign")
             .args([
@@ -496,7 +673,7 @@ fn sign(app: &Path, stage: &Path, identity: &Identity, profile: &Profile) -> Res
                 "--generate-entitlement-der",
                 "--entitlements",
             ])
-            .arg(&entitlements)
+            .arg(entitlements)
             .arg(app),
     )
     .context("codesign failed")?;

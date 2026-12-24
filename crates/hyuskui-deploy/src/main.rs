@@ -96,6 +96,15 @@ pub struct DevArgs {
     /// Build and open on Android right away
     #[arg(long)]
     pub android: bool,
+    /// Build and open on a paired iPhone right away
+    #[arg(long)]
+    pub iphone: bool,
+    /// Which iPhone, by name or UDID, when more than one is paired
+    #[arg(long)]
+    pub phone: Option<String>,
+    /// Make a new iPhone development profile even when one on this Mac fits (after asking)
+    #[arg(long)]
+    pub new_profile: bool,
     /// A simulator's name or UDID, or an Android serial from `adb devices`
     #[arg(long)]
     pub device: Option<String>,

@@ -1,5 +1,6 @@
-//! Finding what signs an App Store build: an Apple Distribution identity in the keychain and an App
-//! Store provisioning profile for the bundle ID that contains its certificate. Read-only.
+//! Finding what signs a build: an Apple Distribution identity and an App Store provisioning profile
+//! for `deploy ios submit`, or an Apple Development identity and a development profile that lists
+//! the phone for `dev`. Read-only; `asc.rs` makes a development profile when none fits.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -21,6 +22,11 @@ impl Identity {
     pub fn is_distribution(&self) -> bool {
         self.name.starts_with("Apple Distribution:") || self.name.starts_with("iPhone Distribution:")
     }
+    pub fn is_development(&self) -> bool {
+        self.name.starts_with("Apple Development:") || self.name.starts_with("iPhone Developer:")
+    }
+    /// The team in a distribution identity's name. A development identity's parentheses hold the
+    /// person's ID instead, so match those by certificate.
     pub fn team(&self) -> Option<&str> {
         let open = self.name.rfind('(')?;
         self.name[open + 1..].strip_suffix(')')
@@ -64,6 +70,8 @@ pub struct Profile {
     pub app_id: String,
     pub expires: SystemTime,
     pub has_devices: bool,
+    /// UDIDs in ProvisionedDevices.
+    pub devices: Vec<String>,
     pub all_devices: bool,
     pub cert_sha1s: Vec<String>,
     pub entitlements: plist::Dictionary,
@@ -103,6 +111,11 @@ impl Profile {
                     .collect()
             })
             .unwrap_or_default();
+        let devices: Vec<String> = root
+            .get("ProvisionedDevices")
+            .and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|d| d.as_string()).map(str::to_string).collect())
+            .unwrap_or_default();
         Ok(Profile {
             path: path.to_path_buf(),
             name: root
@@ -112,10 +125,8 @@ impl Profile {
                 .to_string(),
             app_id,
             expires,
-            has_devices: root
-                .get("ProvisionedDevices")
-                .and_then(|v| v.as_array())
-                .is_some_and(|a| !a.is_empty()),
+            has_devices: !devices.is_empty(),
+            devices,
             all_devices: root
                 .get("ProvisionsAllDevices")
                 .and_then(|v| v.as_boolean())
@@ -125,14 +136,21 @@ impl Profile {
         })
     }
 
-    /// App Store profiles list no devices and don't allow debugging.
-    pub fn is_app_store(&self) -> bool {
-        let debuggable = self
-            .entitlements
+    fn debuggable(&self) -> bool {
+        self.entitlements
             .get("get-task-allow")
             .and_then(|v| v.as_boolean())
-            .unwrap_or(false);
-        !self.has_devices && !self.all_devices && !debuggable
+            .unwrap_or(false)
+    }
+
+    /// App Store profiles list no devices and don't allow debugging.
+    pub fn is_app_store(&self) -> bool {
+        !self.has_devices && !self.all_devices && !self.debuggable()
+    }
+
+    /// Development profiles list devices and allow debugging.
+    pub fn is_development(&self) -> bool {
+        self.has_devices && self.debuggable()
     }
 
     pub fn covers(&self, team: &str, bundle_id: &str) -> bool {
@@ -185,6 +203,59 @@ pub fn app_store_profile<'a>(
             p.is_app_store() && !p.expired() && p.covers(team, bundle_id) && p.cert_sha1s.contains(&identity.sha1)
         })
         .max_by_key(|p| (p.app_id == format!("{team}.{bundle_id}"), p.expires))
+}
+
+/// The development profile to put the app on a phone with: allows debugging, lists the phone,
+/// covers the bundle ID, holds one of the identities' certificates and lasts at least another day.
+/// Returns it with the identity it holds. An exact bundle ID beats a wildcard; then the longest.
+pub fn development_profile<'a>(
+    profiles: &'a [Profile],
+    identities: &'a [Identity],
+    team: &str,
+    bundle_id: &str,
+    udid: &str,
+) -> Option<(&'a Identity, &'a Profile)> {
+    profiles
+        .iter()
+        .filter(|p| p.is_development() && p.days_left() >= 1 && p.covers(team, bundle_id))
+        .filter(|p| p.devices.iter().any(|d| d.eq_ignore_ascii_case(udid)))
+        .filter_map(|p| {
+            identities
+                .iter()
+                .find(|i| i.is_development() && p.cert_sha1s.contains(&i.sha1))
+                .map(|i| (i, p))
+        })
+        .max_by_key(|(_, p)| (p.app_id == format!("{team}.{bundle_id}"), p.expires))
+}
+
+/// The profile's entitlements, made concrete for one app the way Xcode signs it: wildcards that
+/// only say what the profile allows are dropped, and keychain groups name the app.
+pub fn app_entitlements(profile: &Profile, team: &str, bundle_id: &str) -> plist::Dictionary {
+    let app = format!("{team}.{bundle_id}");
+    let wildcard = |v: &plist::Value| match v {
+        plist::Value::String(s) => s.contains('*'),
+        plist::Value::Array(a) => !a.is_empty() && a.iter().all(|x| x.as_string().is_some_and(|s| s.contains('*'))),
+        _ => false,
+    };
+    let mut out = plist::Dictionary::new();
+    for (key, value) in profile.entitlements.iter() {
+        match key.as_str() {
+            "application-identifier" => {
+                out.insert(key.clone(), plist::Value::String(app.clone()));
+            }
+            "keychain-access-groups" => {
+                out.insert(
+                    key.clone(),
+                    plist::Value::Array(vec![plist::Value::String(app.clone())]),
+                );
+            }
+            _ if wildcard(value) => {}
+            _ => {
+                out.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -252,5 +323,77 @@ mod tests {
             ..id
         };
         assert!(app_store_profile(&profiles, "ABCDE12345", "com.example.app", &other).is_none());
+    }
+
+    #[test]
+    fn picks_the_development_profile_that_lists_the_phone() {
+        let hello = "AAF4C61DDCC5E8A2DABEDE0F3B482CD9AEA9434D";
+        let dev_id = Identity {
+            sha1: hello.into(),
+            name: "Apple Development: J (PERSONAL1)".into(),
+        };
+        let load = |name: &str, xml: String| Profile::from_plist(Path::new(name), xml.as_bytes()).unwrap();
+        let dev = load("dev", profile_xml(true, true, "ABCDE12345.com.example.app"));
+        let store = load("store", profile_xml(false, false, "ABCDE12345.com.example.app"));
+        let old = load(
+            "old",
+            profile_xml(true, true, "ABCDE12345.com.example.app").replace("2099-01-01", "2001-01-01"),
+        );
+        let ids = vec![dev_id.clone()];
+        let all = vec![store.clone(), old.clone(), dev.clone()];
+
+        let (i, p) = development_profile(&all, &ids, "ABCDE12345", "com.example.app", "0001").unwrap();
+        assert_eq!((i.sha1.as_str(), p.path.as_path()), (hello, Path::new("dev")));
+        assert!(
+            development_profile(&all, &ids, "ABCDE12345", "com.example.app", "0002").is_none(),
+            "another phone"
+        );
+        assert!(
+            development_profile(&[store, old], &ids, "ABCDE12345", "com.example.app", "0001").is_none(),
+            "App Store and expired profiles don't count"
+        );
+        let other = vec![Identity {
+            sha1: "0".repeat(40),
+            ..dev_id.clone()
+        }];
+        assert!(
+            development_profile(&all, &other, "ABCDE12345", "com.example.app", "0001").is_none(),
+            "no identity with the profile's certificate"
+        );
+        let distribution = vec![Identity {
+            name: "Apple Distribution: J (ABCDE12345)".into(),
+            ..dev_id
+        }];
+        assert!(development_profile(&all, &distribution, "ABCDE12345", "com.example.app", "0001").is_none());
+    }
+
+    #[test]
+    fn makes_wildcard_entitlements_concrete() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>
+<key>Entitlements</key><dict>
+<key>application-identifier</key><string>T.*</string>
+<key>keychain-access-groups</key><array><string>T.*</string></array>
+<key>com.apple.developer.associated-domains</key><string>*</string>
+<key>aps-environment</key><string>development</string>
+<key>get-task-allow</key><true/>
+</dict></dict></plist>"#;
+        let p = Profile::from_plist(Path::new("x"), xml.as_bytes()).unwrap();
+        let e = app_entitlements(&p, "T", "com.example.app");
+        assert_eq!(
+            e.get("application-identifier").and_then(|v| v.as_string()),
+            Some("T.com.example.app")
+        );
+        assert_eq!(
+            e.get("keychain-access-groups")
+                .and_then(|v| v.as_array())
+                .map(|a| a.len()),
+            Some(1)
+        );
+        assert!(!e.contains_key("com.apple.developer.associated-domains"));
+        assert_eq!(
+            e.get("aps-environment").and_then(|v| v.as_string()),
+            Some("development")
+        );
+        assert_eq!(e.get("get-task-allow").and_then(|v| v.as_boolean()), Some(true));
     }
 }
