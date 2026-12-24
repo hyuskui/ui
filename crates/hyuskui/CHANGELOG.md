@@ -9,10 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.0.16](https://github.com/hyuskui/ui/compare/v0.0.15...v0.0.16) - 2026-12-24
 
-### Other
+### Added
 
-- StoreKit, Play Billing and Stripe Checkout behind the paywalls
+- Payments: one purchase API with iOS and Android paywalls and a Stripe Checkout card, backed by StoreKit, Google Play Billing and Stripe Checkout, with a demo store until product IDs and keys are set up
 - Android set: Date Picker, Time Picker, Menu, Tooltip, Carousel and Badge
+
+### Fixed
+
+- Payments fail closed: with no store installed nothing sells, and the app starts out owning nothing
+- A quiet ownership check runs at launch and retries if the store can't be reached, so subscribers aren't offered plans they already pay for
+- A Stripe Checkout return is confirmed before Buy is offered again, and Buy is refused when the buyer already owns a plan
+- Android: plan and ownership lookups that Play drops while it is still connecting run again, so the paywall no longer opens on Try again; purchases are never repeated
+- Prices group thousands, such as "₩3,333"
+- Docs: the webhook sample respects lapsed subscriptions, and refunds cancel the subscription they paid for
 
 ## [0.0.15](https://github.com/hyuskui/ui/compare/v0.0.14...v0.0.15) - 2026-12-22
 
