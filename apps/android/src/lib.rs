@@ -287,6 +287,13 @@ fn open_gallery(cx: &mut App, start: Option<String>, dark: bool) {
     // hyuskui:// links and App Links, at launch and while running.
     #[cfg(target_os = "android")]
     android::deep_links::listen(cx);
+    // Notifications through FCM and the system's NotificationManager. A tapped notification with a
+    // `url`, such as hyuskui://demo/android/push, opens it like any deep link.
+    #[cfg(target_os = "android")]
+    ui::push::init(android::push::AndroidPush::new(), cx);
+    #[cfg(not(target_os = "android"))]
+    ui::push::init(ui::push::DemoPush::new(), cx);
+    ui::push::open_links(cx).detach();
     cx.open_window(WindowOptions::default(), move |window, cx| {
         count_next_present(window);
         cx.new(|cx: &mut Context<Gallery>| {

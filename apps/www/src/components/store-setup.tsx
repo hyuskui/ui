@@ -26,7 +26,7 @@ export function hasSetup(name: string) {
 
 /**
  * Setup for the pieces that need more than the copied Rust: the purchase API, the three store
- * backends, the QR scanners' native camera code and deep links' platform files. The stores have nothing to look at, so their
+ * backends, the QR scanners' native camera code, deep links' and push notifications' platform files. The stores have nothing to look at, so their
  * pages show these steps and every file in place of a live preview.
  */
 export function StoreSetup({ name, files }: { name: string; files: File[] }) {
@@ -268,6 +268,79 @@ app.post("/billing/portal", async (req, res) => {
 });
 
 app.listen(4242);`;
+
+const APNS_SCRIPT = `#!/usr/bin/env bash
+# Sends one notification through APNs with token auth. Nothing secret lives in this file:
+#   APNS_KEY_FILE  path to the AuthKey_XXXXXXXXXX.p8 you downloaded from your Apple developer account
+#   APNS_KEY_ID    that key's 10-character id
+#   APNS_TEAM_ID   your 10-character team id
+#   APNS_TOPIC     your app's bundle id
+#   APNS_HOST      api.sandbox.push.apple.com for development builds, api.push.apple.com for release
+# Usage: ./apns.sh <device token> ['<json payload>']
+set -euo pipefail
+token="$1"
+payload="\${2:-}"
+[ -n "$payload" ] || payload='{"aps":{"alert":{"title":"Hello","body":"From your server"}}}'
+
+b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+
+header=$(printf '{"alg":"ES256","kid":"%s"}' "$APNS_KEY_ID" | b64url)
+claims=$(printf '{"iss":"%s","iat":%d}' "$APNS_TEAM_ID" "$(date +%s)" | b64url)
+# Testing only: a real server makes one JWT and reuses it for 20 to 60 minutes, since APNs turns
+# away tokens made more often than that.
+# openssl signs in DER; a JWT wants the two 32-byte numbers r and s side by side.
+sig=$(mktemp)
+trap 'rm -f "$sig"' EXIT
+printf '%s.%s' "$header" "$claims" | openssl dgst -sha256 -sign "$APNS_KEY_FILE" > "$sig"
+ints=($(openssl asn1parse -inform DER -in "$sig" | awk -F: '/INTEGER/ {print $NF}'))
+pad() { printf '%064s' "$1" | tr ' ' 0 | tail -c 64; }
+signature=$(printf '%s%s' "$(pad "\${ints[0]}")" "$(pad "\${ints[1]}")" | xxd -r -p | b64url)
+jwt="$header.$claims.$signature"
+
+curl --http2 --fail-with-body -sS \\
+  -H "authorization: bearer $jwt" \\
+  -H "apns-topic: $APNS_TOPIC" \\
+  -H "apns-push-type: alert" \\
+  -H "apns-priority: 10" \\
+  -d "$payload" \\
+  "https://\${APNS_HOST:-api.sandbox.push.apple.com}/3/device/$token"`;
+
+const FCM_SCRIPT = `#!/usr/bin/env bash
+# Sends one message through FCM HTTP v1 with a service account. Nothing secret lives in this file:
+#   FCM_SERVICE_ACCOUNT  path to the service account JSON key from your Firebase project
+#                        (Project settings > Service accounts > Generate new private key)
+# Usage: ./fcm.sh <registration token> ['<json data object>']
+# Needs openssl, curl and python3 (for reading JSON).
+set -euo pipefail
+token="$1"
+data="\${2:-}"
+[ -n "$data" ] || data='{"title":"Hello","body":"From your server"}'
+
+field() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$FCM_SERVICE_ACCOUNT" "$1"; }
+b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+
+email=$(field client_email)
+project=$(field project_id)
+key=$(mktemp)
+trap 'rm -f "$key"' EXIT
+field private_key > "$key"
+
+# A JWT signed with the service account's key, traded for an hour-long OAuth access token.
+now=$(date +%s)
+header=$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)
+claims=$(printf '{"iss":"%s","scope":"https://www.googleapis.com/auth/firebase.messaging","aud":"https://oauth2.googleapis.com/token","iat":%d,"exp":%d}' \\
+  "$email" "$now" "$((now + 3600))" | b64url)
+signature=$(printf '%s.%s' "$header" "$claims" | openssl dgst -sha256 -sign "$key" | b64url)
+access=$(curl -sS --fail-with-body https://oauth2.googleapis.com/token \\
+  --data-urlencode grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer \\
+  --data-urlencode "assertion=$header.$claims.$signature" |
+  python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+
+# A data-only message: the app shows it itself, foreground or not.
+curl -sS --fail-with-body "https://fcm.googleapis.com/v1/projects/$project/messages:send" \\
+  -H "authorization: Bearer $access" \\
+  -H "content-type: application/json" \\
+  -d "{\\"message\\":{\\"token\\":\\"$token\\",\\"data\\":$data,\\"android\\":{\\"priority\\":\\"high\\"}}}"`;
 
 const SETUP: Record<string, React.ReactNode> = {
   payments: (
@@ -806,6 +879,295 @@ crate::ui::payments::init(store, cx);`}
             landing on the success page.
           </P>
           <CodeBlock lang="ts" title="server.ts" code={SERVER} />
+        </Step>
+      </Steps>
+    </>
+  ),
+
+  push: (
+    <>
+      <H2>How it fits together</H2>
+      <P>
+        Your server sends straight to Apple Push Notification service (APNs) and Firebase Cloud Messaging (FCM), with no
+        push service in between and nothing to pay for. The app asks permission, gets the device&apos;s token and gives
+        it to your server; your server signs each request with a key only it holds. Install a backend per platform at
+        startup:
+      </P>
+      <CodeBlock
+        code={`fn main() {
+    let app = gpui_platform::application();
+    // iOS: before run, so the tap that launched the app isn't missed.
+    crate::ios::push::listen(&app);
+    app.run(|cx| {
+        crate::ui::push::init(crate::ios::push::ApplePush::new(), cx);
+        // Android: crate::ui::push::init(crate::android::push::AndroidPush::new(), cx);
+        // Previews: crate::ui::push::init(crate::ui::push::DemoPush::new(), cx);
+
+        // A tapped notification whose data has a url opens it through deep links.
+        crate::ui::push::open_links(cx).detach();
+        // ...open the window
+    });
+}`}
+      />
+      <P>
+        Without a backend everything says &quot;No push backend is set up in this app&quot;. Deep links must be set up
+        too (see <Link href="/docs/components/deep-links" className={link}>Deep Links</Link>): <Code>open_links</Code> hands
+        the url to <Code>deep_links::open</Code>, so a notification can only open a screen your router allows.
+      </P>
+
+      <H2>Usage</H2>
+      <CodeBlock
+        code={`use crate::ui::push::{self, Local, When};
+
+// Ask when the person does something notifications help with, after saying why.
+let answer = push::request_permission(cx); // Granted, Provisional (iOS) or Denied
+
+// The token for your server. It can change: send it again on every on_token.
+let registered = push::register(cx);
+push::on_token(cx, |token, cx| { /* POST token.service and token.value to your server */ }).detach();
+
+// Arrived while the app is open. It still shows as a banner.
+push::on_notification(cx, |n, cx| { /* n.title, n.body, n.get("thread") */ }).detach();
+
+// Tapped, including the tap that launched the app; taps wait for the first subscriber.
+push::on_tap(cx, |n, cx| { /* show what it's about */ }).detach();
+let launched_by = push::initial_notification(cx);
+
+// Local notifications need no server.
+let id = push::schedule(Local::new("Time to stretch", "", When::After(Duration::from_secs(3600))), cx);
+push::cancel(&id_you_kept, cx);`}
+      />
+
+      <H2>Sending from your server</H2>
+      <P>
+        Both services take an HTTPS request per notification. Keep the keys on the server, in its environment or secret
+        store; never ship them in the app or commit them. These scripts read everything from the environment, so they
+        are safe to keep in a repository.
+      </P>
+      <H3>APNs: HTTP/2 with a token-auth key</H3>
+      <P>
+        In your Apple developer account, under Keys, create a key with Apple Push Notifications service enabled and
+        download its <Code>.p8</Code> file (you can download it only once). Each request carries a JWT signed with
+        it using ES256. Make one and reuse it for 20 to 60 minutes: APNs turns away tokens made more often than that,
+        and expires them after an hour. The script makes one per run, which is fine for testing. Development builds get tokens for{" "}
+        <Code>api.sandbox.push.apple.com</Code>; TestFlight and App Store builds for <Code>api.push.apple.com</Code>.
+      </P>
+      <CodeBlock lang="bash" title="apns.sh" code={APNS_SCRIPT} />
+      <CodeBlock
+        lang="json"
+        title="Payload"
+        code={`{
+  "aps": { "alert": { "title": "Your order shipped", "body": "Tap to see where it is." }, "sound": "default" },
+  "url": "myapp://orders/42"
+}`}
+      />
+      <P>
+        Keys beside <Code>aps</Code> become the notification&apos;s <Code>data</Code>. APNs answers 200 with an empty body
+        on success; a 410 means the token is no longer valid, so delete it.
+      </P>
+      <H3>FCM: HTTP v1 with a service account</H3>
+      <P>
+        In the Firebase console, under Project settings, Service accounts, generate a private key. Its JSON file holds the
+        key your server signs an OAuth request with; the access token it gets back lasts an hour.
+      </P>
+      <CodeBlock lang="bash" title="fcm.sh" code={FCM_SCRIPT} />
+      <P>
+        Send <strong>data-only</strong> messages with <Code>title</Code>, <Code>body</Code> and your own keys, all strings.
+        The app shows them itself, in the foreground or not, so their taps reach <Code>on_tap</Code>. One exception:
+        when an app has several notifications showing, Android bundles them, and tapping the bundle&apos;s summary
+        opens the app without saying which one; tapping a notification inside the expanded bundle works. A message with a{" "}
+        <Code>notification</Code> block is shown by Android itself while the app is in the background, and its tap
+        reaches the app only if you also set <Code>click_action</Code> to <Code>dev.hyuskui.push.OPEN</Code>. An
+        UNREGISTERED error means the token is gone.
+      </P>
+
+      <H2>Notifications are untrusted input</H2>
+      <P>
+        Anyone holding your key can send any payload, and on Android other apps can start the tap activity. Treat the
+        data like a link: <Code>open_links</Code> routes the url through your <Code>Router</Code>, and a tap only shows a
+        screen. Don&apos;t put secrets, one-time codes or personal details you wouldn&apos;t show on a lock screen in a
+        notification.
+      </P>
+    </>
+  ),
+
+  "ios/push": (
+    <>
+      <H2>Set up</H2>
+      <Steps>
+        <Step title="Compile the Swift file in build.rs">
+          <P>
+            UNUserNotificationCenter and the app delegate&apos;s token callbacks live in a small Swift file. Build it with
+            the <Code>build_swift</Code> function from the{" "}
+            <Link href="/docs/ios/qr-scanner" className={link}>QR Scanner</Link> setup:
+          </P>
+          <CodeBlock
+            title="build.rs"
+            code={`build_swift(Path::new("src/ios/swift/HyuskuiPush.swift"), "HyuskuiPush", "hyuskui_push", &["UserNotifications"]);`}
+          />
+        </Step>
+        <Step title="Listen before run">
+          <P>
+            <Code>listen</Code> sets the notification delegate as the app finishes launching, which iOS needs to hand
+            over the tap that launched it. GPUI&apos;s app delegate has no token callbacks, so <Code>register</Code> adds
+            them to it.
+          </P>
+        </Step>
+        <Step title="Turn on Push Notifications for the App ID">
+          <P>
+            Remote push needs the <Code>aps-environment</Code> entitlement, and iOS accepts it only from a provisioning
+            profile that includes it. In your Apple developer account, enable Push Notifications on the App ID, make a
+            new development (and later distribution) profile, and sign with this entitlement. Local notifications need
+            none of this.
+          </P>
+          <CodeBlock
+            lang="xml"
+            title="app.entitlements"
+            code={`<key>aps-environment</key>
+<string>development</string>`}
+          />
+          <P>
+            Use <Code>production</Code> in the App Store build. Without the entitlement <Code>register</Code> fails with
+            &quot;no valid aps-environment entitlement string found&quot;, and an ad-hoc signed app that claims it
+            won&apos;t launch at all.
+          </P>
+        </Step>
+        <Step title="Test it">
+          <P>
+            Local notifications and simulated pushes work on the Simulator. Drag an <Code>.apns</Code> file onto it, or:
+          </P>
+          <CodeBlock
+            lang="bash"
+            code={`cat > link.apns <<'JSON'
+{ "aps": { "alert": { "title": "Your order shipped", "body": "Tap to see where it is." } },
+  "url": "myapp://orders/42" }
+JSON
+xcrun simctl push booted com.example.app link.apns`}
+          />
+          <P>
+            A real token and real delivery through APNs need an iPhone, the profile above and your key.
+          </P>
+        </Step>
+      </Steps>
+    </>
+  ),
+
+  "android/push": (
+    <>
+      <H2>Set up</H2>
+      <Steps>
+        <Step title="Compile the Java files and add Firebase Messaging">
+          <P>
+            <Code>HyuskuiPush</Code>, <Code>HyuskuiPushActivity</Code> and <Code>HyuskuiPushReceiver</Code> handle the
+            permission, the channel, local notifications and taps. <Code>HyuskuiFirebase</Code> is the only file that
+            needs Firebase; leave it and the dependency out if you only want local notifications.
+          </P>
+          <CodeBlock
+            lang="kotlin"
+            title="app/build.gradle.kts"
+            code={`android {
+    sourceSets {
+        getByName("main") { java.srcDir("../../src/android/java") }
+    }
+    buildFeatures { resValues = true }
+}
+
+dependencies {
+    implementation("com.google.firebase:firebase-messaging:26.0.3")
+}`}
+          />
+        </Step>
+        <Step title="Add your Firebase config, without committing it">
+          <P>
+            Download <Code>google-services.json</Code> from your Firebase project. Firebase only needs four values from
+            it, so rather than the google-services Gradle plugin, read them into string resources. Without the file the
+            app still builds, FCM stays off, and <Code>register</Code> says why. Keep the file out of git: it isn&apos;t a
+            server key, but it names your project.
+          </P>
+          <CodeBlock
+            lang="kotlin"
+            title="app/build.gradle.kts"
+            code={`val googleServices: Map<String, String> = run {
+    val json = file(providers.gradleProperty("googleServicesJson").orNull ?: "google-services.json")
+    if (!json.exists()) return@run emptyMap()
+    @Suppress("UNCHECKED_CAST")
+    val root = groovy.json.JsonSlurper().parse(json) as Map<String, Any?>
+    val project = root["project_info"] as Map<String, Any?>
+    val clients = root["client"] as List<Map<String, Any?>>
+    // The file can list several apps: take the one for this package.
+    val client = clients.first {
+        ((it["client_info"] as Map<String, Any?>)["android_client_info"] as Map<String, Any?>)["package_name"] ==
+            "com.example.app"
+    }
+    mapOf(
+        "google_app_id" to (client["client_info"] as Map<String, Any?>)["mobilesdk_app_id"].toString(),
+        "google_api_key" to (client["api_key"] as List<Map<String, Any?>>).first()["current_key"].toString(),
+        "gcm_defaultSenderId" to project["project_number"].toString(),
+        "project_id" to project["project_id"].toString(),
+    )
+}
+
+android {
+    defaultConfig {
+        googleServices.forEach { (name, value) -> resValue("string", name, value) }
+    }
+}`}
+          />
+          <CodeBlock lang="bash" title=".gitignore" code={`app/google-services.json`} />
+        </Step>
+        <Step title="Declare them in the manifest">
+          <CodeBlock
+            lang="xml"
+            title="AndroidManifest.xml"
+            code={`<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+<application>
+    <activity
+        android:name="dev.hyuskui.push.HyuskuiPushActivity"
+        android:exported="true"
+        android:excludeFromRecents="true"
+        android:noHistory="true"
+        android:taskAffinity=""
+        android:theme="@android:style/Theme.Translucent.NoTitleBar">
+        <intent-filter>
+            <action android:name="dev.hyuskui.push.OPEN" />
+            <category android:name="android.intent.category.DEFAULT" />
+        </intent-filter>
+    </activity>
+    <receiver android:name="dev.hyuskui.push.HyuskuiPushReceiver" android:exported="false">
+        <intent-filter>
+            <action android:name="android.intent.action.BOOT_COMPLETED" />
+            <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+        </intent-filter>
+    </receiver>
+    <service android:name="dev.hyuskui.push.HyuskuiFirebase$MessagingService" android:exported="false">
+        <intent-filter>
+            <action android:name="com.google.firebase.MESSAGING_EVENT" />
+        </intent-filter>
+    </service>
+    <meta-data
+        android:name="com.google.firebase.messaging.default_notification_channel_id"
+        android:value="hyuskui.push" />
+</application>`}
+          />
+          <P>
+            Add a white-on-transparent <Code>res/drawable/hyuskui_notification</Code> for the status bar icon; without one
+            Android&apos;s info icon stands in. If you shrink with R8, keep <Code>dev.hyuskui.push.**</Code>: Rust calls it
+            through JNI and <Code>register</Code> finds <Code>HyuskuiFirebase</Code> by name.
+          </P>
+        </Step>
+        <Step title="Test it">
+          <P>
+            Local notifications work on any emulator. FCM needs one with Google Play, plus your config; send with the
+            script on the <Link href="/docs/components/push" className={link}>Push Notifications</Link> page. Scheduled
+            notifications are inexact, so Android may hold one for a few minutes in Doze.
+          </P>
+          <CodeBlock
+            lang="bash"
+            code={`adb shell dumpsys notification | grep -A3 hyuskui.push   # the channel and what's showing
+adb shell cmd notification post -t "Title" tag "Body"      # check the shade works at all`}
+          />
         </Step>
       </Steps>
     </>

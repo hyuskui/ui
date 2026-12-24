@@ -41,6 +41,41 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-24",
+    title: "Push Notifications for iOS and Android",
+    summary:
+      "One Rust API for notifications, straight to Apple APNs and Firebase Cloud Messaging with no push service in between: permission, device tokens, foreground delivery, taps, local notifications, and tapped links opened through deep links.",
+    body: (
+      <>
+        <P>
+          <A href="/docs/components/push">Push Notifications</A> asks permission, gets the device token for your server,
+          hears notifications that arrive while the app is open and the ones people tap, the tap that launched the app
+          included, and schedules local notifications. A tapped notification with a <Code>url</Code> goes through your
+          deep link router, so it can only open screens you allow. Your server talks to APNs and FCM directly; the page
+          has curl and openssl scripts for both that read their keys from the environment.
+        </P>
+        <List
+          items={[
+            <>
+              <A href="/docs/ios/push">iOS</A> uses UNUserNotificationCenter through a small Swift file, which also adds
+              the token callbacks to GPUI&apos;s app delegate. The page covers the <Code>aps-environment</Code>{" "}
+              entitlement, the provisioning profile it needs and testing with <Code>simctl push</Code>.
+            </>,
+            <>
+              <A href="/docs/android/push">Android</A> asks for the Android 13 permission, shows notifications on its own
+              channel and gets an FCM token. It reads your google-services.json without the Google Services plugin, and
+              builds without one, with FCM off.
+            </>,
+            <>
+              Both galleries have a demo: a page that says why before the system prompt, a test notification, one that
+              opens the Deep Links demo, the token with Copy, and what arrived.
+            </>,
+          ]}
+        />
+      </>
+    ),
+  },
+  {
+    date: "2026-12-24",
     title: "Haptics, Share Sheet and Review Prompt for iOS and Android",
     summary:
       "Three native APIs with one Rust call each on iOS and Android: haptics, the system share sheet and the store's review prompt. The iOS and Android sets now play the haptics their platform plays.",

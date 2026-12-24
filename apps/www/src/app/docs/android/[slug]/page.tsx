@@ -92,6 +92,11 @@ export default async function AndroidComponentPage({ params }: PageProps<"/docs/
           <>
             {" "}into your project, along with the link API in <Code>src/ui/deep_links.rs</Code>
           </>
+        ) : item.dependencies.includes("push") ? (
+          <>
+            {" "}into your project, along with the notification API in <Code>src/ui/push.rs</Code> and the link
+            API it opens tapped links with, <Code>src/ui/deep_links.rs</Code>
+          </>
         ) : api ? (
           <>
             {" "}into your project, along with the {api[1]} in <Code>src/ui/{api[0]}.rs</Code>

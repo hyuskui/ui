@@ -240,6 +240,9 @@ fn main() {
     let app = gpui_platform::application();
     // hyuskui:// links and Universal Links, at launch and while running.
     ui::deep_links::listen(&app);
+    // Notification taps, the one that launches the app included.
+    #[cfg(target_os = "ios")]
+    ios::push::listen(&app);
     app.run(|cx: &mut App| {
         load_fonts(cx);
         cx.set_global(Theme::light());
@@ -265,6 +268,13 @@ fn main() {
             ui::share::init(ios::share::ActivitySheet, cx);
             ui::review::init(ios::review::StoreReview, cx);
         }
+        // Notifications through APNs and UNUserNotificationCenter. A tapped notification with a
+        // `url`, such as hyuskui://demo/ios/push, opens it like any deep link.
+        #[cfg(target_os = "ios")]
+        ui::push::init(ios::push::ApplePush::new(), cx);
+        #[cfg(not(target_os = "ios"))]
+        ui::push::init(ui::push::DemoPush::new(), cx);
+        ui::push::open_links(cx).detach();
         #[cfg(target_os = "ios")]
         gpui_platform_ios::ios::set_status_bar_style(gpui_platform_ios::StatusBarContentStyle::Dark);
         // HYUSKUI_DEMO opens one demo at launch, for screenshots; HYUSKUI_DARK starts dark.

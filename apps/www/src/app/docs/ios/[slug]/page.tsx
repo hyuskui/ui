@@ -88,6 +88,11 @@ export default async function IosComponentPage({ params }: PageProps<"/docs/ios/
             {" "}and the shared <Code>src/ios/kit.rs</Code> into your project, along with the theme
             {item.dependencies.includes("icons") ? " and icons" : ""}
           </>
+        ) : item.dependencies.includes("push") ? (
+          <>
+            {" "}into your project, along with the notification API in <Code>src/ui/push.rs</Code> and the link
+            API it opens tapped links with, <Code>src/ui/deep_links.rs</Code>
+          </>
         ) : api ? (
           <>
             {" "}into your project, along with the {api[1]} in <Code>src/ui/{api[0]}.rs</Code>

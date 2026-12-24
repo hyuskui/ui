@@ -33,8 +33,8 @@ fn main() {
         }
     }
 
-    // registry/ios/storekit.rs, qr_scanner.rs, keychain.rs and the device APIs call Apple
-    // frameworks through Swift files; build them for iOS targets only.
+    // registry/ios/storekit.rs, qr_scanner.rs, keychain.rs, push.rs and the device APIs call
+    // Apple frameworks through Swift files; build them for iOS targets only.
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
         build_swift(
             &registry.join("ios/swift/HyuskuiStoreKit.swift"),
@@ -53,6 +53,12 @@ fn main() {
             "HyuskuiKeychain",
             "hyuskui_keychain",
             &["Security", "LocalAuthentication"],
+        );
+        build_swift(
+            &registry.join("ios/swift/HyuskuiPush.swift"),
+            "HyuskuiPush",
+            "hyuskui_push",
+            &["UserNotifications"],
         );
         // The Keychain refuses an app without an application identifier. On a device the
         // provisioning profile brings one; for the gallery's ad-hoc signed Simulator builds, embed

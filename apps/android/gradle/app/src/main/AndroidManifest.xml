@@ -9,6 +9,10 @@
     <!-- registry/android/haptics.rs: the vibrator plays the haptics Android has no feedback
          constant for, such as a warning. Granted at install, never asked. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- registry/android/push.rs: Android 13 and later ask before showing notifications, and
+         scheduled notifications are set again after a reboot. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- Back reaches GPUI as a key press, so a sheet or dialog can close on it: on API 36 that
          needs predictive back turned off. -->
@@ -64,6 +68,39 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode|density|locale|layoutDirection|fontScale"
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- registry/android/push.rs: taps land here, never on screen, and go on to GPUI. FCM
+             notifications sent with click_action "dev.hyuskui.push.OPEN" open it too. -->
+        <activity
+            android:name="dev.hyuskui.push.HyuskuiPushActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="dev.hyuskui.push.OPEN" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+        <receiver android:name="dev.hyuskui.push.HyuskuiPushReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <service android:name="dev.hyuskui.push.HyuskuiFirebase$MessagingService" android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <!-- FCM notifications shown by the system while the app is in the background use the
+             same channel as the app's own. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="hyuskui.push" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/hyuskui_notification" />
         <activity
             android:name="dev.gpui.mobile.GpuiPathPicker"
             android:exported="false"

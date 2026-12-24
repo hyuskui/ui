@@ -9,6 +9,35 @@ val gpuiMobile = file(
         ?: error("Pass -PgpuiMobileDir=<gpui-mobile checkout>; run-emulator.sh does this."),
 )
 
+// registry/android/push.rs: Firebase starts itself from four string resources. They come from your
+// Firebase project's google-services.json, read here without the google-services plugin: put it at
+// app/google-services.json (git ignores it) or pass -PgoogleServicesJson=<path>. Without one the
+// app builds with FCM off, and local notifications still work.
+val googleServices: Map<String, String> = run {
+    val path = providers.gradleProperty("googleServicesJson").orNull
+    val json = if (path != null) file(path) else file("google-services.json")
+    if (!json.exists()) {
+        logger.lifecycle("FCM is off: no google-services.json (app/google-services.json or -PgoogleServicesJson).")
+        return@run emptyMap()
+    }
+    @Suppress("UNCHECKED_CAST")
+    val root = groovy.json.JsonSlurper().parse(json) as Map<String, Any?>
+    val project = root["project_info"] as Map<String, Any?>
+    val clients = root["client"] as List<Map<String, Any?>>
+    val packageOf = { c: Map<String, Any?> ->
+        ((c["client_info"] as Map<String, Any?>)["android_client_info"] as Map<String, Any?>)["package_name"]
+    }
+    // The client for this app's package, as the plugin picks it.
+    val client = clients.firstOrNull { packageOf(it) == "com.hyuskui.gallery" } ?: clients.first()
+    val keys = client["api_key"] as List<Map<String, Any?>>
+    mapOf(
+        "google_app_id" to (client["client_info"] as Map<String, Any?>)["mobilesdk_app_id"].toString(),
+        "google_api_key" to keys.first()["current_key"].toString(),
+        "gcm_defaultSenderId" to project["project_number"].toString(),
+        "project_id" to project["project_id"].toString(),
+    )
+}
+
 android {
     namespace = "com.hyuskui.gallery"
     compileSdk = 36
@@ -20,6 +49,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         ndk { abiFilters += listOf("arm64-v8a") }
+        googleServices.forEach { (name, value) -> resValue("string", name, value) }
     }
 
     sourceSets {
@@ -27,7 +57,7 @@ android {
             jniLibs.srcDirs("src/main/jniLibs")
             java.srcDir(File(gpuiMobile, "src/android/java"))
             // The Java helpers of registry/android/play_billing.rs, qr_scanner.rs, deep_links.rs,
-            // keystore.rs, haptics.rs, share.rs and review.rs.
+            // keystore.rs, haptics.rs, share.rs, review.rs and push.rs.
             java.srcDir("../../../../registry/android/java")
         }
     }
@@ -36,6 +66,9 @@ android {
         sourceCompatibility = JavaVersion.VERSION_1_8
         targetCompatibility = JavaVersion.VERSION_1_8
     }
+
+    // The Firebase config above arrives as resValue strings.
+    buildFeatures { resValues = true }
 
     lint { abortOnError = false }
 }
@@ -56,4 +89,7 @@ dependencies {
     implementation("androidx.core:core:1.13.1")
     // Google Play's In-App Review card, for registry/android/review.rs.
     implementation("com.google.android.play:review:2.0.2")
+    // Firebase Cloud Messaging, for registry/android/push.rs (HyuskuiFirebase.java). Its manifest
+    // adds the INTERNET and WAKE_LOCK permissions.
+    implementation("com.google.firebase:firebase-messaging:26.0.3")
 }
