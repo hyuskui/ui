@@ -31,3 +31,9 @@ android_logger = "0.15"
 android-activity = { version = "0.6.1", features = ["native-activity"] }
 # registry/android/play_billing.rs calls its Java helper through JNI, the version gpui-mobile uses.
 jni = "0.22"
+
+# With debug assertions, wgpu names every Vulkan object, and the Android emulator's Vulkan driver
+# crashes doing it (SIGSEGV in vk_common_SetDebugUtilsObjectNameEXT at startup). Building wgpu-types
+# without them keeps debug builds running there.
+[profile.dev.package.wgpu-types]
+debug-assertions = false

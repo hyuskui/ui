@@ -41,6 +41,21 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-24",
+    title: "Debug builds of the Android gallery run on the emulator",
+    summary:
+      "Debug builds of the Android gallery no longer crash at launch on the Android emulator, so run-emulator.sh works without RELEASE=1.",
+    body: (
+      <P>
+        With debug assertions on, wgpu names every Vulkan object, and the Android emulator&apos;s Vulkan driver crashed
+        doing it as the gallery started. <Code>apps/android/Cargo.toml</Code> now builds <Code>wgpu-types</Code>{" "}
+        without debug assertions, so debug builds run there and <Code>./run-emulator.sh</Code> works without{" "}
+        <Code>RELEASE=1</Code>. Copy the same profile override into your own app if its debug builds crash on the
+        emulator.
+      </P>
+    ),
+  },
+  {
+    date: "2026-12-24",
     title: "No black screen when the Android gallery opens",
     summary:
       "The Android gallery now goes straight from the splash screen to its first screen, without the black window it showed while the GPU renderer started.",

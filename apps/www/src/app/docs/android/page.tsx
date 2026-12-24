@@ -151,10 +151,12 @@ fn android_main(app: android_activity::AndroidApp) {
         <Code>apps/android</Code> runs every demo on a phone or the Android Emulator, the Android set first. Start an
         emulator, then:
       </P>
-      <InlineCommand command="RELEASE=1 apps/android/run-emulator.sh android/list" />
+      <InlineCommand command="apps/android/run-emulator.sh android/list" />
       <P>
-        Use release builds on the emulator: in debug, wgpu&apos;s Vulkan debug labels crash the emulator&apos;s software
-        renderer. <Code>DARK=1</Code> opens the dark theme.
+        That&apos;s a debug build. With debug assertions, wgpu names every Vulkan object and the emulator&apos;s Vulkan
+        driver crashes doing it, so <Code>apps/android/Cargo.toml</Code> builds <Code>wgpu-types</Code> without them.
+        Add the same <Code>[profile.dev.package.wgpu-types]</Code> override to your own app. <Code>RELEASE=1</Code>{" "}
+        builds in release and <Code>DARK=1</Code> opens the dark theme.
       </P>
 
       <H2>Status</H2>
