@@ -81,39 +81,57 @@ trap 'kill "$sync_pid" 2>/dev/null || true; wait "$sync_pid" || true; rm -rf "$c
 # port, before dx starts and while the app runs, and stop if anything does.
 port="${DX_PORT:-8080}"
 app=com.hyuskui.gallery.dev
-# The uids listening on $port on the device.
+# The uids listening on $port on the device. Fails, rather than printing nothing, when it can't
+# read the device's socket tables.
 port_listeners() {
-  "$adb" shell cat /proc/net/tcp /proc/net/tcp6 |
-    awk -v port="$(printf ':%04X' "$port")" '$4 == "0A" && substr($2, length($2) - 4) == port { print $8 }' |
-    sort -u
+  local tables
+  tables="$("$adb" shell 'cat /proc/net/tcp && { [ ! -e /proc/net/tcp6 ] || cat /proc/net/tcp6; }')" || return 1
+  [[ "$tables" == *local_address* ]] || return 1
+  awk -v port="$(printf ':%04X' "$port")" '$4 == "0A" && substr($2, length($2) - 4) == port { print $8 }' \
+    <<<"$tables" | sort -u
 }
 reversed() { "$adb" reverse --list | grep -q " tcp:$port tcp:$port\$"; }
+stop_dx() { pkill -TERM -P $$ -f "serve --hot-patch" || true; }
 # A reverse left by an earlier dx would pass for ours; dx sets up its own.
 "$adb" reverse --remove "tcp:$port" >/dev/null 2>&1 || true
-"$adb" shell am force-stop "$app"
-if [[ -n "$(port_listeners)" ]]; then
-  echo "Something on the device already listens on port $port (uid $(port_listeners | paste -sd ' ' -))." >&2
+"$adb" shell am force-stop "$app" || true
+if ! listeners="$(port_listeners)"; then
+  echo "Can't check which apps listen on port $port on the device, so not starting." >&2
+  exit 1
+fi
+if [[ -n "$listeners" ]]; then
+  echo "Something on the device already listens on port $port (uid $(paste -sd ' ' - <<<"$listeners"))." >&2
   echo "It could send the app code to run. Stop it, or pick another port with DX_PORT=<port>." >&2
   exit 1
 fi
 (
-  trap 'exit 0' TERM
+  # If this guard stops for any reason but the script ending, stop dx with it.
+  finished=
+  trap 'finished=1; exit 0' TERM
+  trap '[[ -n "$finished" ]] || stop_dx' EXIT
   while kill -0 $$ 2>/dev/null; do
-    listeners="$(port_listeners)"
     problem=
-    if [[ -n "$listeners" && "$listeners" != 2000 ]]; then
+    listeners=
+    for _ in 1 2 3; do
+      if listeners="$(port_listeners)"; then problem=; break; fi
+      problem="the device's listening ports can't be read"
+      sleep 1
+    done
+    if [[ -z "$problem" && -n "$listeners" && "$listeners" != 2000 ]]; then
       problem="an app (uid $(paste -sd ' ' - <<<"$listeners")) listens on device port $port"
-    elif [[ -n "$("$adb" shell pidof "$app")" ]] && ! reversed; then
+    elif [[ -z "$problem" && -n "$("$adb" shell pidof "$app" || true)" ]] && ! reversed; then
       problem="the app is running but dx's adb reverse for port $port isn't in place"
     fi
     if [[ -n "$problem" ]]; then
       echo "Stopping: $problem. The app could load code from it." >&2
-      "$adb" shell am force-stop "$app"
-      pkill -TERM -P $$ -f "serve --hot-patch" || true
+      "$adb" shell am force-stop "$app" || true
+      stop_dx
+      finished=1
       exit 0
     fi
     sleep 1
   done
+  finished=1
 ) &
 guard_pid=$!
 trap 'kill "$sync_pid" "$guard_pid" 2>/dev/null || true; wait "$sync_pid" "$guard_pid" || true; rm -rf "$copy"' EXIT
