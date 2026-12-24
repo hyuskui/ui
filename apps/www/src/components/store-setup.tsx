@@ -342,6 +342,63 @@ curl -sS --fail-with-body "https://fcm.googleapis.com/v1/projects/$project/messa
   -H "content-type: application/json" \\
   -d "{\\"message\\":{\\"token\\":\\"$token\\",\\"data\\":$data,\\"android\\":{\\"priority\\":\\"high\\"}}}"`;
 
+/** Every haptic in the haptics API and what each platform plays for it: the Android constant on
+ * Android 14 and later, then what older versions get instead. */
+const HAPTICS: [call: string, use: string, ios: string, android: string, older?: string][] = [
+  ["impact(Impact::Light)", "A small piece clicks into place", "Impact .light", "CONTEXT_CLICK"],
+  ["impact(Impact::Medium)", "A card snaps to a slot", "Impact .medium", "VIRTUAL_KEY"],
+  ["impact(Impact::Heavy)", "Something large lands", "Impact .heavy", "LONG_PRESS"],
+  ["impact(Impact::Soft)", "A cushioned, spread-out bump", "Impact .soft", "CLOCK_TICK"],
+  ["impact(Impact::Rigid)", "A short, hard knock", "Impact .rigid", "KEYBOARD_RELEASE", "KEYBOARD_TAP before 8.1"],
+  ["selection()", "A picker, segment or stepper moved a step", "Selection", "SEGMENT_TICK", "CLOCK_TICK before 14"],
+  ["notification(Notification::Success)", "A task finished, such as a payment", "Notification .success", "CONFIRM", "A click vibration before 11"],
+  ["notification(Notification::Warning)", "Something needs attention", "Notification .warning", "A heavy click vibration"],
+  ["notification(Notification::Error)", "A task failed", "Notification .error", "REJECT", "A double click vibration before 11"],
+  ["toggle(true)", "A switch turned on", "Impact .light, as UISwitch", "TOGGLE_ON", "CONTEXT_CLICK before 14"],
+  ["toggle(false)", "A switch turned off", "Impact .light, as UISwitch", "TOGGLE_OFF", "CONTEXT_CLICK before 14"],
+  ["threshold(true)", "A drag passed the point where letting go acts", "Impact .medium", "GESTURE_THRESHOLD_ACTIVATE", "CONTEXT_CLICK before 14"],
+  ["threshold(false)", "The drag backed out of it", "Impact .light", "GESTURE_THRESHOLD_DEACTIVATE", "CLOCK_TICK before 14"],
+];
+
+function HapticsTable() {
+  return (
+    <>
+      <H2>Every haptic</H2>
+      <P>
+        Thirteen in all. Each function plays one, or pass any <Code>Feedback</Code> to <Code>haptics::play</Code>. On iOS
+        they play UIKit&apos;s impact, selection and notification feedback generators; on Android, haptic feedback
+        constants, and vibrations (which need the <Code>VIBRATE</Code> permission) where none fits.
+      </P>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-[14px] leading-6">
+          <thead>
+            <tr className="border-b">
+              <th className="py-2 pr-4 font-medium">Haptic</th>
+              <th className="py-2 pr-4 font-medium">iOS</th>
+              <th className="py-2 font-medium">Android</th>
+            </tr>
+          </thead>
+          <tbody className="align-top">
+            {HAPTICS.map(([call, use, ios, android, older]) => (
+              <tr key={call} className="border-b">
+                <td className="py-2 pr-4">
+                  <Code>{call}</Code>
+                  <div className="text-muted-foreground">{use}</div>
+                </td>
+                <td className="py-2 pr-4">{ios}</td>
+                <td className="py-2">
+                  {/^[A-Z_]+$/.test(android) ? <Code>{android}</Code> : android}
+                  {older && <div className="text-muted-foreground">{older}</div>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
 const SETUP: Record<string, React.ReactNode> = {
   payments: (
     <>
@@ -1746,6 +1803,7 @@ haptics::impact(Impact::Medium, cx);              // a card snapped into place
 haptics::selection(cx);                           // a picker moved a step
 haptics::notification(Notification::Success, cx); // the payment went through`}
       />
+      <HapticsTable />
       <P>
         Without a backend every call does nothing, so desktop and web builds can share the code. The iOS set plays what
         UIKit plays: a light tap as a switch flips, a tick when a segmented control or stepper changes, a bump when a swipe
@@ -1866,6 +1924,7 @@ crate::ui::review::request_review(cx).detach();`}
           </P>
         </Step>
       </Steps>
+      <HapticsTable />
     </>
   ),
 
@@ -1940,7 +1999,7 @@ crate::ui::review::request_review(cx).detach();`}
             Most haptics play through <Code>View.performHapticFeedback</Code>, which needs no permission and follows the
             Touch feedback setting. A warning, and success or error before Android 11, have no haptic feedback constant and
             use the vibrator&apos;s predefined effects, which need <Code>VIBRATE</Code>. It&apos;s granted at install; without
-            it those play a plain click.
+            it success plays a click, and warning or error a long press.
           </P>
           <CodeBlock lang="xml" title="AndroidManifest.xml" code={`<uses-permission android:name="android.permission.VIBRATE" />`} />
         </Step>
@@ -1958,7 +2017,7 @@ crate::ui::review::request_review(cx).detach();`}
             <Code>CONFIRM</Code>, error <Code>REJECT</Code>, a switch <Code>TOGGLE_ON</Code> or <Code>TOGGLE_OFF</Code>, and
             a swipe&apos;s action point <Code>GESTURE_THRESHOLD_ACTIVATE</Code>. Impacts use the nearest clicks:{" "}
             <Code>CONTEXT_CLICK</Code>, <Code>VIRTUAL_KEY</Code>, <Code>LONG_PRESS</Code>. Older versions fall back to the
-            closest constant they have.
+            closest constant, or a vibration for success and error before Android 11.
           </P>
         </Step>
         <Step title="Test it">
@@ -1968,6 +2027,7 @@ crate::ui::review::request_review(cx).detach();`}
           </P>
         </Step>
       </Steps>
+      <HapticsTable />
     </>
   ),
 

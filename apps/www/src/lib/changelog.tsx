@@ -78,8 +78,8 @@ export const changelog: ChangelogEntry[] = [
         <P>
           <A href="/docs/components/haptics">Haptics</A> had no preview and never said which haptics there are. It now
           opens with all thirteen: five impacts, selection, success, warning and error, a switch turning on and off, and
-          a drag passing or backing out of its action point. Each draws its taps, the strongest tallest, since a
-          browser can&apos;t play them; in an app the iOS or Android backend does.
+          a drag passing or backing out of its action point. Each draws its taps, the strongest tallest, since the
+          preview has no haptics backend; in an app the iOS or Android backend plays them.
         </P>
         <P>
           A table on the Haptics, <A href="/docs/ios/haptics">iOS</A> and <A href="/docs/android/haptics">Android</A>{" "}
