@@ -45,6 +45,12 @@ pub fn run(path: Option<&Path>, options: &Options) -> Result<()> {
         println!("Nothing to clean: {} doesn't exist yet.", target.display());
         return Ok(());
     }
+    if !is_cargo_target(&target) {
+        bail!(
+            "{} has no CACHEDIR.TAG from cargo, so clean won't delete anything in it",
+            target.display()
+        );
+    }
     let builds = builds(&target);
     let total: u64 = builds.iter().map(|b| b.bytes).sum::<u64>() + size(&target.join("hyuskui"));
     let removals = plan(&target, &builds, options, SystemTime::now());
@@ -111,32 +117,20 @@ fn target_dir(path: Option<&Path>) -> Result<PathBuf> {
             String::from_utf8_lossy(&output.stderr).trim()
         );
     }
-    json_string(&String::from_utf8_lossy(&output.stdout), "target_directory")
-        .map(PathBuf::from)
-        .context("cargo metadata didn't say where the target directory is")
+    target_directory(&output.stdout).context("cargo metadata didn't say where the target directory is")
 }
 
-/// A top-level string field of cargo's JSON, without a JSON parser in this crate.
-fn json_string(json: &str, key: &str) -> Option<String> {
-    let start = json.find(&format!("\"{key}\":\""))? + key.len() + 4;
-    let mut out = String::new();
-    let mut chars = json[start..].chars();
-    while let Some(c) = chars.next() {
-        match c {
-            '"' => return Some(out),
-            '\\' => match chars.next()? {
-                'n' => out.push('\n'),
-                't' => out.push('\t'),
-                'u' => {
-                    let hex: String = chars.by_ref().take(4).collect();
-                    out.push(char::from_u32(u32::from_str_radix(&hex, 16).ok()?)?);
-                }
-                other => out.push(other),
-            },
-            c => out.push(c),
-        }
-    }
-    None
+/// The root object's `target_directory`. Only the root: package metadata, which any Cargo.toml can
+/// fill, may hold a key of the same name.
+fn target_directory(json: &[u8]) -> Option<PathBuf> {
+    let value: serde_json::Value = serde_json::from_slice(json).ok()?;
+    value.get("target_directory")?.as_str().map(PathBuf::from)
+}
+
+/// Cargo writes this tag into every target directory it creates; clean deletes nothing without it.
+fn is_cargo_target(dir: &Path) -> bool {
+    std::fs::read_to_string(dir.join("CACHEDIR.TAG"))
+        .is_ok_and(|tag| tag.starts_with("Signature: 8a477f597d28d172789f06886806bc55"))
 }
 
 /// Every profile directory under the target directory: `target/<profile>` and
@@ -377,12 +371,25 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_target_directory_out_of_cargo_metadata() {
-        let json = r#"{"packages":[],"target_directory":"C:\\Users\\me\\app \"x\"\\target","version":1}"#;
+    fn reads_only_the_root_target_directory() {
+        let json = br#"{"packages":[{"metadata":{"x":{"target_directory":"/home/me"}}}],"target_directory":"/app/target","version":1}"#;
+        assert_eq!(target_directory(json), Some(PathBuf::from("/app/target")));
         assert_eq!(
-            json_string(json, "target_directory").unwrap(),
-            r#"C:\Users\me\app "x"\target"#
+            target_directory(br#"{"packages":[{"metadata":{"target_directory":"/home/me"}}]}"#),
+            None
         );
-        assert_eq!(json_string(json, "workspace_root"), None);
+    }
+
+    #[test]
+    fn deletes_only_in_a_directory_cargo_tagged() {
+        let dir = Dir(std::env::temp_dir().join(format!("hyuskui-clean-tag-{}", std::process::id())));
+        fs::create_dir_all(&dir.0).unwrap();
+        assert!(!is_cargo_target(&dir.0));
+        fs::write(
+            dir.0.join("CACHEDIR.TAG"),
+            "Signature: 8a477f597d28d172789f06886806bc55\n# cargo",
+        )
+        .unwrap();
+        assert!(is_cargo_target(&dir.0));
     }
 }
