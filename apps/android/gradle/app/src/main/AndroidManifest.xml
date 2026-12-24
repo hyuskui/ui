@@ -27,6 +27,31 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- registry/android/deep_links.rs: links arrive here, never on screen, and go on to GPUI.
+             hyuskui://demo/android/paywall opens that demo; so does
+             https://ui.hyuskui.com/demo/android/paywall once the domain's assetlinks.json names
+             this app's signing key. -->
+        <activity
+            android:name="dev.hyuskui.links.HyuskuiLinkActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="hyuskui" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="ui.hyuskui.com" />
+                <data android:pathPrefix="/demo/" />
+            </intent-filter>
+        </activity>
         <activity
             android:name="dev.gpui.mobile.GpuiPathPicker"
             android:exported="false"

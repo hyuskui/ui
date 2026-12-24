@@ -26,7 +26,7 @@ android {
         getByName("main") {
             jniLibs.srcDirs("src/main/jniLibs")
             java.srcDir(File(gpuiMobile, "src/android/java"))
-            // The Java helpers of registry/android/play_billing.rs and qr_scanner.rs.
+            // The Java helpers of registry/android/play_billing.rs, qr_scanner.rs and deep_links.rs.
             java.srcDir("../../../../registry/android/java")
         }
     }

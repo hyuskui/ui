@@ -18,6 +18,18 @@
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<!-- registry/ui/deep_links.rs: hyuskui://demo/ios/paywall opens that demo. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.hyuskui.gallery</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>hyuskui</string>
+			</array>
+		</dict>
+	</array>
 	<!-- registry/ios/qr_scanner.rs: iOS shows this in its camera prompt. -->
 	<key>NSCameraUsageDescription</key>
 	<string>The camera is used only to read QR codes. Nothing is recorded or saved.</string>

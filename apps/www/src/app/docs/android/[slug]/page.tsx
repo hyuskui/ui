@@ -87,6 +87,10 @@ export default async function AndroidComponentPage({ params }: PageProps<"/docs/
             {" "}and the shared <Code>src/android/kit.rs</Code> into your project, along with the theme
             {item.dependencies.includes("icons") ? " and icons" : ""}
           </>
+        ) : item.dependencies.includes("deep_links") ? (
+          <>
+            {" "}into your project, along with the link API in <Code>src/ui/deep_links.rs</Code>
+          </>
         ) : (
           <>
             {" "}into your project, along with the purchase API in <Code>src/ui/payments.rs</Code>

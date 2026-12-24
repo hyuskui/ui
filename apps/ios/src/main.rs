@@ -5,8 +5,9 @@ include!(concat!(env!("OUT_DIR"), "/registry.rs"));
 
 use std::borrow::Cow;
 
-use gpui::{AnyElement, AnyView, App, Context, Render, Window, WindowOptions, div, prelude::*, px};
+use gpui::{AnyElement, AnyView, App, Context, Render, Subscription, Window, WindowOptions, div, prelude::*, px};
 use theme::{ActiveTheme, Theme};
+use ui::deep_links::Router;
 
 /// Wraps a stateless demo function in a view, as apps/previews does.
 struct Stateless(Box<dyn Fn(&mut Window, &mut App) -> AnyElement>);
@@ -26,6 +27,20 @@ struct Gallery {
     dark: bool,
     /// Launched straight into a demo for a screenshot: no way back to the list.
     chromeless: bool,
+    _links: Subscription,
+}
+
+/// The gallery's links: `hyuskui://demo/ios/paywall` and `https://ui.hyuskui.com/demo/ios/paywall`
+/// open that demo. Only names in DEMOS get through.
+fn links() -> Router<&'static str> {
+    let known = |name: String| DEMOS.iter().copied().find(|demo| *demo == name);
+    Router::new()
+        .scheme("hyuskui")
+        .domain("ui.hyuskui.com")
+        .route("/demo/:set/:name", move |p| {
+            known(format!("{}/{}", p.get("set")?, p.get("name")?))
+        })
+        .route("/demo/:name", move |p| known(p.get("name")?.to_string()))
 }
 
 impl Gallery {
@@ -222,7 +237,10 @@ fn main() {
     if log::set_logger(&PrintLog).is_ok() {
         log::set_max_level(log::LevelFilter::Info);
     }
-    gpui_platform::application().run(|cx| {
+    let app = gpui_platform::application();
+    // hyuskui:// links and Universal Links, at launch and while running.
+    ui::deep_links::listen(&app);
+    app.run(|cx: &mut App| {
         load_fonts(cx);
         cx.set_global(Theme::light());
         // The gallery sells through the demo store; a real app installs StoreKit, Play Billing or Stripe.
@@ -241,11 +259,24 @@ fn main() {
         let start = std::env::var("HYUSKUI_DEMO").ok().filter(|s| !s.is_empty());
         let dark = std::env::var("HYUSKUI_DARK").is_ok_and(|s| !s.is_empty());
         cx.open_window(WindowOptions::default(), move |_, cx| {
-            cx.new(|cx| {
+            cx.new(|cx: &mut Context<Gallery>| {
+                // A link opens its demo, cold or warm; anything else is left alone.
+                let router = links();
+                let gallery = cx.entity().downgrade();
+                let links = ui::deep_links::on_open_url(cx, move |url, cx: &mut App| match router.resolve(url) {
+                    Ok(name) => {
+                        let _ = gallery.update(cx, |gallery, cx| {
+                            gallery.chromeless = false;
+                            gallery.open(name, cx);
+                        });
+                    }
+                    Err(rejected) => eprintln!("deep link not opened: {rejected:?}"),
+                });
                 let mut gallery = Gallery {
                     open: None,
                     dark: false,
                     chromeless: start.is_some(),
+                    _links: links,
                 };
                 if dark {
                     gallery.set_dark(true, cx);

@@ -7,9 +7,11 @@ include!(concat!(env!("OUT_DIR"), "/registry.rs"));
 use std::borrow::Cow;
 
 use gpui::{
-    AnyElement, AnyView, App, Context, FocusHandle, KeyDownEvent, Render, Window, WindowOptions, div, prelude::*, px,
+    AnyElement, AnyView, App, Context, FocusHandle, KeyDownEvent, Render, Subscription, Window, WindowOptions, div,
+    prelude::*, px,
 };
 use theme::{ActiveTheme, Theme};
+use ui::deep_links::Router;
 
 /// Wraps a stateless demo function in a view, as apps/previews does.
 struct Stateless(Box<dyn Fn(&mut Window, &mut App) -> AnyElement>);
@@ -32,6 +34,20 @@ struct Gallery {
     /// Holds keyboard focus so Back from a demo returns to the list. Sheets and dialogs take focus
     /// while open and hand it back here.
     focus: FocusHandle,
+    _links: Subscription,
+}
+
+/// The gallery's links: `hyuskui://demo/android/paywall` and
+/// `https://ui.hyuskui.com/demo/android/paywall` open that demo. Only names in DEMOS get through.
+fn links() -> Router<&'static str> {
+    let known = |name: String| DEMOS.iter().copied().find(|demo| *demo == name);
+    Router::new()
+        .scheme("hyuskui")
+        .domain("ui.hyuskui.com")
+        .route("/demo/:set/:name", move |p| {
+            known(format!("{}/{}", p.get("set")?, p.get("name")?))
+        })
+        .route("/demo/:name", move |p| known(p.get("name")?.to_string()))
 }
 
 impl Gallery {
@@ -250,15 +266,34 @@ fn open_gallery(cx: &mut App, start: Option<String>, dark: bool) {
     #[cfg(not(target_os = "android"))]
     ui::payments::init(ui::payments::DemoStore::new(), cx);
     set_system_bars(false);
+    // hyuskui:// links and App Links, at launch and while running.
+    #[cfg(target_os = "android")]
+    android::deep_links::listen(cx);
     cx.open_window(WindowOptions::default(), move |window, cx| {
-        cx.new(|cx| {
+        cx.new(|cx: &mut Context<Gallery>| {
             let focus = cx.focus_handle();
             window.focus(&focus, cx);
+            // A link opens its demo, cold or warm; anything else is left alone.
+            let router = links();
+            let gallery = cx.entity().downgrade();
+            let (handle, root_focus) = (window.window_handle(), focus.clone());
+            let links = ui::deep_links::on_open_url(cx, move |url, cx: &mut App| match router.resolve(url) {
+                Ok(name) => {
+                    let _ = gallery.update(cx, |gallery, cx| {
+                        gallery.chromeless = false;
+                        gallery.open(name, cx);
+                    });
+                    // The demo it replaced may have held focus; Back must still reach the gallery.
+                    let _ = handle.update(cx, |_, window, cx| window.focus(&root_focus, cx));
+                }
+                Err(rejected) => log::info!("deep link not opened: {rejected:?}"),
+            });
             let mut gallery = Gallery {
                 open: None,
                 dark: false,
                 chromeless: start.is_some(),
                 focus,
+                _links: links,
             };
             if dark {
                 gallery.set_dark(true, cx);

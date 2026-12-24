@@ -41,6 +41,44 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-24",
+    title: "Deep Links for iOS and Android",
+    summary:
+      "Open the app on a screen from a link: custom schemes, iOS Universal Links and Android App Links through one Rust callback, with a router that turns down links it wasn't told about.",
+    body: (
+      <>
+        <P>
+          <A href="/docs/components/deep-links">Deep Links</A> hands every link the app is opened with to one callback,
+          the link that launched it included: <Code>myapp://product/42</Code>, or an <Code>https://</Code> address on your
+          domain. A <Code>Router</Code> matches paths such as <Code>/product/:id</Code> and takes only the schemes,
+          domains and paths you list. It decodes each segment once and turns down anything it doesn&apos;t expect: an
+          encoded slash, a <Code>..</Code>, a port or user name, plain <Code>http:</Code>.
+        </P>
+        <List
+          items={[
+            <>
+              iOS needs no native code: GPUI&apos;s iOS platform already passes on the scene&apos;s links. The page covers
+              the Info.plist scheme, the Associated Domains entitlement and the apple-app-site-association file.
+            </>,
+            <>
+              <A href="/docs/android/deep-links">Android</A> receives links in a small activity that never shows a window,
+              so it works with any GPUI activity. The page covers the intent filters, assetlinks.json and checking
+              verification with <Code>pm get-app-links</Code>.
+            </>,
+            <>
+              Both galleries open a demo from a link, such as <Code>hyuskui://demo/ios/paywall</Code>. The Deep Links demo
+              pushes a product page onto the navigation stack, with Back leading to the shop.
+            </>,
+            <>
+              <A href="/docs/ios/nav-stack">Navigation Stack</A> gains <Code>push_from_root</Code>, for a page
+              that should sit straight above the first one.
+            </>,
+          ]}
+        />
+      </>
+    ),
+  },
+  {
+    date: "2026-12-24",
     title: "QR Scanner for iOS and Android",
     summary:
       "A camera view that reads QR codes, for the iOS and Android sets. The brackets snap to the code and a sheet says what it reads, naming an Ethereum address as one.",

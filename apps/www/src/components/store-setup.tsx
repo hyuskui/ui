@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { CodeBlock } from "@/components/code-block";
-import { Code, H2, P, Step, Steps } from "@/components/docs-page";
+import { Code, H2, H3, P, Step, Steps } from "@/components/docs-page";
 
 type File = { path: string; content: string };
 
@@ -26,7 +26,7 @@ export function hasSetup(name: string) {
 
 /**
  * Setup for the pieces that need more than the copied Rust: the purchase API, the three store
- * backends and the QR scanners' native camera code. The stores have nothing to look at, so their
+ * backends, the QR scanners' native camera code and deep links' platform files. The stores have nothing to look at, so their
  * pages show these steps and every file in place of a live preview.
  */
 export function StoreSetup({ name, files }: { name: string; files: File[] }) {
@@ -237,6 +237,329 @@ crate::ui::payments::init(DemoStore::new(), cx);`}
         The stores: <Link href="/docs/ios/storekit" className={link}>StoreKit</Link>,{" "}
         <Link href="/docs/android/play-billing" className={link}>Play Billing</Link> and{" "}
         <Link href="/docs/components/stripe-checkout" className={link}>Stripe Checkout</Link>.
+      </P>
+    </>
+  ),
+
+  deep_links: (
+    <>
+      <H2>Two kinds of link</H2>
+      <P>
+        A <strong>custom scheme</strong> such as <Code>myapp://product/42</Code> needs no website and works the moment the
+        app is installed, which makes it right for links between your own apps, QR codes and testing. Nothing stops
+        another app from registering the same scheme, though, so treat whatever it carries as public.
+      </P>
+      <P>
+        A <strong>Universal Link</strong> (iOS) or <strong>App Link</strong> (Android) is an ordinary{" "}
+        <Code>https://example.com/product/42</Code> address. The system opens your app for it only after your domain
+        vouches for the app in a file you host, so no other app can claim it, and the same link opens your website on a
+        device without the app. Use these for links people share.
+      </P>
+      <P>
+        Both arrive the same way. For a custom scheme the host counts as the first path segment, so{" "}
+        <Code>myapp://product/42</Code> and <Code>https://example.com/product/42</Code> reach the same route.
+      </P>
+
+      <H2>Usage</H2>
+      <CodeBlock
+        code={`enum Screen { Product(u32), Settings }
+
+fn router() -> Router<Screen> {
+    Router::new()
+        .scheme("myapp")
+        .domain("example.com")
+        // Check every value: a link can say anything.
+        .route("/product/:id", |p| p.get("id")?.parse().ok().map(Screen::Product))
+        .route("/settings", |_| Some(Screen::Settings))
+}
+
+fn main() {
+    let app = gpui_platform::application();
+    // iOS and macOS: before run, so the link that launches the app isn't missed.
+    crate::ui::deep_links::listen(&app);
+    app.run(|cx| {
+        // Android: crate::android::deep_links::listen(cx);
+        let router = router();
+        crate::ui::deep_links::on_open_url(cx, move |url, cx| match router.resolve(url) {
+            Ok(screen) => { /* show it */ }
+            Err(_) => { /* stay where you are */ }
+        })
+        .detach();
+        // ...open the window
+    });
+}`}
+      />
+      <P>
+        Every link reaches <Code>on_open_url</Code> exactly once, the one that launched the app included; links that
+        arrive before anything subscribes wait for the first subscriber. <Code>initial_url(cx)</Code> tells you which
+        link launched the app, for deciding whether to skip an intro, not for navigating again.{" "}
+        <Code>open(url, cx)</Code> sends a link through the same path from inside the app: a scanned QR code, a push
+        notification or a test.
+      </P>
+
+      <H2>Links are untrusted input</H2>
+      <P>
+        Any web page, app or QR code can open your app with any link, and on Android any app can send one straight to
+        the activity whatever its intent filters say. So:
+      </P>
+      <ul className="ml-6 flex list-disc flex-col gap-2 leading-7 text-foreground/90">
+        <li>
+          Route through a <Code>Router</Code>. It takes only the schemes and exact domains you list (never{" "}
+          <Code>http:</Code>), refuses user names, ports and URLs over 2,048 characters, splits the path before
+          decoding each segment once, and turns down bad escapes, an encoded <Code>/</Code> or <Code>\</Code>, control
+          characters and <Code>.</Code> or <Code>..</Code> segments. Unknown paths go nowhere.
+        </li>
+        <li>
+          Check each value in the route&apos;s handler: parse ids, look names up in a list you own, and return{" "}
+          <Code>None</Code> for anything else.
+        </li>
+        <li>
+          A link only shows a screen. It never buys, sends, deletes or confirms anything; the person does that on the
+          screen it opens.
+        </li>
+        <li>
+          Never put a token, password or one-time code in a custom-scheme link, where another app could receive it.
+        </li>
+        <li>Don&apos;t log whole URLs; they can hold personal details.</li>
+      </ul>
+
+      <H2>iOS</H2>
+      <P>
+        GPUI&apos;s iOS platform already passes the scene&apos;s URL events to <Code>listen</Code>: a scheme link at launch
+        or while running, and a Universal Link&apos;s browsing activity. No Swift is needed.
+      </P>
+      <Steps>
+        <Step title="Register the scheme in Info.plist">
+          <CodeBlock
+            lang="xml"
+            title="Info.plist"
+            code={`<key>CFBundleURLTypes</key>
+<array>
+    <dict>
+        <key>CFBundleURLName</key>
+        <string>com.example.app</string>
+        <key>CFBundleURLSchemes</key>
+        <array>
+            <string>myapp</string>
+        </array>
+    </dict>
+</array>`}
+          />
+        </Step>
+        <Step title="Add the Associated Domains entitlement">
+          <P>
+            Turn on Associated Domains for the App ID in your Apple Developer account, then sign the app with this
+            entitlement and a provisioning profile that includes it. An app signed without a profile (
+            <Code>codesign --sign -</Code>) won&apos;t even launch with it, so leave it out of such Simulator builds.
+          </P>
+          <CodeBlock
+            lang="xml"
+            title="App.entitlements"
+            code={`<key>com.apple.developer.associated-domains</key>
+<array>
+    <string>applinks:example.com</string>
+</array>`}
+          />
+        </Step>
+        <Step title="Host apple-app-site-association">
+          <P>
+            Serve this at <Code>https://example.com/.well-known/apple-app-site-association</Code>: no file extension,{" "}
+            <Code>application/json</Code>, valid HTTPS and no redirects. The app ID is your Team ID, a dot and the bundle
+            ID. List only the paths the app handles; the rest keep opening in Safari.
+          </P>
+          <CodeBlock
+            lang="json"
+            title=".well-known/apple-app-site-association"
+            code={`{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["ABCDE12345.com.example.app"],
+        "components": [
+          { "/": "/product/*" },
+          { "/": "/settings" }
+        ]
+      }
+    ]
+  }
+}`}
+          />
+          <P>
+            iOS fetches the file through Apple&apos;s CDN when the app is installed, so a change can take a while to
+            reach devices. See what Apple has with{" "}
+            <Code>curl https://app-site-association.cdn-apple.com/a/v1/example.com</Code>. While developing, add{" "}
+            <Code>?mode=developer</Code> to the entitlement (<Code>applinks:example.com?mode=developer</Code>) and turn
+            on Developer Mode to fetch it straight from your server.
+          </P>
+        </Step>
+      </Steps>
+
+      <H2>Android</H2>
+      <P>
+        Links arrive at a small Java activity that hands them to Rust; its manifest lines, the{" "}
+        <Code>assetlinks.json</Code> to host and the verification commands are on the{" "}
+        <Link href="/docs/android/deep-links" className={link}>
+          Android Deep Links
+        </Link>{" "}
+        page.
+      </P>
+
+      <H2>Test it</H2>
+      <H3>iOS Simulator</H3>
+      <CodeBlock
+        lang="bash"
+        code={`# Warm: the app is running
+xcrun simctl openurl booted "myapp://product/42"
+
+# Cold: quit it first, then open the link
+xcrun simctl terminate booted com.example.app
+xcrun simctl openurl booted "myapp://product/42"`}
+      />
+      <P>
+        iOS may ask &quot;Open in …?&quot; first. A Universal Link can only be tested end to end on a device, from an app
+        signed with your team and a domain serving the file: tap the link in Notes or Messages, since typing it into
+        Safari&apos;s address bar opens the website.
+      </P>
+      <H3>Android emulator</H3>
+      <CodeBlock
+        lang="bash"
+        code={`# Warm, or cold after: adb shell am force-stop com.example.app
+adb shell am start -a android.intent.action.VIEW -d "myapp://product/42" com.example.app
+
+# App Links: ask Android to check your domain again, then read the result
+adb shell pm verify-app-links --re-verify com.example.app
+adb shell pm get-app-links com.example.app`}
+      />
+    </>
+  ),
+
+  "android/deep_links": (
+    <>
+      <H2>Set up</H2>
+      <Steps>
+        <Step title="Compile the activity into your Gradle app">
+          <P>
+            Links arrive at <Code>HyuskuiLinkActivity</Code>, in <Code>src/android/java</Code>. It never shows a window:
+            it keeps the link, brings your app forward (starting it if needed) and finishes. Because it holds the intent
+            filters, your GPUI activity needs no change, whichever one it is.
+          </P>
+          <CodeBlock
+            lang="kotlin"
+            title="app/build.gradle.kts"
+            code={`android {
+    sourceSets {
+        getByName("main") {
+            // The folder cargo hyuskui add wrote, relative to this file.
+            java.srcDir("../../src/android/java")
+        }
+    }
+}`}
+          />
+        </Step>
+        <Step title="Declare it with your links">
+          <P>
+            One filter for the custom scheme and a separate one for verified https links, since the{" "}
+            <Code>&lt;data&gt;</Code> lines inside one filter combine. <Code>autoVerify</Code> asks Android to check your
+            domain when the app is installed. Keep the path prefix to what the app handles.
+          </P>
+          <CodeBlock
+            lang="xml"
+            title="AndroidManifest.xml"
+            code={`<activity
+    android:name="dev.hyuskui.links.HyuskuiLinkActivity"
+    android:exported="true"
+    android:excludeFromRecents="true"
+    android:noHistory="true"
+    android:theme="@android:style/Theme.Translucent.NoTitleBar">
+    <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+        <data android:scheme="myapp" />
+    </intent-filter>
+    <intent-filter android:autoVerify="true">
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+        <data android:scheme="https" />
+        <data android:host="example.com" />
+        <data android:pathPrefix="/product/" />
+    </intent-filter>
+</activity>`}
+          />
+        </Step>
+        <Step title="Listen at startup">
+          <CodeBlock
+            code={`app.run(|cx| {
+    crate::android::deep_links::listen(cx);
+    crate::ui::deep_links::on_open_url(cx, |url, cx| { /* route it */ }).detach();
+});`}
+          />
+        </Step>
+        <Step title="Host assetlinks.json">
+          <P>
+            Serve this at <Code>https://example.com/.well-known/assetlinks.json</Code> as <Code>application/json</Code>,
+            over HTTPS with no redirects. It names your package and the SHA-256 fingerprint of the key that signs the
+            installed app.
+          </P>
+          <CodeBlock
+            lang="json"
+            title=".well-known/assetlinks.json"
+            code={`[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.example.app",
+      "sha256_cert_fingerprints": [
+        "14:6D:E9:83:C5:73:06:50:D8:EE:B9:95:2F:34:FC:64:16:A0:83:42:E6:1D:BE:A8:8A:04:96:B2:3F:CF:44:E5"
+      ]
+    }
+  }
+]`}
+          />
+          <P>
+            With Play App Signing, Google signs what users install: copy the app signing key&apos;s SHA-256 from Play
+            Console, under Test and release, App integrity. For builds you sign yourself, read it from your keystore
+            and add it as a second entry:
+          </P>
+          <CodeBlock lang="bash" code={`keytool -list -v -keystore release.jks -alias upload | grep SHA256`} />
+        </Step>
+        <Step title="Keep the activity in release builds">
+          <P>
+            Rust finds the activity by name through JNI, which R8 can&apos;t see. With <Code>isMinifyEnabled</Code> on,
+            keep it:
+          </P>
+          <CodeBlock lang="txt" title="app/proguard-rules.pro" code={`-keep class dev.hyuskui.links.** { *; }`} />
+        </Step>
+        <Step title="Test it">
+          <CodeBlock
+            lang="bash"
+            code={`# Warm, or cold after: adb shell am force-stop com.example.app
+adb shell am start -a android.intent.action.VIEW -d "myapp://product/42" com.example.app
+
+adb shell pm verify-app-links --re-verify com.example.app
+adb shell pm get-app-links com.example.app`}
+          />
+          <P>
+            <Code>get-app-links</Code> lists each domain with its state. <Code>verified</Code> means the domain&apos;s
+            assetlinks.json named this package and its signing key, so https links open the app directly.{" "}
+            <Code>none</Code> means it hasn&apos;t been checked yet, and a number of 1024 or more means the check failed:
+            the file is missing, unreachable or names another key. Until then https links open the browser, and{" "}
+            <Code>am start</Code> with the package named still reaches the app, which proves delivery but not
+            verification. If it says &quot;unable to resolve Intent&quot;, the link&apos;s host or path isn&apos;t in
+            any intent filter. To try routing before the file is up, approve the domain for this device by hand:
+          </P>
+          <CodeBlock
+            lang="bash"
+            code={`adb shell pm set-app-links-user-selection --user cur --package com.example.app true example.com`}
+          />
+        </Step>
+      </Steps>
+      <P>
+        Links from Recents or a recreated activity aren&apos;t delivered again, and a link with a line break in it is
+        dropped. Route everything through <Link href="/docs/components/deep-links" className={link}>the Router</Link>{" "}
+        anyway: an exported activity takes links from any app.
       </P>
     </>
   ),
