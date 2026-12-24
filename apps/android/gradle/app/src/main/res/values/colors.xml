@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<resources>
+    <!-- registry/theme.rs Theme::light().background, shown from launch until GPUI's first frame. -->
+    <color name="gallery_background">#FFFFFFFF</color>
+</resources>

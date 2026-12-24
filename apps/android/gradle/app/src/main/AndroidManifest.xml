@@ -14,9 +14,12 @@
         android:hasCode="true"
         android:theme="@style/Gallery"
         android:enableOnBackInvokedCallback="false">
-        <!-- GpuiInputActivity is gpui-mobile's NativeActivity with a real InputConnection (IME). -->
+        <!-- GalleryActivity is gpui-mobile's NativeActivity with a real InputConnection (IME). It
+             holds the splash screen until GPUI's first frame is on screen, so launch never shows a
+             black window. -->
         <activity
-            android:name="dev.gpui.mobile.GpuiInputActivity"
+            android:name="com.hyuskui.gallery.GalleryActivity"
+            android:theme="@style/Gallery.Launch"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode|density"
             android:exported="true"
             android:launchMode="singleTask"

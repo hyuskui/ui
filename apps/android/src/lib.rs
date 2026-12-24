@@ -270,7 +270,10 @@ fn open_gallery(cx: &mut App, start: Option<String>, dark: bool) {
     #[cfg(target_os = "android")]
     android::deep_links::listen(cx);
     cx.open_window(WindowOptions::default(), move |window, cx| {
+        count_next_present(window);
         cx.new(|cx: &mut Context<Gallery>| {
+            #[cfg(target_os = "android")]
+            serve_redraws(window, cx);
             let focus = cx.focus_handle();
             window.focus(&focus, cx);
             // A link opens its demo, cold or warm; anything else is left alone.
@@ -306,6 +309,71 @@ fn open_gallery(cx: &mut App, start: Option<String>, dark: bool) {
     })
     .detach_and_log_err(cx);
     cx.activate(true);
+}
+
+/// How many frames GPUI has presented since launch, as far as GalleryActivity needs to know: it holds
+/// the splash screen until the first, and lets Android show a redrawn window only once a frame
+/// presents after its request.
+#[cfg(target_os = "android")]
+static PRESENTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Counts the next frame GPUI presents. A next-frame callback runs before that frame draws, so it
+/// schedules a second one, which runs once the frame is presented.
+fn count_next_present(window: &Window) {
+    window.on_next_frame(|window, _| {
+        window.on_next_frame(|_, _| {
+            #[cfg(target_os = "android")]
+            PRESENTS.fetch_add(1, std::sync::atomic::Ordering::Release);
+        })
+    });
+}
+
+/// Wakes the task serve_redraws runs when Android asks for a redraw.
+#[cfg(target_os = "android")]
+static REDRAWS: std::sync::Mutex<Option<futures::channel::mpsc::UnboundedSender<()>>> = std::sync::Mutex::new(None);
+
+/// Repaints the window whenever GalleryActivity passes on Android's request for a redraw.
+/// gpui-mobile ignores that request, and a frame presented before the window is shown, behind the
+/// splash screen, can be dropped: GPUI then sees nothing to repaint and the window stays black.
+#[cfg(target_os = "android")]
+fn serve_redraws<T: 'static>(window: &Window, cx: &mut Context<T>) {
+    use futures::StreamExt;
+    let (sender, mut requests) = futures::channel::mpsc::unbounded();
+    *REDRAWS.lock().unwrap() = Some(sender);
+    cx.spawn_in(window, async move |_, cx| {
+        while requests.next().await.is_some() {
+            let _ = cx.update(|window, _| {
+                window.refresh();
+                count_next_present(window);
+            });
+        }
+    })
+    .detach();
+}
+
+/// GalleryActivity.nativePresents.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+extern "C" fn Java_com_hyuskui_gallery_GalleryActivity_nativePresents(
+    _env: *mut std::ffi::c_void,
+    _class: *mut std::ffi::c_void,
+) -> i64 {
+    PRESENTS.load(std::sync::atomic::Ordering::Acquire) as i64
+}
+
+/// GalleryActivity.nativeRequestRedraw: asks GPUI for a fresh frame and returns the present count
+/// to wait past.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+extern "C" fn Java_com_hyuskui_gallery_GalleryActivity_nativeRequestRedraw(
+    _env: *mut std::ffi::c_void,
+    _class: *mut std::ffi::c_void,
+) -> i64 {
+    let presents = PRESENTS.load(std::sync::atomic::Ordering::Acquire) as i64;
+    if let Some(sender) = REDRAWS.lock().unwrap().as_ref() {
+        let _ = sender.unbounded_send(());
+    }
+    presents
 }
 
 /// Called by android-activity on its native thread once the library loads. Returns when the

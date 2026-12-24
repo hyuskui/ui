@@ -2,9 +2,18 @@
 <resources>
     <!-- Edge to edge: GPUI draws behind the status and navigation bars and lays out around them. -->
     <style name="Gallery" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/gallery_background</item>
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
+
+    <!-- NativeActivity hands its window surface to Rust, so nothing draws in it until wgpu has set
+         up and GPUI presents its first frame: without a hold the window is black for that long.
+         GalleryActivity keeps this splash up until that frame, then switches to Gallery. -->
+    <style name="Gallery.Launch" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/gallery_background</item>
+        <item name="postSplashScreenTheme">@style/Gallery</item>
     </style>
 </resources>

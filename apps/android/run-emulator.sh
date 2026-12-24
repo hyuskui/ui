@@ -28,4 +28,4 @@ gpui_mobile="$(cargo metadata --format-version 1 --filter-platform aarch64-linux
 "$adb" shell setprop debug.hyuskui.dark "'${DARK:-}'"
 "$adb" shell setprop debug.hyuskui.store "'${STORE:-}'"
 "$adb" shell am force-stop com.hyuskui.gallery
-"$adb" shell am start -n com.hyuskui.gallery/dev.gpui.mobile.GpuiInputActivity >/dev/null
+"$adb" shell am start -n com.hyuskui.gallery/.GalleryActivity >/dev/null

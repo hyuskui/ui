@@ -40,7 +40,7 @@ android {
 }
 
 dependencies {
-    // GpuiActivity holds the splash screen until the native side is up.
+    // GalleryActivity holds the splash screen until GPUI's first frame is on screen.
     implementation("androidx.core:core-splashscreen:1.0.1")
     // Google Play Billing, for registry/android/play_billing.rs. Its manifest adds the BILLING
     // permission.

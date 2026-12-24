@@ -41,6 +41,21 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-24",
+    title: "No black screen when the Android gallery opens",
+    summary:
+      "The Android gallery now goes straight from the splash screen to its first screen, without the black window it showed while the GPU renderer started.",
+    body: (
+      <P>
+        The Android gallery used to show a black window for a second or more between the splash screen and the gallery,
+        while wgpu set up. It now keeps the splash screen up until GPUI&apos;s first frame is on screen. When Android
+        redraws the window, the app waits for a fresh frame before the window is shown, so it never shows black.{" "}
+        <Code>apps/android/gradle</Code> does it with a small <Code>GalleryActivity</Code>, ready to copy into your own
+        app.
+      </P>
+    ),
+  },
+  {
+    date: "2026-12-24",
     title: "Deep Links for iOS and Android",
     summary:
       "Open the app on a screen from a link: custom schemes, iOS Universal Links and Android App Links through one Rust callback, with a router that turns down links it wasn't told about.",

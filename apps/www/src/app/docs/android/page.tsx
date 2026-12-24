@@ -134,7 +134,9 @@ fn android_main(app: android_activity::AndroidApp) {
       <P>
         Build it with <Code>cargo ndk -t arm64-v8a --platform 26 -o app/src/main/jniLibs build --release</Code> and
         package it with Gradle. The app&apos;s Gradle project compiles gpui-mobile&apos;s Java sources (its{" "}
-        <Code>src/android/java</Code>) and launches <Code>dev.gpui.mobile.GpuiInputActivity</Code>. To let a sheet or
+        <Code>src/android/java</Code>) and launches <Code>GalleryActivity</Code>, a small subclass of{" "}
+        <Code>dev.gpui.mobile.GpuiInputActivity</Code> that keeps the splash screen up until GPUI&apos;s first frame is
+        on screen, so the app never opens on a black window. To let a sheet or
         dialog close on Back, set <Code>android:enableOnBackInvokedCallback=&quot;false&quot;</Code> on the
         application: from API 36, predictive back otherwise keeps the Back key from reaching the app.{" "}
         <Code>apps/android/gradle</Code> in the repository is a complete project to copy.
