@@ -1,25 +1,11 @@
-// The app, shared by both platforms. `cargo hyuskui add` declares the components it copies here,
-// so src/app.rs can use them on iOS and Android alike.
-//
-// On Android this library is also the .so (libmyapp.so) that android/'s HyuskuiActivity loads;
-// gpui-mobile drives GPUI on it, since GPUI has no Android backend of its own yet. src/main.rs is
-// the iOS entry point.
+//! The app, shared by both platforms. `cargo hyuskui add` declares the components it copies here,
+//! so src/app.rs can use them on iOS and Android alike.
+//!
+//! On Android this library is also the .so (libmyapp.so) that android/'s HyuskuiActivity loads;
+//! gpui-mobile drives GPUI on it, since GPUI has no Android backend of its own yet. src/main.rs is
+//! the iOS entry point.
 
 pub mod app;
-
-/// The iOS entry point: src/main.rs calls it, and so does src/dev.rs under hot reload.
-#[cfg(target_os = "ios")]
-pub fn launch() {
-    use gpui::{App, WindowOptions, prelude::*};
-
-    gpui_platform::application().run(|cx: &mut App| {
-        app::init(cx);
-        gpui_platform_ios::ios::set_status_bar_style(gpui_platform_ios::StatusBarContentStyle::Dark);
-        cx.open_window(WindowOptions::default(), |_, cx| cx.new(app::Home::new))
-            .detach_and_log_err(cx);
-        cx.activate(true);
-    });
-}
 
 /// The Android entry point and the calls HyuskuiActivity makes into Rust.
 #[cfg(target_os = "android")]

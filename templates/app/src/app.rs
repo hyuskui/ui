@@ -113,7 +113,7 @@ fn header() -> impl IntoElement {
                 .text_size(px(17.))
                 .line_height(px(24.))
                 .text_color(rgb(MUTED))
-                .child("Edit src/app.rs and save: the running app updates in place."),
+                .child("Edit src/app.rs and save. The app rebuilds on every device it runs on."),
         )
 }
 
