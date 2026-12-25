@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.18](https://github.com/hyuskui/ui/compare/v0.0.17...v0.0.18) - 2026-12-25
+
+### Other
+
+- cargo hyuskui clean: remove outdated crate versions and toolchains inside kept builds
+- Take back another session's unfinished files from c9a5f3a
+- rustfmt the deploy install hint
+- hyuskui-deploy 0.1.0 on crates.io: install with cargo install hyuskui-deploy
+- an iPhone and Android path through cargo hyuskui new
+- a success line that fits 80 columns
+- never ship an untracked key in the app template
+- cargo hyuskui new: an iPhone and Android app from templates/app, checked in CI
+- p runs the app on a paired iPhone
+- read cargo's target_directory with a JSON parser, and require CACHEDIR.TAG
+- cargo hyuskui dev and cargo hyuskui clean; the skill catches up
+- cargo hyuskui deploy: doctor, ios submit, android submit
+
 ## [0.0.17](https://github.com/hyuskui/ui/compare/v0.0.16...v0.0.17) - 2026-12-24
 
 ### Other
