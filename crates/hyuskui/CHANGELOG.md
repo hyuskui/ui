@@ -9,17 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.0.18](https://github.com/hyuskui/ui/compare/v0.0.17...v0.0.18) - 2026-12-25
 
-### Other
+### Added
 
-- hyuskui-deploy 0.1.0 on crates.io: install with cargo install hyuskui-deploy
-- an iPhone and Android path through cargo hyuskui new
-- a success line that fits 80 columns
-- never ship an untracked key in the app template
-- cargo hyuskui new: an iPhone and Android app from templates/app, checked in CI
-- p runs the app on a paired iPhone
-- read cargo's target_directory with a JSON parser, and require CACHEDIR.TAG
-- cargo hyuskui dev and cargo hyuskui clean; the skill catches up
-- cargo hyuskui deploy: doctor, ios submit, android submit
+- `cargo hyuskui new <name>`: an iPhone and Android app in one Rust crate, from a template that ships inside the CLI and works offline. CI creates one on every change and builds it for the iOS Simulator, iPhone and Android.
+- `cargo hyuskui dev`: runs your app from one terminal, like `npx expo start`. `i` opens the iOS Simulator, `a` an Android emulator or USB phone, `p` a paired iPhone. Saving a file rebuilds what is open, and the app's logs stream in the terminal.
+- `cargo hyuskui deploy`: `doctor`, `ios submit` and `android submit` build, sign and upload to TestFlight and Google Play from your own computer, with a review step before anything uploads.
+- `cargo hyuskui clean`: frees the disk space old builds take in `target/`, and keeps the `.ipa` and `.aab` files deploy made.
+
+### Changed
+
+- `dev` and `deploy` come from the new `hyuskui-deploy` crate on crates.io: `cargo install hyuskui-deploy`. The CLI prints that command when the crate is missing.
 
 ## [0.0.17](https://github.com/hyuskui/ui/compare/v0.0.16...v0.0.17) - 2026-12-24
 
