@@ -41,6 +41,27 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-25",
+    title: "cargo hyuskui new",
+    summary:
+      "cargo hyuskui new <name> creates an app for iPhone and Android in one Rust crate, ready for cargo hyuskui dev and deploy.",
+    body: (
+      <>
+        <P>
+          The app is one crate: a shared <Code>src/app.rs</Code>, the iOS <Code>Info.plist</Code>, icon and privacy
+          manifest, a small Android gradle project, and the <Code>[package.metadata.hyuskui]</Code> settings deploy
+          reads. <Code>--id</Code> sets the bundle and application ID, and <Code>--display-name</Code> the name under
+          the icon. The template ships inside the CLI, so it works offline.
+        </P>
+        <P>
+          Every change to the template or the CLI now creates an app in CI and builds it for the iOS Simulator, for
+          iPhone and as an Android APK. A test also fails if the template pins a different GPUI or gpui-mobile than the
+          apps the components are tested in.
+        </P>
+      </>
+    ),
+  },
+  {
+    date: "2026-12-25",
     title: "cargo hyuskui dev runs on your iPhone",
     summary:
       "Press p in cargo hyuskui dev to build, sign, install and open the app on a paired iPhone, with its logs in the terminal and a rebuild on every save.",

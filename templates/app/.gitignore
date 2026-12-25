@@ -1,0 +1,25 @@
+# Rust
+target/
+
+# Android build output and the Rust library cargo-ndk copies in
+android/.gradle/
+android/build/
+android/app/build/
+android/.kotlin/
+android/app/src/main/jniLibs/
+android/local.properties
+local.properties
+*.iml
+.idea/
+
+# Signing keys and store credentials: never commit these
+*.jks
+*.keystore
+*.p8
+*.p12
+*.mobileprovision
+google-services.json
+GoogleService-Info.plist
+.env*
+
+.DS_Store

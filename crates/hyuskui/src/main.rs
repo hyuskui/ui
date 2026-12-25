@@ -4,6 +4,7 @@
 //! runs it as a subcommand and passes `hyuskui` as the first argument.
 
 mod clean;
+mod new;
 mod project;
 #[cfg(test)]
 mod readme_tests;
@@ -40,6 +41,17 @@ struct Hyuskui {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Create a new app for iPhone and Android, ready for `cargo hyuskui dev`
+    New {
+        /// The app's folder and crate name, e.g. `field-notes`
+        name: String,
+        /// Bundle and application ID (default com.example.<name>)
+        #[arg(long)]
+        id: Option<String>,
+        /// The name under the icon (default: from the app name, e.g. Field Notes)
+        #[arg(long)]
+        display_name: Option<String>,
+    },
     /// Add the theme and the src/ui module to your project
     Init,
     /// Copy components into src/ui/ (or src/ios/ and src/android/ for the phone sets)
@@ -105,6 +117,7 @@ fn main() {
 
 fn run(cli: Hyuskui) -> Result<()> {
     match cli.command {
+        Command::New { name, id, display_name } => new::run(&name, &new::Options { id, display_name }),
         Command::Deploy { args } => deploy(cli.path, "deploy", args),
         Command::Dev { args } => deploy(cli.path, "dev", args),
         Command::Clean {

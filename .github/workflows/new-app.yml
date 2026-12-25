@@ -1,0 +1,87 @@
+name: New app
+
+# `cargo hyuskui new` copies templates/app. This creates an app with the CLI from this commit and
+# builds it for iOS and Android, so neither a template change nor a library release can leave new
+# apps broken. crates/hyuskui's tests check the template pins the same GPUI and gpui-mobile as
+# the gallery apps the components are tested in.
+
+on:
+  push:
+    branches: [main]
+    paths: [templates/**, crates/hyuskui/**, crates/hyuskui-deploy/**, apps/ios/Cargo.toml, apps/android/Cargo.toml, .github/workflows/new-app.yml]
+  pull_request:
+    paths: [templates/**, crates/hyuskui/**, crates/hyuskui-deploy/**, apps/ios/Cargo.toml, apps/android/Cargo.toml, .github/workflows/new-app.yml]
+  workflow_dispatch:
+
+concurrency:
+  group: new-app-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    name: New app (iOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build the CLI and create an app
+        run: |
+          rustup toolchain install stable --profile minimal
+          cargo +stable build --manifest-path crates/hyuskui/Cargo.toml
+          mkdir -p new-app && cd new-app
+          ../crates/hyuskui/target/debug/cargo-hyuskui hyuskui new ci-app --id dev.hyuskui.ciapp
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: new-app/ci-app
+      # The app's rust-toolchain.toml pins the Rust GPUI needs and adds the iOS targets.
+      - name: Build for the iOS Simulator and for iPhone
+        working-directory: new-app/ci-app
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --locked --bin ci_app --target aarch64-apple-ios-sim
+          cargo build --locked --bin ci_app --target aarch64-apple-ios --release
+      - name: Compile the asset catalog
+        working-directory: new-app/ci-app
+        run: |
+          mkdir -p out
+          xcrun actool ios/Assets.xcassets --compile out --platform iphoneos --minimum-deployment-target 15.0 \
+            --app-icon AppIcon --target-device iphone --output-partial-info-plist out/assets.plist >/dev/null
+          plutil -lint ios/Info.plist ios/PrivacyInfo.xcprivacy
+
+  android:
+    name: New app (Android)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build the CLI and create an app
+        run: |
+          rustup toolchain install stable --profile minimal
+          cargo +stable build --manifest-path crates/hyuskui/Cargo.toml
+          mkdir -p new-app && cd new-app
+          ../crates/hyuskui/target/debug/cargo-hyuskui hyuskui new ci-app --id dev.hyuskui.ciapp
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: new-app/ci-app
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+      # What run-android.sh does, minus the install: the Rust library, then the APK around it.
+      - name: Build the library and the APK
+        working-directory: new-app/ci-app
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          cargo ndk -t arm64-v8a --platform 26 -o android/app/src/main/jniLibs build --locked --lib
+          gpui_mobile="$(cargo metadata --format-version 1 --filter-platform aarch64-linux-android |
+            python3 -c 'import json,sys,os; m=json.load(sys.stdin); print(next(os.path.dirname(p["manifest_path"]) for p in m["packages"] if p["name"]=="gpui-mobile"))')"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          (cd android && ./gradlew --no-daemon -q assembleDebug -PgpuiMobileDir="$gpui_mobile")
+          ls -la android/app/build/outputs/apk/debug/app-debug.apk

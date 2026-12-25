@@ -58,4 +58,53 @@ fn main() {
     out.push_str("];\n");
 
     fs::write(PathBuf::from(env::var("OUT_DIR").unwrap()).join("registry.rs"), out).unwrap();
+    template(&manifest_dir);
+}
+
+/// Embeds the app template `cargo hyuskui new` copies: ./template when bundled for publishing,
+/// else ../../templates/app.
+fn template(manifest_dir: &std::path::Path) {
+    let bundled = manifest_dir.join("template");
+    let dir = if bundled.join("Cargo.toml.tmpl").exists() {
+        bundled
+    } else {
+        manifest_dir.join("../../templates/app")
+    };
+    let dir = dir.canonicalize().expect("templates/app not found");
+    println!("cargo:rerun-if-changed={}", dir.display());
+    let mut files = Vec::new();
+    walk(&dir, &dir, &mut files);
+    files.sort();
+    let mut out = String::from("pub static TEMPLATE: &[(&str, &[u8])] = &[\n");
+    for rel in files {
+        let full = dir.join(&rel);
+        println!("cargo:rerun-if-changed={}", full.display());
+        // The bundled copy names its manifest Cargo.toml.tmpl so cargo package keeps it.
+        let target = rel.strip_suffix(".tmpl").unwrap_or(&rel);
+        out.push_str(&format!(
+            "    ({:?}, include_bytes!({:?})),\n",
+            target,
+            full.display().to_string()
+        ));
+    }
+    out.push_str("];\n");
+    fs::write(PathBuf::from(env::var("OUT_DIR").unwrap()).join("template.rs"), out).unwrap();
+}
+
+fn walk(root: &std::path::Path, dir: &std::path::Path, files: &mut Vec<String>) {
+    for entry in fs::read_dir(dir).unwrap().flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name == "target" || name == ".DS_Store" || name == "build" || name == ".gradle" || name == "jniLibs" {
+            continue;
+        }
+        if path.is_dir() {
+            // Tool state such as .omc or .idea isn't part of the template.
+            if !name.starts_with('.') {
+                walk(root, &path, files);
+            }
+        } else {
+            files.push(path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/"));
+        }
+    }
 }

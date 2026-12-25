@@ -31,6 +31,7 @@ Run it from anywhere inside the project. It finds the nearest `Cargo.toml`.
 
 | Command | What it does |
 |---|---|
+| `cargo hyuskui new <name>` | Creates an iPhone and Android app (one crate, `ios/`, `android/`, deploy settings). `--id com.you.app`, `--display-name`. Start every new phone app here. |
 | `cargo hyuskui init` | Writes `src/theme.rs`, creates `src/ui/mod.rs`, and declares both modules. |
 | `cargo hyuskui add <name...>` | Copies components into `src/ui/` with what they depend on, and registers them in `mod.rs`. Runs `init` if needed. `--all` adds everything. `--overwrite` replaces existing files. |
 | `cargo hyuskui list` | Lists every component. |

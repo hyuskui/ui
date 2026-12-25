@@ -1,0 +1,62 @@
+[package]
+name = "myapp"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+# One crate, two platforms. iOS runs the binary below inside a .app (run-ios.sh); Android loads
+# the shared library from the gradle project in android/ (run-android.sh). Both show src/app.rs.
+[[bin]]
+name = "myapp"
+path = "src/main.rs"
+
+[lib]
+name = "myapp"
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+# The app builds for iOS and Android only; on your computer `cargo build` compiles empty stubs.
+[target.'cfg(target_os = "ios")'.dependencies]
+gpui = { version = "=0.3.0", default-features = false }
+# runtime_shaders: compile the Metal shaders at launch, so building needs no Metal Toolchain.
+gpui_platform = { version = "=0.3.0", features = ["runtime_shaders"] }
+gpui_platform_ios = "=0.3.0"
+
+# GPUI has no Android backend of its own yet; gpui-mobile provides one. Its Java host classes are
+# compiled into the APK from this same checkout (see android/app/build.gradle.kts).
+[target.'cfg(target_os = "android")'.dependencies]
+gpui = { version = "=0.3.0", default-features = false }
+gpui-mobile = { git = "https://github.com/itsbalamurali/gpui-mobile", rev = "a6d4262a4d2b5cb75faf609b9e325e4df08f78c4", default-features = false }
+android-activity = { version = "0.6.1", features = ["native-activity"] }
+android_logger = "0.15"
+futures = "0.3"
+log = "0.4"
+
+# With debug assertions, wgpu names every Vulkan object, and the Android emulator's Vulkan driver
+# crashes doing it at startup. Building wgpu-types without them keeps debug builds running there.
+[profile.dev.package.wgpu-types]
+debug-assertions = false
+
+[package.metadata.hyuskui.ios]
+bundle-id = "com.example.myapp"
+team-id = ""                       # your Apple team ID, e.g. ABCDE12345
+binary = "myapp"
+info-plist = "ios/Info.plist"
+assets = "ios/Assets.xcassets"
+privacy-manifest = "ios/PrivacyInfo.xcprivacy"
+deployment-target = "15.0"
+
+[package.metadata.hyuskui.android]
+application-id = "com.example.myapp"
+gradle-dir = "android"
+abis = ["arm64-v8a"]
+min-sdk = 26
+
+# Submit profiles, like the "submit" block of eas.json. `--profile` picks one; production is the default.
+[package.metadata.hyuskui.submit.production.ios]
+asc-app-id = ""                    # the app's Apple ID in App Store Connect
+
+[package.metadata.hyuskui.submit.production.android]
+track = "internal"
+release-status = "completed"

@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 ./bundle-registry.sh
-trap 'rm -rf registry' EXIT
+trap 'rm -rf registry template' EXIT
 
 if [[ "${1:-}" == "--publish" ]]; then
   # A crates.io version can't be replaced, so publish only what is committed and already on main.

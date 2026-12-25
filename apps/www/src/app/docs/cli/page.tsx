@@ -12,6 +12,7 @@ export const metadata: Metadata = pageMetadata({
 });
 
 const commands: [string, string][] = [
+  ["cargo hyuskui new <name>", "Creates an app for iPhone and Android: one Rust crate with the iOS Info.plist, icon and privacy manifest, the Android gradle project, and the deploy settings. --id sets the bundle and application ID (default com.example.<name>); --display-name the name under the icon. Then cargo hyuskui dev runs it."],
   ["cargo hyuskui init", "Writes src/theme.rs, creates src/ui/mod.rs, and declares both modules in main.rs or lib.rs."],
   ["cargo hyuskui add <component...>", "Copies components into src/ui/ and registers them in mod.rs. Runs init first if needed. --all adds everything; --overwrite replaces existing files."],
   ["cargo hyuskui diff <component>", "Shows how your copy differs from the latest registry version."],

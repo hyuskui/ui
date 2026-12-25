@@ -12,3 +12,10 @@ cp "$root/registry.json" registry/
 # Only the files registry.json names: the components and the theme, not the examples.
 python3 -c "import json; [print(f) for i in json.load(open('$root/registry.json'))['items'] for f in i['files']]" |
   while read -r file; do mkdir -p "registry/$(dirname "$file")"; cp "$root/$file" "registry/$file"; done
+
+# The app template `cargo hyuskui new` copies.
+rm -rf template
+cp -R ../../templates/app template
+rm -rf template/target template/android/.gradle template/android/build template/android/app/build template/android/app/src/main/jniLibs
+# cargo package leaves out any folder with a Cargo.toml (a nested package); build.rs maps this back.
+mv template/Cargo.toml template/Cargo.toml.tmpl
