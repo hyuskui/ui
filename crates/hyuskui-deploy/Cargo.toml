@@ -1,6 +1,6 @@
 [package]
 name = "hyuskui-deploy"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Ship a hyuskui app to the App Store and Google Play from your own computer: cargo hyuskui deploy"
 license = "MIT"
@@ -9,7 +9,7 @@ homepage = "https://ui.hyuskui.com"
 documentation = "https://ui.hyuskui.com/docs/cli#deploy"
 keywords = ["gpui", "ios", "android", "app-store", "google-play"]
 categories = ["command-line-utilities", "development-tools"]
-include = ["src/**", "LICENSE"]
+include = ["src/**/*.rs", "LICENSE"]
 publish = true
 
 # `cargo hyuskui deploy ...` runs this binary; `cargo hyuskui-deploy ...` works too.

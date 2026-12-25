@@ -113,7 +113,7 @@ fn header() -> impl IntoElement {
                 .text_size(px(17.))
                 .line_height(px(24.))
                 .text_color(rgb(MUTED))
-                .child("Edit src/app.rs and save. The app rebuilds on every device it runs on."),
+                .child("Edit src/app.rs and save: the running app updates in place."),
         )
 }
 
@@ -146,12 +146,10 @@ fn counter(count: u32, caption: String, cx: &mut Context<Home>) -> impl IntoElem
                 .flex()
                 .flex_col()
                 .gap(px(10.))
-                .child(
-                    button("count", "Count", true).on_click(cx.listener(|this, _, _, cx| {
-                        this.count += 1;
-                        cx.notify();
-                    })),
-                )
+                .child(button("count", "Count", true).on_click(cx.listener(|this, _, _, cx| {
+                    this.count += 1;
+                    cx.notify();
+                })))
                 // Reset appears once there is something to reset, and keeps its place.
                 .child(
                     button("reset", "Reset", false)
@@ -205,10 +203,5 @@ fn step(title: &'static str, command: &'static str) -> impl IntoElement {
         .border_b_1()
         .border_color(rgb(BORDER))
         .child(div().text_size(px(15.)).font_weight(FontWeight::MEDIUM).child(title))
-        .child(
-            div()
-                .text_size(px(14.))
-                .text_color(rgb(MUTED))
-                .child(command),
-        )
+        .child(div().text_size(px(14.)).text_color(rgb(MUTED)).child(command))
 }

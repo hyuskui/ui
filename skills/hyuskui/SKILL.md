@@ -92,7 +92,7 @@ GPUI can patch a running debug app when a file is saved, keeping its state. It n
 hot-reload = ["gpui/hot-reload"]
 ```
 
-Run it with `~/.cargo/bin/dx serve --hot-patch --platform macos --features hot-reload` (or `linux`, `windows`). Use the full path: Deno also installs a program named `dx`. Changes to code that `render` calls show up in place. Changes to a struct's fields, to `main` or to `Cargo.toml` need a restart. Details: https://ui.hyuskui.com/docs/hot-reload.
+Run it with `~/.cargo/bin/dx serve --hot-patch --platform macos --features hot-reload` (or `linux`, `windows`). Use the full path: Deno also installs a program named `dx`. Changes to code that `render` calls show up in place. Changes to a struct's fields, to `main` or to `Cargo.toml` need a restart. Phone apps from `cargo hyuskui new` need none of this setup: `cargo hyuskui dev` hot reloads them on the iOS Simulator and Android. Details: https://ui.hyuskui.com/docs/cli#hot-reload.
 
 ## Theming
 

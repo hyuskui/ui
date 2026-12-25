@@ -367,7 +367,7 @@ pub fn gradle(project: &Project, android: &AndroidConfig, args: &[String]) -> Re
 /// gpui-mobile ships the Java host classes inside its crate; gradle takes them from the checkout
 /// cargo resolved, so the Java and the Rust come from the same revision. None if the app doesn't
 /// use gpui-mobile.
-fn gpui_mobile_dir(project: &Project) -> Result<Option<PathBuf>> {
+pub(crate) fn gpui_mobile_dir(project: &Project) -> Result<Option<PathBuf>> {
     let out = tools::output(
         tools::cargo()
             .args([

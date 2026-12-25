@@ -23,3 +23,7 @@ GoogleService-Info.plist
 .env*
 
 .DS_Store
+
+# cargo hyuskui dev writes these for hot reload, from Cargo.toml, ios/ and android/
+Dioxus.toml
+dev/

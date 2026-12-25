@@ -15,7 +15,6 @@ export const docsNav: NavSection[] = [
     items: [
       { title: "Introduction", href: "/docs" },
       { title: "Installation", href: "/docs/installation" },
-      { title: "Hot Reload", href: "/docs/hot-reload" },
       { title: "Components", href: "/docs/components" },
       { title: "Theming", href: "/docs/theming" },
       { title: "Icons", href: "/docs/icons" },

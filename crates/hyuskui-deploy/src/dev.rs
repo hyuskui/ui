@@ -3,8 +3,11 @@
 //! rebuilds, and a saved source file rebuilds whatever is open. The app's own logs scroll above
 //! the menu.
 //!
-//! Every build is a real one (cargo, then a `.app` or a debug APK), so a change takes as long as an
-//! incremental build plus an install; there is no hot reload here yet. An iPhone needs a
+//! On the iOS Simulator and Android, an app set up like the template (a `hot-reload` feature, a
+//! src/dev.rs bin and a Dioxus.toml) runs under `dx serve --hot-patch` (see hot.rs): a save is
+//! patched into the running app, which keeps its state. Otherwise, and on an iPhone, every build is
+//! a real one (cargo, then a `.app` or a debug APK), so a change takes as long as an incremental
+//! build plus an install. An iPhone needs a
 //! development profile that lists it; dev uses one on this Mac, or makes one through the App Store
 //! Connect API after asking.
 
@@ -16,12 +19,12 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 
 use crate::config::{AndroidConfig, Project};
 use crate::term::{self, bold, dim, green, red, yellow};
-use crate::{DevArgs, Options, android, ios, tools};
+use crate::{DevArgs, Options, android, hot, ios, tools};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Hash)]
 pub enum Platform {
@@ -78,6 +81,8 @@ struct State {
     /// In the order asked for, each once.
     waiting: Vec<Platform>,
     watch: bool,
+    /// Open under dx, which patches saves itself: a save doesn't rebuild these.
+    hot: BTreeSet<Platform>,
 }
 
 impl State {
@@ -87,6 +92,7 @@ impl State {
             building: None,
             waiting: Vec::new(),
             watch,
+            hot: BTreeSet::new(),
         }
     }
 
@@ -97,7 +103,10 @@ impl State {
                 self.ask(p)
             }
             Input::Rebuild => self.ask_open(),
-            Input::Saved if self.watch => self.ask_open(),
+            Input::Saved if self.watch => {
+                let cold: Vec<Platform> = self.open.iter().copied().filter(|p| !self.hot.contains(p)).collect();
+                cold.into_iter().flat_map(|p| self.ask(p)).collect()
+            }
             Input::Saved => Vec::new(),
             Input::ToggleWatch => {
                 self.watch = !self.watch;
@@ -120,6 +129,7 @@ impl State {
             }
             Input::Lost(p) => {
                 self.open.remove(&p);
+                self.hot.remove(&p);
                 self.waiting.retain(|&w| w != p);
                 Vec::new()
             }
@@ -405,6 +415,9 @@ struct Session {
     ask: Option<Sender<Event2>>,
     /// --new-profile asks for one new profile per run, not one per build.
     made_profile: std::sync::atomic::AtomicBool,
+    /// Platforms running under dx, and those already told why they don't.
+    hot: Mutex<BTreeSet<Platform>>,
+    hot_noted: Mutex<BTreeSet<Platform>>,
 }
 
 impl Session {
@@ -417,6 +430,8 @@ impl Session {
             watched: Mutex::new(BTreeMap::new()),
             ask,
             made_profile: std::sync::atomic::AtomicBool::new(false),
+            hot: Mutex::new(BTreeSet::new()),
+            hot_noted: Mutex::new(BTreeSet::new()),
         }
     }
 
@@ -476,6 +491,19 @@ fn run_ios(session: &Session) -> Result<String> {
             }
         }
     };
+    // dx installs on "the" booted simulator and can't be pointed at one, so with several booted it
+    // could patch a different one than dev opened.
+    let booted = simulators().iter().filter(|s| s.booted).count();
+    let blocker = (booted > 1).then(|| {
+        format!("{booted} simulators are booted, and dx can't be pointed at one; shut down the others to hot reload")
+    });
+    if let Some(hot) = hot_for(session, Platform::Ios, &project, blocker) {
+        let result = run_ios_hot(session, &project, &hot, &sim);
+        if result.is_err() {
+            session.hot.lock().unwrap().remove(&Platform::Ios);
+        }
+        return result;
+    }
     let (app, bundle_id) = ios::dev_app(&project, ios::Dest::Simulator, None)?;
     term::step(&format!("built {}", tools::file_name(&app)));
     remember_sources(
@@ -503,6 +531,126 @@ fn run_ios(session: &Session) -> Result<String> {
     stream_logs(session, Platform::Ios, launch, None)?;
     term::step_done();
     Ok(format!("opened on {}", sim.name))
+}
+
+/// The project's hot reload setup when it has one and --no-hot is off. Says once per platform why
+/// it rebuilds instead.
+fn hot_for(session: &Session, platform: Platform, project: &Project, blocker: Option<String>) -> Option<hot::Hot> {
+    // Without a terminal nothing would stop dx or show its output, so dev builds as before.
+    session.ask.as_ref()?;
+    let result = if session.args.no_hot {
+        Err(anyhow!("--no-hot"))
+    } else if let Some(blocker) = blocker {
+        Err(anyhow!(blocker))
+    } else {
+        hot::check(project)
+    };
+    match result {
+        Ok(h) => {
+            session.hot.lock().unwrap().insert(platform);
+            // dx watches the sources itself.
+            session.watched.lock().unwrap().remove(&platform);
+            Some(h)
+        }
+        Err(e) => {
+            session.hot.lock().unwrap().remove(&platform);
+            if !session.args.no_hot && session.hot_noted.lock().unwrap().insert(platform) {
+                term::line(&format!(
+                    "  {} {} rebuilds on save instead of hot reloading: {e:#}",
+                    dim("note:"),
+                    platform.name()
+                ));
+            }
+            None
+        }
+    }
+}
+
+/// The app under `dx serve --hot-patch` on the booted simulator. dx keeps running as the
+/// platform's log stream; a rebuild (r) starts it again.
+fn run_ios_hot(session: &Session, project: &Project, hot: &hot::Hot, sim: &Simulator) -> Result<String> {
+    stop_logs(session, Platform::Ios);
+    let mut dx = hot::serve(project, hot, "ios", hot::free_port()?);
+    dx.env("IPHONEOS_DEPLOYMENT_TARGET", project.ios()?.deployment_target());
+    term::doing("dx serve --hot-patch --platform ios");
+    let (_, events) = stream(session, Platform::Ios, dx, None, Some(DX_READY.to_string()))?;
+    wait_ready(
+        session,
+        Platform::Ios,
+        events,
+        Some(DX_FAILED),
+        Duration::from_secs(1800),
+    )?;
+    term::step_done();
+    Ok(format!("opened on {} with hot reload", sim.name))
+}
+
+fn run_android_hot(session: &Session, project: &Project, hot: &hot::Hot, serial: &str) -> Result<String> {
+    stop_logs(session, Platform::Android);
+    let port = hot::free_port()?;
+    term::doing("setting up dx's Android project");
+    hot::prepare_android(project, hot, serial, port)?;
+    let mut dx = hot::serve(project, hot, "android", port);
+    hot::android_env(&mut dx, serial)?;
+    term::doing("dx serve --hot-patch --platform android");
+    let (pid, events) = stream(session, Platform::Android, dx, None, Some(DX_READY.to_string()))?;
+    // Guard the port from dx's start: the app can connect as soon as dx installs it.
+    hot::guard_android(
+        serial.to_string(),
+        port,
+        hot.app_id.clone(),
+        move || RUNNING.lock().unwrap().contains(&pid),
+        move || tools::stop(pid),
+    );
+    let events = wait_ready(
+        session,
+        Platform::Android,
+        events,
+        Some(DX_FAILED),
+        Duration::from_secs(1800),
+    )?;
+    // dx says "launching app" before it installs; the app's process is what shows it opened. dx
+    // keeps running when the install fails, so its output says that.
+    let deadline = Instant::now() + Duration::from_secs(120);
+    let mut failed = Vec::new();
+    loop {
+        while let Ok(Launch::Line(line)) = events.try_recv() {
+            if line.contains("ERROR") {
+                failed.push(line);
+            }
+        }
+        if !failed.is_empty() {
+            stop_logs(session, Platform::Android);
+            let storage = failed.iter().any(|l| l.contains("INSUFFICIENT_STORAGE"));
+            bail!(
+                "{}{}",
+                failed.join("\n"),
+                if storage {
+                    format!(
+                        "\nThe device is out of space: replacing the dev build needs room for two of its ~80 MB. Uninstall the old one (adb -s {serial} uninstall {}) or other apps, and press a",
+                        hot.app_id
+                    )
+                } else {
+                    String::new()
+                }
+            );
+        }
+        let running = tools::any_output(adb().args(["-s", serial, "shell", "pidof", &hot.app_id]))
+            .is_some_and(|p| !p.trim().is_empty());
+        if running {
+            break;
+        }
+        if !RUNNING.lock().unwrap().contains(&pid) {
+            bail!("dx stopped before the app opened; its output is above");
+        }
+        if Instant::now() > deadline {
+            stop_logs(session, Platform::Android);
+            bail!("{} didn't open on {serial} within 2 minutes", hot.app_id);
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    term::step_done();
+    Ok(format!("opened on {serial} with hot reload"))
 }
 
 fn run_iphone(session: &Session) -> Result<String> {
@@ -583,6 +731,7 @@ fn run_iphone(session: &Session) -> Result<String> {
         Platform::Iphone,
         launch,
         "Launched application",
+        None,
         Duration::from_secs(60),
     )
     .map_err(|e| phone_error(&phone, "open the app", e))?;
@@ -660,6 +809,13 @@ fn run_android(session: &Session) -> Result<String> {
             }
         }
     };
+    if let Some(hot) = hot_for(session, Platform::Android, &project, None) {
+        let result = run_android_hot(session, &project, &hot, &serial);
+        if result.is_err() {
+            session.hot.lock().unwrap().remove(&Platform::Android);
+        }
+        return result;
+    }
     let shell = |args: &[&str]| -> Result<String> { tools::output(adb().args(["-s", &serial, "shell"]).args(args)) };
     let abi = shell(&["getprop", "ro.product.cpu.abi"])?.trim().to_string();
     let rust_target = crate::config::rust_target(&abi)
@@ -789,15 +945,31 @@ fn stream_logs(session: &Session, platform: Platform, command: Command, on_exit:
 }
 
 /// Like `stream_logs`, but waits until a line containing `ready` shows the launch worked, and
-/// fails with the command's own output if it exits first or `limit` passes.
+/// fails with the command's own output if it exits first, prints `fail`, or `limit` passes.
 fn stream_logs_until(
     session: &Session,
     platform: Platform,
     command: Command,
     ready: &str,
+    fail: Option<&str>,
     limit: Duration,
 ) -> Result<()> {
-    let (pid, events) = stream(session, platform, command, None, Some(ready.to_string()))?;
+    let (_, events) = stream(session, platform, command, None, Some(ready.to_string()))?;
+    wait_ready(session, platform, events, fail, limit).map(|_| ())
+}
+
+/// The lines dx prints once the app is built, and when a build fails.
+const DX_READY: &str = "launching app";
+const DX_FAILED: &str = "Build failed";
+
+/// Waits for a stream's ready line, failing as `stream_logs_until` describes.
+fn wait_ready(
+    session: &Session,
+    platform: Platform,
+    events: Option<Receiver<Launch>>,
+    fail: Option<&str>,
+    limit: Duration,
+) -> Result<Receiver<Launch>> {
     let events = events.context("no readiness channel")?;
     let mut seen = Vec::new();
     let deadline = Instant::now() + limit;
@@ -805,12 +977,17 @@ fn stream_logs_until(
         let left = deadline.saturating_duration_since(Instant::now());
         match events.recv_timeout(left) {
             Ok(Launch::Line(l)) => {
+                let failed = fail.is_some_and(|f| l.contains(f));
                 seen.push(l);
                 if seen.len() > 12 {
                     seen.remove(0);
                 }
+                if failed {
+                    stop_logs(session, platform);
+                    bail!("{}", seen.join("\n"));
+                }
             }
-            Ok(Launch::Ready) => return Ok(()),
+            Ok(Launch::Ready) => return Ok(events),
             Ok(Launch::Exited) | Err(mpsc::RecvTimeoutError::Disconnected) => {
                 bail!(
                     "{}",
@@ -823,7 +1000,6 @@ fn stream_logs_until(
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 stop_logs(session, platform);
-                let _ = pid;
                 bail!("timed out after {}s waiting for the app to start", limit.as_secs())
             }
         }
@@ -853,6 +1029,7 @@ fn stream(
         .context("couldn't start the app's log")?;
     let pid = child.id();
     tools::track(pid);
+    RUNNING.lock().unwrap().insert(pid);
     session.logs.lock().unwrap().children.insert(platform, pid);
     let tag = platform.tag();
     let (ready_tx, ready_rx) = match &ready {
@@ -903,10 +1080,14 @@ fn stream(
         }
         let _ = child.wait();
         tools::untrack(pid);
+        RUNNING.lock().unwrap().remove(&pid);
         if let Some(tx) = ready_tx {
             let _ = tx.send(Launch::Exited);
         }
         let still_current = !STOPPED.lock().unwrap().remove(&pid);
+        if still_current {
+            EXITED.lock().unwrap().push((platform, pid));
+        }
         // A launch that never started is reported as the build's error, not as an exit.
         if still_current && launched.load(std::sync::atomic::Ordering::SeqCst) {
             match on_exit {
@@ -920,6 +1101,13 @@ fn stream(
 
 /// Log streams ended on purpose (a relaunch, quitting), which shouldn't print "exited".
 static STOPPED: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
+
+/// Every streamed command still running, whether or not it has a process group of its own.
+static RUNNING: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
+
+/// Streams that ended on their own. Under hot reload that means dx is gone, so the loop stops
+/// counting the platform as open.
+static EXITED: Mutex<Vec<(Platform, u32)>> = Mutex::new(Vec::new());
 
 fn stop_logs(session: &Session, platform: Platform) {
     if let Some(pid) = session.logs.lock().unwrap().children.remove(&platform) {
@@ -1085,6 +1273,7 @@ pub fn run(options: &Options, args: &DevArgs) -> Result<i32> {
     let session = Arc::new(Session::new(root, args.clone(), Some(tx.clone())));
     let result = event_loop(&session, first, tx, rx);
     tools::stop_all();
+    hot::remove_forwards();
     term::finish();
     result.map(|_| 0)
 }
@@ -1232,15 +1421,43 @@ fn event_loop(session: &Arc<Session>, first: Vec<Platform>, tx: Sender<Event2>, 
                     }
                 }
             }
+            state.hot = session.hot.lock().unwrap().clone();
             // Sources read by this build are now known; take their times as the baseline.
             let watched = session.watched.lock().unwrap().clone();
             changed(&watched, &mut snapshot);
             pending.extend(state.handle(Input::Built(p)));
         }
+        let exited: Vec<(Platform, u32)> = EXITED.lock().unwrap().drain(..).collect();
+        for (p, pid) in exited {
+            if !state.hot.contains(&p) {
+                continue;
+            }
+            {
+                let mut logs = session.logs.lock().unwrap();
+                if logs.children.get(&p) == Some(&pid) {
+                    logs.children.remove(&p);
+                }
+            }
+            session.hot.lock().unwrap().remove(&p);
+            state.hot.remove(&p);
+            let key = match p {
+                Platform::Android => "a",
+                _ => "i",
+            };
+            term::line(&format!(
+                "  {} {} hot reload stopped; press {key} to start it again",
+                yellow("●"),
+                p.name()
+            ));
+            pending.extend(state.handle(Input::Lost(p)));
+        }
         if last_scan.elapsed() > Duration::from_millis(500) {
             last_scan = Instant::now();
             let watched = session.watched.lock().unwrap().clone();
-            if changed(&watched, &mut snapshot) && state.watch && !state.open.is_empty() {
+            // A platform starting under dx is hot before its build finishes.
+            state.hot = session.hot.lock().unwrap().clone();
+            let cold_open = state.open.iter().any(|p| !state.hot.contains(p));
+            if changed(&watched, &mut snapshot) && state.watch && cold_open {
                 term::line(&format!("  {} saved; rebuilding", dim("…")));
                 pending.extend(state.handle(Input::Saved));
             }
@@ -1302,7 +1519,16 @@ fn footer(session: &Session, state: &State, iphones: &[Phone], watching: usize, 
             place.map(|n| dim(&format!(" {n}"))).unwrap_or_default()
         ));
     }
-    let watch = if state.watch {
+    let hot: Vec<&str> = state
+        .open
+        .iter()
+        .filter(|p| state.hot.contains(p))
+        .map(|p| p.name())
+        .collect();
+    let all_hot = !hot.is_empty() && state.open.iter().all(|p| state.hot.contains(p));
+    let watch = if all_hot {
+        format!("{} hot reload on save", hot.join(" and "))
+    } else if state.watch {
         if watching > 0 {
             format!("rebuilds on save ({watching} files)")
         } else {
@@ -1310,6 +1536,11 @@ fn footer(session: &Session, state: &State, iphones: &[Phone], watching: usize, 
         }
     } else {
         "save does nothing (w turns rebuild on save back on)".into()
+    };
+    let watch = if !hot.is_empty() && !all_hot {
+        format!("{} hot reload; {watch}", hot.join(" and "))
+    } else {
+        watch
     };
     let lines = vec![
         format!("  {}   {}", status.join("   "), dim(&watch)),
@@ -1330,6 +1561,37 @@ fn footer(session: &Session, state: &State, iphones: &[Phone], watching: usize, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_platform_whose_dx_stopped_is_no_longer_open_or_hot() {
+        let mut s = State::new(true);
+        s.handle(Input::Open(Platform::Android));
+        s.handle(Input::Built(Platform::Android));
+        s.hot.insert(Platform::Android);
+        s.handle(Input::Lost(Platform::Android));
+        assert!(s.open.is_empty() && s.hot.is_empty());
+        assert_eq!(s.handle(Input::Saved), vec![]);
+        // a starts it again.
+        assert_eq!(
+            s.handle(Input::Open(Platform::Android)),
+            vec![Effect::Build(Platform::Android)]
+        );
+    }
+
+    #[test]
+    fn a_save_rebuilds_only_what_dx_doesnt_patch() {
+        let mut s = State::new(true);
+        s.handle(Input::Open(Platform::Ios));
+        s.handle(Input::Built(Platform::Ios));
+        s.handle(Input::Open(Platform::Iphone));
+        s.handle(Input::Built(Platform::Iphone));
+        s.hot.insert(Platform::Ios);
+        assert_eq!(s.handle(Input::Saved), vec![Effect::Build(Platform::Iphone)]);
+        s.handle(Input::Built(Platform::Iphone));
+        // r still restarts everything, dx included.
+        assert_eq!(s.handle(Input::Rebuild), vec![Effect::Build(Platform::Ios)]);
+        assert_eq!(s.waiting, vec![Platform::Iphone]);
+    }
 
     #[test]
     fn one_build_at_a_time_and_saves_during_it_rebuild_once() {

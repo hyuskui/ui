@@ -113,7 +113,7 @@ export default function InstallationPage() {
           <InlineCommand command="cargo run" />
           <P>
             To see edits in the running window without restarting it, set up{" "}
-            <Link href="/docs/hot-reload" className="font-medium underline underline-offset-4">hot reload</Link>.
+            <Link href="/docs/cli#hot-reload" className="font-medium underline underline-offset-4">hot reload</Link>.
           </P>
         </Step>
       </Steps>
@@ -145,8 +145,10 @@ export default function InstallationPage() {
           <InlineCommand command="cd my-app && cargo hyuskui dev" />
           <P>
             Press <Code>i</Code> for the iOS Simulator, <Code>p</Code> for an iPhone on USB and <Code>a</Code> for
-            Android. Every save rebuilds the app on each device it runs on. iOS needs Xcode; Android needs the Android
-            SDK and NDK, a JDK 17 or newer and <Code>cargo install cargo-ndk</Code>.{" "}
+            Android. On the Simulator and Android a save patches the running app in place and keeps its state; on an
+            iPhone it rebuilds. iOS needs Xcode; Android needs the Android SDK and NDK, a JDK 17 or newer and{" "}
+            <Code>cargo install cargo-ndk</Code>. Hot reload needs{" "}
+            <Code>cargo install dioxus-cli --version 0.7.10 --locked</Code>.{" "}
             <Link href="/docs/cli#dev" className="font-medium underline underline-offset-4">More on dev</Link>.
           </P>
         </Step>

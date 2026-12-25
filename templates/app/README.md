@@ -19,6 +19,7 @@ Cargo.toml          the crate, plus [package.metadata.hyuskui] for deploying
 src/app.rs          the app's UI, shared by both platforms
 src/lib.rs          the library: app.rs and your components, plus the Android entry point
 src/main.rs         iOS entry point
+src/dev.rs          the app as `cargo hyuskui dev` hot reloads it
 assets/fonts/       Geist, the hyuskui components' type (SIL OFL)
 ios/                Info.plist, PrivacyInfo.xcprivacy, Assets.xcassets (app icon)
 android/            gradle project: manifest, launcher icon, splash screen, host activity
@@ -51,8 +52,14 @@ RELEASE=1 ./run-android.sh   # optimized; much smoother on an emulator, which re
 ```
 
 Change `src/app.rs` and run the script again. With the hyuskui CLI, `cargo hyuskui dev` does this
-for you: press `i` for the iOS Simulator, `p` for a plugged-in iPhone, `a` for Android, and every
-save rebuilds.
+for you: press `i` for the iOS Simulator, `p` for a plugged-in iPhone, `a` for Android. On the
+Simulator and Android a save patches the running app in place and keeps its state (this needs
+`cargo install dioxus-cli --version 0.7.10 --locked`); on an iPhone it rebuilds.
+
+Android hot reload needs GPUI with Android in its hot reload platforms, which GPUI hasn't
+released yet, so `[patch.crates-io]` in `Cargo.toml` takes GPUI 0.3.0 plus that change from
+[hyuskui/gpui](https://github.com/hyuskui/gpui). Delete the block to build on crates.io's GPUI
+alone; everything but Android hot reload keeps working.
 
 ## Add components
 

@@ -12,6 +12,7 @@ mod config;
 mod creds;
 mod dev;
 mod doctor;
+mod hot;
 mod ios;
 mod play;
 mod png;
@@ -111,6 +112,9 @@ pub struct DevArgs {
     /// Don't rebuild when a source file is saved (press w to turn it on)
     #[arg(long)]
     pub no_watch: bool,
+    /// Rebuild and relaunch on save even where the app could hot reload (Simulator, Android)
+    #[arg(long)]
+    pub no_hot: bool,
 }
 
 #[derive(Subcommand)]

@@ -17,7 +17,7 @@ const commands: [string, string][] = [
   ["cargo hyuskui add <component...>", "Copies components into src/ui/ and registers them in mod.rs. Runs init first if needed. --all adds everything; --overwrite replaces existing files."],
   ["cargo hyuskui diff <component>", "Shows how your copy differs from the latest registry version."],
   ["cargo hyuskui list", "Lists every component in the registry."],
-  ["cargo hyuskui dev", "Runs your app on the iOS Simulator, an iPhone, an Android emulator or an Android phone: i, p and a build and open it, r rebuilds, and saving a source file rebuilds what is open. Needs the hyuskui-deploy crate."],
+  ["cargo hyuskui dev", "Runs your app on the iOS Simulator, an iPhone, an Android emulator or an Android phone: i, p and a build and open it, r rebuilds. On the Simulator and Android a save is hot reloaded into the running app; on an iPhone it rebuilds. --no-hot rebuilds everywhere. Needs the hyuskui-deploy crate."],
   ["cargo hyuskui clean", "Frees disk space: removes the builds in target/ you haven't built for 7 days (--days), deploy's dry runs, and, inside the builds it keeps, crates compiled from versions or Rust toolchains you've moved past. --outdated removes only those and keeps every build; --all removes every build but keeps deploy's .ipa and .aab files; --dry-run only shows."],
 ];
 
@@ -58,17 +58,20 @@ export default function CliPage() {
       <P>
         <Code>cargo hyuskui dev</Code> works like <Code>npx expo start</Code>. Run it in the app&apos;s crate and press{" "}
         <Code>i</Code> for the iOS Simulator or <Code>a</Code> for Android. It builds with cargo, installs the app and
-        opens it, and the app&apos;s logs scroll above a menu at the bottom of the terminal. After that, saving any
-        source file the app is built from, including path dependencies outside the crate, rebuilds and reopens
-        everything that is open. <Code>r</Code> rebuilds by hand, <Code>w</Code> turns rebuild on save off and on, and{" "}
+        opens it, and the app&apos;s logs scroll above a menu at the bottom of the terminal. On the iOS Simulator and
+        Android, saving a file then patches the running app without restarting it, in about a second on the Simulator
+        and three on an emulator (see{" "}
+        <a href="#hot-reload" className="font-medium underline underline-offset-4">Hot reload</a>). On an iPhone, saving
+        any source file the app is built from, including path dependencies outside the crate, rebuilds and reopens it.{" "}
+        <Code>r</Code> rebuilds and restarts by hand, <Code>w</Code> turns rebuild on save off and on, and{" "}
         <Code>q</Code> or Ctrl-C quits and stops any running build. The simulator and emulator keep running.
       </P>
       <P>
-        Each change is a real incremental build plus an install, not hot reload. On the gallery, a save is open again
-        on the iOS Simulator in about 10 seconds; Android builds Rust in release (a debug wgpu build crashes on the
-        emulator), so it takes longer. With no simulator running, dev boots the newest iPhone simulator; with no Android
-        device attached, it starts your first emulator. <Code>--device</Code> picks a simulator by name or UDID, or an
-        Android serial.
+        With no simulator running, dev boots the newest iPhone simulator; with no Android device attached, it starts
+        your first emulator. <Code>--device</Code> picks a simulator by name or UDID, or an Android serial.{" "}
+        <Code>--no-hot</Code> turns hot reload off: every save is then a real incremental build plus an install, about
+        10 seconds on the Simulator and longer on Android, which builds Rust in release (a debug wgpu build crashes on
+        the emulator).
       </P>
       <P>
         Android dev builds get <Code>.preview</Code> added to the application ID, so they install next to the store
@@ -95,6 +98,79 @@ android = "../android"        # in the iOS crate; ios = "../ios" in the Android 
       <P>
         Unlike Android, the iPhone build keeps the real bundle ID, so it replaces a TestFlight or App Store copy of the
         app on that phone. <Code>--phone</Code> picks an iPhone by name or UDID when more than one is paired.
+      </P>
+
+      <H2>Hot reload</H2>
+      <P>
+        GPUI 0.3 can replace code in a running debug app: only what you changed is compiled, and the window redraws
+        with it. The app doesn&apos;t restart, so a counter, typed text, an open sheet or a scroll position stays. hyuskui
+        components are files in your own crate, so editing <Code>src/ui/button.rs</Code> or <Code>src/theme.rs</Code>{" "}
+        reloads like the rest of your code.
+      </P>
+      <P>
+        Apps from <Code>cargo hyuskui new</Code> are set up for it, and <Code>cargo hyuskui dev</Code> uses it on the
+        iOS Simulator and Android. It needs the Dioxus CLI, whose patching library GPUI uses; your app doesn&apos;t
+        depend on Dioxus otherwise. <Code>cargo hyuskui deploy doctor</Code> checks for it, and without it dev rebuilds
+        on save instead.
+      </P>
+      <InlineCommand command="cargo install dioxus-cli --version 0.7.10 --locked" />
+      <P>
+        The app has a <Code>hot-reload</Code> feature and a second binary in <Code>src/dev.rs</Code> that{" "}
+        <Code>dx</Code> builds and patches. dev writes <Code>dx</Code>&apos;s <Code>Dioxus.toml</Code> and a{" "}
+        <Code>dev/</Code> folder from your <Code>ios/Info.plist</Code>, Android manifest and Gradle dependencies, so
+        permissions and URL schemes you add there work under hot reload too. The dev build installs as its own app
+        (<Code>com.example.myapp.dev</Code>) next to the regular one. Store builds leave out the feature and the
+        second binary.
+      </P>
+      <P>
+        Android hot reload needs GPUI with Android in its hot reload platforms, which GPUI hasn&apos;t released yet,
+        so the template&apos;s <Code>[patch.crates-io]</Code> takes GPUI 0.3.0 plus that change from{" "}
+        <Code>hyuskui/gpui</Code>. It applies to every build of the app, store builds included. The change is proposed
+        to GPUI; once a release has it, delete the block and the app builds on crates.io&apos;s GPUI alone.
+      </P>
+      <P>
+        A desktop app takes the same feature and runs under <Code>dx</Code> directly. Use the full path: Deno installs
+        a different program that is also named <Code>dx</Code>.
+      </P>
+      <CodeBlock
+        lang="toml"
+        code={`[features]
+hot-reload = ["gpui/hot-reload"]`}
+      />
+      <InlineCommand command="~/.cargo/bin/dx serve --hot-patch --platform macos --features hot-reload" />
+      <P>
+        On Linux or Windows, change <Code>macos</Code> to <Code>linux</Code> or <Code>windows</Code>. macOS
+        doesn&apos;t redraw a window that others cover completely, so keep the app visible while you edit. dx
+        installs on the booted simulator and can&apos;t be pointed at one, so with several booted, dev rebuilds on
+        save instead and says so.
+      </P>
+      <P>
+        Anything <Code>render</Code> runs is patched: layout, colors, text and the components it builds. These need a
+        restart, so press <Code>r</Code>:
+      </P>
+      <ul className="ml-6 flex list-disc flex-col gap-2 leading-7 text-foreground/90">
+        <li>Adding, removing or retyping a struct&apos;s fields. Values already in memory have the old shape.</li>
+        <li>
+          Code that has already run, such as <Code>main</Code>, <Code>init</Code> or the <Code>cx.new</Code> that
+          created a view.
+        </li>
+        <li>
+          <Code>Cargo.toml</Code>, and crates outside your project.
+        </li>
+      </ul>
+      <P>
+        Use hot reload only on a development device. A patch is native code the app loads and runs, and it takes it
+        from whatever answers on the development server&apos;s port, without authentication. On Android any app on the
+        phone or emulator can listen on that port. GPUI loads patches only from <Code>/data/local/tmp/dx/</Code>, which
+        apps can&apos;t write to, and dev checks every second that nothing but <Code>adb</Code> listens on the port and
+        that <Code>dx</Code>&apos;s <Code>adb reverse</Code> is in place; if not, it stops the app and hot reload. That
+        makes an attack harder without ruling it out, so don&apos;t hot reload on a phone with apps you don&apos;t
+        trust.
+      </P>
+      <P>
+        In the hyuskui repository, <Code>apps/previews/dev.sh input/sizes</Code> opens any demo this way and reloads
+        it as you edit <Code>registry/</Code>; <Code>apps/ios/dev.sh</Code> and <Code>apps/android/dev.sh</Code> do
+        the same for the phone galleries.
       </P>
 
       <H2>Deploy</H2>

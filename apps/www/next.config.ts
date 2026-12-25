@@ -20,6 +20,8 @@ const nextConfig: NextConfig = {
           destination: `/docs/components/${name.replaceAll("_", "-")}`,
           permanent: true,
         })),
+      // Hot reload is part of the CLI docs now.
+      { source: "/docs/hot-reload", destination: "/docs/cli#hot-reload", permanent: true },
       // Onchain's docs moved to Crypto Elements.
       { source: "/docs/components/onchain", destination: "/docs/crypto-elements/onchain", permanent: true },
     ];

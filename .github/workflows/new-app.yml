@@ -46,6 +46,8 @@ jobs:
           rustup show active-toolchain || rustup toolchain install
           cargo build --locked --bin ci_app --target aarch64-apple-ios-sim
           cargo build --locked --bin ci_app --target aarch64-apple-ios --release
+          # The bin `cargo hyuskui dev` hot reloads on the Simulator.
+          cargo build --locked --features hot-reload --bin ci_app_dev --target aarch64-apple-ios-sim
       - name: Compile the asset catalog
         working-directory: new-app/ci-app
         run: |
@@ -80,6 +82,8 @@ jobs:
           rustup show active-toolchain || rustup toolchain install
           export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           cargo ndk -t arm64-v8a --platform 26 -o android/app/src/main/jniLibs build --locked --lib
+          # What dx links for Android hot reload: the dev bin, on the GPUI fork's hot reload code.
+          cargo ndk -t arm64-v8a --platform 26 check --locked --features hot-reload --bin ci_app_dev
           gpui_mobile="$(cargo metadata --format-version 1 --filter-platform aarch64-linux-android |
             python3 -c 'import json,sys,os; m=json.load(sys.stdin); print(next(os.path.dirname(p["manifest_path"]) for p in m["packages"] if p["name"]=="gpui-mobile"))')"
           export JAVA_HOME="$JAVA_HOME_17_X64"

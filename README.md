@@ -122,8 +122,7 @@ Run it anywhere inside your project; it finds the nearest `Cargo.toml`. Pass `--
 | Guide | Contents |
 |---|---|
 | [Installation](https://ui.hyuskui.com/docs/installation) | Setting up GPUI and `cargo hyuskui init` |
-| [Hot Reload](https://ui.hyuskui.com/docs/hot-reload) | Save a file and see it in the running window, with its state kept |
-| [CLI](https://ui.hyuskui.com/docs/cli) | Every command and flag |
+| [CLI](https://ui.hyuskui.com/docs/cli) | Every command and flag, and hot reload: save a file and see it in the running app, with its state kept |
 | [Theming](https://ui.hyuskui.com/docs/theming) | The `theme.rs` tokens, light and dark, and how components read them |
 | [Icons](https://ui.hyuskui.com/docs/icons) | The Lucide set and brand marks in `src/icons.rs` |
 | [Components](https://ui.hyuskui.com/docs/components/button) | A live preview, usage and source for every component |

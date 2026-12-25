@@ -41,6 +41,32 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-25",
+    title: "Hot reload in cargo hyuskui dev",
+    summary:
+      "cargo hyuskui dev hot reloads apps on the iOS Simulator and Android: a save patches the running app in a second or three and keeps its state.",
+    body: (
+      <>
+        <P>
+          <Code>cargo hyuskui dev</Code> now runs apps under GPUI&apos;s hot reload on the iOS Simulator and Android.
+          Save <Code>src/app.rs</Code> and the running app changes, with its state kept, in about a second on the
+          Simulator and three on an Android emulator: a counter
+          stays at 3 while the text around it changes. One save patches every open device. An iPhone still rebuilds
+          on save, and <Code>--no-hot</Code> rebuilds everywhere.
+        </P>
+        <P>
+          Apps from <Code>cargo hyuskui new</Code> come set up for it. Android takes GPUI from{" "}
+          <Code>hyuskui/gpui</Code>, the 0.3.0 release plus Android hot reload, until GPUI releases the change. dev
+          writes the hot build&apos;s configuration from the app&apos;s own Info.plist, manifest and Gradle
+          dependencies. On
+          Android, dev stops the app if anything but <Code>adb</Code> listens on the patch port.{" "}
+          <Code>deploy doctor</Code> checks for the Dioxus CLI it needs. The Hot Reload page is now part of the{" "}
+          <A href="/docs/cli#hot-reload">CLI docs</A>.
+        </P>
+      </>
+    ),
+  },
+  {
+    date: "2026-12-25",
     title: "hyuskui-deploy on crates.io",
     summary:
       "cargo hyuskui dev and deploy now install from crates.io with cargo install hyuskui-deploy.",
@@ -345,7 +371,7 @@ export const changelog: ChangelogEntry[] = [
           Hot reload isn&apos;t authenticated: during a <Code>dx serve</Code> session, a malicious app on the same
           device could send the app code to run. Use it in debug builds on a development device only, not one
           with apps you don&apos;t trust. GPUI and <Code>dev.sh</Code> refuse the cases they can detect; see{" "}
-          <A href="/docs/hot-reload">Hot Reload</A>.
+          <A href="/docs/cli#hot-reload">Hot Reload</A>.
         </P>
       </>
     ),
@@ -498,7 +524,7 @@ export const changelog: ChangelogEntry[] = [
     body: (
       <P>
         In the repository, <Code>apps/ios/dev.sh</Code> opens the iOS gallery, or one demo, on the Simulator with{" "}
-        <A href="/docs/hot-reload">hot reload</A>. Save a file in <Code>registry/</Code> and the running app redraws with
+        <A href="/docs/cli#hot-reload">hot reload</A>. Save a file in <Code>registry/</Code> and the running app redraws with
         it, keeping its state.
       </P>
     ),
@@ -722,7 +748,7 @@ export const changelog: ChangelogEntry[] = [
         <List
           items={[
             <>
-              <A href="/docs/hot-reload">Hot Reload</A>: save a component, your theme or a view and the running window
+              <A href="/docs/cli#hot-reload">Hot Reload</A>: save a component, your theme or a view and the running window
               redraws with it, keeping its state.
             </>,
             <>
