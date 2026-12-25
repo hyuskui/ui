@@ -115,7 +115,7 @@ pub fn run(name: &str, options: &Options) -> Result<()> {
     println!("  cd {name}");
     println!("  cargo hyuskui dev      # i: iOS Simulator, p: iPhone, a: Android");
     println!();
-    println!("dev needs the deploy crate once: cargo install --git https://github.com/hyuskui/ui hyuskui-deploy");
+    println!("dev needs the deploy crate once: cargo install hyuskui-deploy");
     println!("Without it, ./run-ios.sh and ./run-android.sh build and launch the app. README.md has the rest.");
     Ok(())
 }

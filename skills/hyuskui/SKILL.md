@@ -40,7 +40,7 @@ Run it from anywhere inside the project. It finds the nearest `Cargo.toml`.
 | `cargo hyuskui deploy <doctor\|ios submit\|android submit>` | Checks the machine and keys, then builds, signs and uploads to App Store Connect (TestFlight) or a Google Play track, from this computer. |
 | `cargo hyuskui clean` | Frees disk space: removes builds in `target/` not built for 7 days (`--days N`) and deploy's dry runs; `--all` removes every build but keeps deploy's `.ipa`/`.aab`; `--dry-run` only lists. |
 
-`dev` and `deploy` live in a second crate: `cargo install --git https://github.com/hyuskui/ui hyuskui-deploy`.
+`dev` and `deploy` live in a second crate: `cargo install hyuskui-deploy`.
 
 Use `cargo hyuskui add` instead of writing a component from scratch. Without `--overwrite`, it never touches a file the user has edited. Run `diff` before overwriting, so the user's changes aren't lost.
 

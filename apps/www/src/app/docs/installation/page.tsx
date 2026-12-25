@@ -129,7 +129,7 @@ export default function InstallationPage() {
           <P>
             Running and shipping the app live in a second crate. Install it once:
           </P>
-          <InlineCommand command="cargo install --git https://github.com/hyuskui/ui hyuskui-deploy" />
+          <InlineCommand command="cargo install hyuskui-deploy" />
         </Step>
         <Step title="Create the app">
           <InlineCommand command="cargo hyuskui new my-app --id com.yourcompany.myapp" />

@@ -41,6 +41,22 @@ function List({ items }: { items: React.ReactNode[] }) {
 export const changelog: ChangelogEntry[] = [
   {
     date: "2026-12-25",
+    title: "hyuskui-deploy on crates.io",
+    summary:
+      "cargo hyuskui dev and deploy now install from crates.io with cargo install hyuskui-deploy.",
+    body: (
+      <>
+        <P>
+          <Code>hyuskui-deploy</Code> 0.1.0 is on crates.io. <Code>cargo install hyuskui-deploy</Code> replaces the
+          install from the git repository, and <Code>cargo hyuskui dev</Code>, <Code>deploy</Code> and{" "}
+          <Code>new</Code> print the shorter command when the crate is missing. See the{" "}
+          <A href="/docs/cli">CLI docs</A>.
+        </P>
+      </>
+    ),
+  },
+  {
+    date: "2026-12-25",
     title: "cargo hyuskui new",
     summary:
       "cargo hyuskui new <name> creates an app for iPhone and Android in one Rust crate, ready for cargo hyuskui dev and deploy.",

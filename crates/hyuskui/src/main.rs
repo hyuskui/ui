@@ -264,7 +264,7 @@ fn deploy(path: Option<PathBuf>, which: &str, args: Vec<String>) -> Result<()> {
         Ok(status) => std::process::exit(status.code().unwrap_or(1)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             bail!(
-                "{which} lives in the hyuskui-deploy crate. Install it with:\n\n    cargo install --git https://github.com/hyuskui/ui hyuskui-deploy\n"
+                "{which} lives in the hyuskui-deploy crate. Install it with:\n\n    cargo install hyuskui-deploy\n"
             )
         }
         Err(e) => Err(e.into()),

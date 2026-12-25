@@ -10,8 +10,7 @@ documentation = "https://ui.hyuskui.com/docs/cli#deploy"
 keywords = ["gpui", "ios", "android", "app-store", "google-play"]
 categories = ["command-line-utilities", "development-tools"]
 include = ["src/**", "LICENSE"]
-# Not on crates.io until a gallery build has reached TestFlight and Play's internal track through it.
-publish = false
+publish = true
 
 # `cargo hyuskui deploy ...` runs this binary; `cargo hyuskui-deploy ...` works too.
 [[bin]]

@@ -104,7 +104,7 @@ android = "../android"        # in the iOS crate; ios = "../ios" in the Android 
         <Code>cargo build --release</Code> and packages, signs and uploads the result. It lives in its own crate, so
         people who only copy components don&apos;t install it.
       </P>
-      <InlineCommand command="cargo install --git https://github.com/hyuskui/ui hyuskui-deploy" />
+      <InlineCommand command="cargo install hyuskui-deploy" />
       <div className="overflow-hidden rounded-lg border">
         <table className="w-full text-sm">
           <tbody>
