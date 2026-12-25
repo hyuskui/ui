@@ -229,6 +229,14 @@ mod tests {
             pin(&android, "gpui-mobile = "),
             "gpui-mobile differs from apps/android"
         );
+        // Android hot reload needs the same GPUI fork commit the gallery builds and tests with.
+        let fork = |text: &str| text.lines().find(|l| l.starts_with("gpui = { git")).map(str::to_string);
+        assert!(fork(&template).is_some(), "the template doesn't patch gpui");
+        assert_eq!(
+            fork(&template),
+            fork(&android),
+            "the GPUI fork differs from apps/android"
+        );
         let ios = std::fs::read_to_string(repo.join("apps/ios/Cargo.toml")).unwrap();
         let minor = |text: &str| {
             pin(text, "gpui = ").map(|v| {

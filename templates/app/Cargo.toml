@@ -12,6 +12,17 @@ license = "MIT"
 name = "myapp"
 path = "src/main.rs"
 
+# `cargo hyuskui dev` runs this under `dx serve --hot-patch`. It compiles the same app as the
+# library; see src/dev.rs.
+[[bin]]
+name = "myapp_dev"
+path = "src/dev.rs"
+required-features = ["hot-reload"]
+
+[features]
+# cargo hyuskui dev turns this on: save a file and the running app updates in place.
+hot-reload = ["gpui/hot-reload"]
+
 [lib]
 name = "myapp"
 # cdylib: the .so Android loads. rlib: what the iOS binary links.
@@ -41,6 +52,43 @@ futures = "0.3"
 # crashes doing it at startup. Building wgpu-types without them keeps debug builds running there.
 [profile.dev.package.wgpu-types]
 debug-assertions = false
+
+# The profile dx builds Android hot reload with.
+[profile.android-dev]
+inherits = "dev"
+debug = false
+
+[profile.android-dev.package.wgpu-types]
+debug-assertions = false
+
+# Patches only replace this crate's code, so its dependencies can be optimized: the library
+# shrinks to fit an emulator's storage, and the app runs faster.
+[profile.android-dev.package."*"]
+opt-level = 2
+
+# GPUI 0.3.0 from hyuskui/gpui: the v0.3.0 release plus Android in its hot reload platforms
+# (branch android-hot-reload-v0.3.0), so `cargo hyuskui dev` can hot reload on Android too. The
+# change is proposed upstream; once a GPUI release has it, this block goes and the app takes GPUI
+# from crates.io alone. Every crate GPUI is made of comes from the same commit.
+[patch.crates-io]
+gpui = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
+gpui-macros = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
+gpui_derive_refineable = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
+gpui_http_client = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
+gpui_platform = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
+gpui_platform_apple = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
+gpui_platform_ios = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
+gpui_platform_linux = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
+gpui_platform_macos = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
+gpui_platform_web = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
+gpui_platform_windows = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
+gpui_refineable = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
+gpui_renderer_d3d11 = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
+gpui_renderer_wgpu = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
+gpui_scheduler = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
+gpui_shared_string = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
+gpui_sum_tree = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
+gpui_util = { git = "https://github.com/hyuskui/gpui", rev = "6b2b762b2b1adc9d44c84881e4d1a8dbf75aa36a" }
 
 [package.metadata.hyuskui.ios]
 bundle-id = "com.example.myapp"

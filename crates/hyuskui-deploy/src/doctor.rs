@@ -11,7 +11,7 @@ use crate::config::{self, Project};
 use crate::creds;
 use crate::play::{self, ServiceAccount};
 use crate::signing;
-use crate::{DoctorArgs, Options, asc, ios, png, term, tools};
+use crate::{DoctorArgs, Options, asc, hot, ios, png, term, tools};
 
 /// Google Play's minimum targetSdk for new apps and updates: API 35 since 31 August 2025. Raise it
 /// when Google announces the next one.
@@ -109,6 +109,8 @@ pub fn run(options: &Options, args: &DoctorArgs) -> Result<i32> {
                 }
                 check_android(&mut report, p, options, args.online);
             }
+            report.platform = "dev";
+            check_hot(&mut report, p);
         }
         Err(e) => {
             report.platform = "project";
@@ -167,6 +169,7 @@ fn platform_title(platform: &str) -> &'static str {
     match platform {
         "ios" => "iOS",
         "android" => "Android",
+        "dev" => "Hot reload",
         _ => "Project",
     }
 }
@@ -422,6 +425,22 @@ fn check_ios(r: &mut Report, project: &Project, options: &Options, online: bool)
             "no asc-app-id in the submit profile",
             "set it to the app's Apple ID (App Store Connect → App Information) so uploads go to this app",
         );
+    }
+}
+
+/// What `cargo hyuskui dev` needs to hot reload on the Simulator and Android. Without it dev
+/// rebuilds on save, so nothing here fails.
+fn check_hot(r: &mut Report, project: &Project) {
+    if !hot::is_set_up(project) {
+        r.skip("the app isn't set up for hot reload, so dev rebuilds on save");
+        return;
+    }
+    match hot::check_dx(&hot::dx_path()) {
+        Ok(()) => r.ok(format!("Dioxus CLI {} for hot reload", hot::DX_VERSION)),
+        Err(e) => r.warn(
+            format!("{e:#}").split(':').next().unwrap_or("Dioxus CLI").to_string(),
+            hot::install_hint(),
+        ),
     }
 }
 
