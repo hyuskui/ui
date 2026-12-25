@@ -140,6 +140,12 @@ export const changelog: ChangelogEntry[] = [
           then removes the ones you haven&apos;t built for 7 days, after asking. <Code>--all</Code> removes them all
           but keeps the <Code>.ipa</Code> and <Code>.aab</Code> files deploy made.
         </P>
+        <P>
+          A build you still use grows too: each <Code>cargo update</Code>, GPUI bump or Rust upgrade compiles crates again
+          beside the old copies. Inside the builds it keeps, clean also removes crates from versions and toolchains you
+          moved past once they&apos;re 7 days old, and <Code>--outdated</Code> removes only those, right away, keeping
+          every build. <Code>dev</Code> and <Code>deploy</Code> say so when the disk has under 10 GB free.
+        </P>
       </>
     ),
   },

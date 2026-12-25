@@ -18,7 +18,7 @@ const commands: [string, string][] = [
   ["cargo hyuskui diff <component>", "Shows how your copy differs from the latest registry version."],
   ["cargo hyuskui list", "Lists every component in the registry."],
   ["cargo hyuskui dev", "Runs your app on the iOS Simulator, an iPhone, an Android emulator or an Android phone: i, p and a build and open it, r rebuilds, and saving a source file rebuilds what is open. Needs the hyuskui-deploy crate."],
-  ["cargo hyuskui clean", "Frees disk space: removes the builds in target/ you haven't built for 7 days (--days), and deploy's dry runs. --all removes every build but keeps deploy's .ipa and .aab files; --dry-run only shows."],
+  ["cargo hyuskui clean", "Frees disk space: removes the builds in target/ you haven't built for 7 days (--days), deploy's dry runs, and, inside the builds it keeps, crates compiled from versions or Rust toolchains you've moved past. --outdated removes only those and keeps every build; --all removes every build but keeps deploy's .ipa and .aab files; --dry-run only shows."],
 ];
 
 const deployCommands: [string, string][] = [

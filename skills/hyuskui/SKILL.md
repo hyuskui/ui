@@ -38,9 +38,16 @@ Run it from anywhere inside the project. It finds the nearest `Cargo.toml`.
 | `cargo hyuskui diff <name>` | Shows how the local copy differs from the registry. |
 | `cargo hyuskui dev` | Runs the app on the iOS Simulator (`i`), a paired iPhone (`p`), or an Android emulator or USB phone (`a`), like `npx expo start`. A save rebuilds what is open; `r` rebuilds, `q` quits. `--ios` / `--iphone` / `--android` open one at start. |
 | `cargo hyuskui deploy <doctor\|ios submit\|android submit>` | Checks the machine and keys, then builds, signs and uploads to App Store Connect (TestFlight) or a Google Play track, from this computer. |
-| `cargo hyuskui clean` | Frees disk space: removes builds in `target/` not built for 7 days (`--days N`) and deploy's dry runs; `--all` removes every build but keeps deploy's `.ipa`/`.aab`; `--dry-run` only lists. |
+| `cargo hyuskui clean` | Frees disk space: removes builds in `target/` not built for 7 days (`--days N`), deploy's dry runs, and, inside the builds it keeps, crates compiled from versions or Rust toolchains the project moved past. `--outdated` removes only those outdated crates, at any age, and keeps every build; `--all` removes every build but keeps deploy's `.ipa`/`.aab`; `--dry-run` only lists; `--yes` skips the question. |
 
 `dev` and `deploy` live in a second crate: `cargo install hyuskui-deploy`.
+
+GPUI builds take gigabytes for each target and profile, and cargo never deletes old ones. Clean up when:
+
+- a build fails with `No space left on device`, or `dev`/`deploy` print that the disk is nearly full (under 10 GB free): run `cargo hyuskui clean --dry-run`, show the user what it lists, then `cargo hyuskui clean --yes`. If that isn't enough, ask before `--all`.
+- you just bumped GPUI, ran `cargo update` or changed the Rust toolchain: run `cargo hyuskui clean --outdated --yes`. It keeps every build, so nothing current rebuilds.
+
+Use `cargo hyuskui clean`, not `cargo clean` or `rm -rf target`, which also throw away the current builds and deploy's `.ipa`/`.aab`. Clean only touches a directory cargo tagged as its target, and honours `CARGO_TARGET_DIR`. If several projects share that directory, `--outdated` can make one of them rebuild a crate once.
 
 Use `cargo hyuskui add` instead of writing a component from scratch. Without `--overwrite`, it never touches a file the user has edited. Run `diff` before overwriting, so the user's changes aren't lost.
 

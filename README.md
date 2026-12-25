@@ -101,7 +101,7 @@ fn main() {
 | `cargo hyuskui diff <name>` | Shows how your copy differs from the registry, before you overwrite it | `npx shadcn diff` |
 | `cargo hyuskui dev` | Runs your app on the iOS Simulator (`i`), an iPhone (`p`), or an Android emulator or phone (`a`), and rebuilds on save. Needs the `hyuskui-deploy` crate | `npx expo start` |
 | `cargo hyuskui deploy` | `doctor`, then `ios submit` to TestFlight or `android submit` to a Google Play track, built and signed on your computer. Needs the `hyuskui-deploy` crate | `eas submit` |
-| `cargo hyuskui clean` | Frees disk space: removes builds in `target/` not built for 7 days, keeping deploy's `.ipa` and `.aab` files | `cargo clean`, but only the old builds |
+| `cargo hyuskui clean` | Frees disk space: removes builds in `target/` not built for 7 days and crates from versions or toolchains you've moved past (`--outdated` only those), keeping deploy's `.ipa` and `.aab` files | `cargo clean`, but only what's old |
 
 Run it anywhere inside your project; it finds the nearest `Cargo.toml`. Pass `--path` to point it elsewhere.
 

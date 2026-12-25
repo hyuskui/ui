@@ -11,7 +11,7 @@ mod readme_tests;
 mod registry;
 mod star;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
@@ -83,6 +83,9 @@ enum Command {
         /// Remove every build, like `cargo clean`, but keep deploy's .ipa and .aab files
         #[arg(long)]
         all: bool,
+        /// Keep every build; remove only crates from versions and Rust toolchains you've moved past
+        #[arg(long, conflicts_with = "all")]
+        outdated: bool,
         /// Only show what would be removed
         #[arg(long)]
         dry_run: bool,
@@ -123,6 +126,7 @@ fn run(cli: Hyuskui) -> Result<()> {
         Command::Clean {
             days,
             all,
+            outdated,
             dry_run,
             yes,
         } => clean::run(
@@ -130,6 +134,7 @@ fn run(cli: Hyuskui) -> Result<()> {
             &clean::Options {
                 days,
                 all,
+                outdated,
                 dry_run,
                 yes,
             },
@@ -251,6 +256,7 @@ fn confirm_overwrite(project: &Project, items: &[&registry::Item]) -> Result<()>
 /// copy components. Its exit code becomes ours.
 /// Runs `cargo-hyuskui-deploy`, which holds `deploy` and `dev`; `dev` is its `dev` subcommand.
 fn deploy(path: Option<PathBuf>, which: &str, args: Vec<String>) -> Result<()> {
+    clean::warn_if_low(path.as_deref().unwrap_or(Path::new(".")));
     let mut command = std::process::Command::new("cargo-hyuskui-deploy");
     command.arg("hyuskui-deploy");
     if which == "dev" {
