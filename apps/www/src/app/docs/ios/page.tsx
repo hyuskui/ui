@@ -66,10 +66,17 @@ export default function IosPage() {
       )}
 
       <H2>Installation</H2>
-      <P>Add one with the CLI. Every iOS component also brings the shared kit it builds on.</P>
+      <P>
+        For a new app, start with <Code>cargo hyuskui new my-app</Code>: it creates a crate that runs on iPhone and
+        Android, with GPUI&apos;s iOS backend already set up.{" "}
+        <Link href="/docs/installation#iphone-and-android" className="font-medium underline underline-offset-4">
+          Start a phone app
+        </Link>
+        . Then add components with the CLI. Every iOS component also brings the shared kit it builds on.
+      </P>
       <InlineCommand command="cargo hyuskui add ios/nav-stack ios/list ios/tab-bar" />
       <P>
-        Then build your app for iOS with GPUI&apos;s iOS backend, <Code>gpui_platform_ios</Code>. It needs Rust 1.100. Turn on{" "}
+        In an existing project, build your app for iOS with GPUI&apos;s iOS backend, <Code>gpui_platform_ios</Code>. It needs Rust 1.100. Turn on{" "}
         <Code>runtime_shaders</Code> if you don&apos;t have Xcode&apos;s Metal Toolchain installed:
       </P>
       <CodeBlock

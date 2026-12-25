@@ -5,20 +5,25 @@ edition = "2024"
 publish = false
 license = "MIT"
 
-# One crate, two platforms. iOS runs the binary below inside a .app (run-ios.sh); Android loads
-# the shared library from the gradle project in android/ (run-android.sh). Both show src/app.rs.
+# One crate, two platforms. The library holds the app (src/app.rs) and any components you add;
+# iOS runs the binary below inside a .app (run-ios.sh), and Android loads the library itself from
+# the gradle project in android/ (run-android.sh).
 [[bin]]
 name = "myapp"
 path = "src/main.rs"
 
 [lib]
 name = "myapp"
-crate-type = ["cdylib"]
+# cdylib: the .so Android loads. rlib: what the iOS binary links.
+crate-type = ["cdylib", "rlib"]
 path = "src/lib.rs"
 
-# The app builds for iOS and Android only; on your computer `cargo build` compiles empty stubs.
-[target.'cfg(target_os = "ios")'.dependencies]
+# The app runs on iOS and Android. On your computer `cargo build` checks the shared code (src/app.rs
+# and your components) without a window to run it in.
+[dependencies]
 gpui = { version = "=0.3.0", default-features = false }
+
+[target.'cfg(target_os = "ios")'.dependencies]
 # runtime_shaders: compile the Metal shaders at launch, so building needs no Metal Toolchain.
 gpui_platform = { version = "=0.3.0", features = ["runtime_shaders"] }
 gpui_platform_ios = "=0.3.0"
@@ -26,7 +31,6 @@ gpui_platform_ios = "=0.3.0"
 # GPUI has no Android backend of its own yet; gpui-mobile provides one. Its Java host classes are
 # compiled into the APK from this same checkout (see android/app/build.gradle.kts).
 [target.'cfg(target_os = "android")'.dependencies]
-gpui = { version = "=0.3.0", default-features = false }
 gpui-mobile = { git = "https://github.com/itsbalamurali/gpui-mobile", rev = "a6d4262a4d2b5cb75faf609b9e325e4df08f78c4", default-features = false }
 android-activity = { version = "0.6.1", features = ["native-activity"] }
 android_logger = "0.15"

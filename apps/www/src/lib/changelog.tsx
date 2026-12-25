@@ -53,6 +53,11 @@ export const changelog: ChangelogEntry[] = [
           the icon. The template ships inside the CLI, so it works offline.
         </P>
         <P>
+          <Code>cargo hyuskui add ios/list android/list</Code> works inside it: components are declared in the
+          app&apos;s library, which both the iPhone and the Android build use. Installation now has an iPhone and
+          Android path, and the iOS and Android pages start from <Code>new</Code>.
+        </P>
+        <P>
           Every change to the template or the CLI now creates an app in CI and builds it for the iOS Simulator, for
           iPhone and as an Android APK. A test also fails if the template pins a different GPUI or gpui-mobile than the
           apps the components are tested in.

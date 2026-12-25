@@ -17,8 +17,8 @@ each platform:
 ```
 Cargo.toml          the crate, plus [package.metadata.hyuskui] for deploying
 src/app.rs          the app's UI, shared by both platforms
+src/lib.rs          the library: app.rs and your components, plus the Android entry point
 src/main.rs         iOS entry point
-src/lib.rs          Android entry point
 ios/                Info.plist, PrivacyInfo.xcprivacy, Assets.xcassets (app icon)
 android/            gradle project: manifest, launcher icon, splash screen, host activity
 run-ios.sh          build, install and launch on the iOS Simulator
@@ -49,7 +49,25 @@ Android emulator, or a phone with USB debugging on:
 RELEASE=1 ./run-android.sh   # optimized; much smoother on an emulator, which renders on the CPU
 ```
 
-Change `src/app.rs` and run the script again.
+Change `src/app.rs` and run the script again. With the hyuskui CLI, `cargo hyuskui dev` does this
+for you: press `i` for the iOS Simulator, `p` for a plugged-in iPhone, `a` for Android, and every
+save rebuilds.
+
+## Add components
+
+```sh
+cargo hyuskui add ios/list android/list
+```
+
+The CLI copies them into `src/ios/` and `src/android/` with the theme and the shared kit they need,
+and declares them in `src/lib.rs`, so `src/app.rs` uses them on both platforms. Set up the theme in
+`init` in `src/app.rs`:
+
+```rust
+pub fn init(cx: &mut App) {
+    crate::theme::init(cx);
+}
+```
 
 ## Make it yours
 
@@ -58,7 +76,7 @@ The app's identity lives in a few places. Change them together:
 | What | Where |
 | --- | --- |
 | Bundle ID / application ID | `Cargo.toml` metadata, `ios/Info.plist` `CFBundleIdentifier`, `android/app/build.gradle.kts` (`namespace`, `applicationId`), the `bundle_id` / `application_id` lines in the run scripts |
-| Crate / binary name | `Cargo.toml` (`[package]`, `[[bin]]` and `[lib]` names, `binary`), `ios/Info.plist` `CFBundleExecutable`, `android.app.lib_name` in `AndroidManifest.xml`, `bin=` in `run-ios.sh`, `rootProject.name` in `android/settings.gradle.kts`, the log tag in `src/lib.rs` |
+| Crate / binary name | `Cargo.toml` (`[package]`, `[[bin]]` and `[lib]` names, `binary`), `ios/Info.plist` `CFBundleExecutable`, `android.app.lib_name` in `AndroidManifest.xml`, `bin=` in `run-ios.sh`, `rootProject.name` in `android/settings.gradle.kts`, the log tag in `src/lib.rs`, `use myapp::app` in `src/main.rs` |
 | Display name | `ios/Info.plist` `CFBundleDisplayName`, `android/app/src/main/res/values/strings.xml` |
 | App icon | `ios/Assets.xcassets/AppIcon.appiconset/AppIcon.png` (1024x1024, no transparency), `android/app/src/main/res/drawable/ic_launcher_foreground.xml` and `ic_launcher_background` in `colors.xml` |
 | Launch background | `BACKGROUND` in `src/app.rs` and `app_background` in `colors.xml` |

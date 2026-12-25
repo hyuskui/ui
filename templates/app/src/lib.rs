@@ -1,11 +1,15 @@
-//! Android: the shared library (libmyapp.so) that android/'s HyuskuiActivity loads. gpui-mobile
-//! drives GPUI on it, since GPUI has no Android backend of its own yet.
+//! The app, shared by both platforms. `cargo hyuskui add` declares the components it copies here,
+//! so src/app.rs can use them on iOS and Android alike.
+//!
+//! On Android this library is also the .so (libmyapp.so) that android/'s HyuskuiActivity loads;
+//! gpui-mobile drives GPUI on it, since GPUI has no Android backend of its own yet. src/main.rs is
+//! the iOS entry point.
 
-#[cfg(target_os = "android")]
-mod app;
+pub mod app;
 
+/// The Android entry point and the calls HyuskuiActivity makes into Rust.
 #[cfg(target_os = "android")]
-mod android {
+mod host {
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -32,6 +36,7 @@ mod android {
             return;
         };
         gpui::Application::with_platform(platform.into_rc()).run(|cx: &mut App| {
+            app::init(cx);
             set_system_bars();
             cx.open_window(WindowOptions::default(), |window, cx| {
                 count_next_present(window);

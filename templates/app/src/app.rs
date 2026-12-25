@@ -1,7 +1,11 @@
-//! The app itself, the same on iOS and Android. src/main.rs (iOS) and src/lib.rs (Android) open a
-//! window with this view in it.
+//! The app itself, the same on iOS and Android. src/main.rs (iOS) and src/lib.rs (Android) call
+//! init, then open a window with Home in it.
 
-use gpui::{Context, FontWeight, Hsla, Render, Window, div, prelude::*, px, rgb};
+use gpui::{App, Context, FontWeight, Hsla, Render, Window, div, prelude::*, px, rgb};
+
+/// Runs once at launch on both platforms, before the window opens. After `cargo hyuskui add`,
+/// set up the theme the components read here: `crate::theme::init(cx);`
+pub fn init(_cx: &mut App) {}
 
 /// Shown behind the first frame too: keep it in step with android/app/src/main/res/values/colors.xml.
 pub const BACKGROUND: u32 = 0xffffff;

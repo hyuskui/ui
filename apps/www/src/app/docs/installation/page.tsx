@@ -10,13 +10,18 @@ import { registry } from "@/__registry__";
 
 export const metadata: Metadata = pageMetadata({
   title: "Installation",
-  description: "Set up a GPUI app and add your first component.",
+  description: "Set up a GPUI app and add your first component, on desktop or on iPhone and Android.",
   path: "/docs/installation",
 });
 
 const cargoToml = `[dependencies]
 gpui = "0.3"
 gpui_platform = { version = "0.3", features = ["font-kit", "wayland", "x11"] }`;
+
+const appInit = `// src/app.rs
+pub fn init(cx: &mut App) {
+    crate::theme::init(cx);
+}`;
 
 const modRs = `// src/ui/mod.rs
 pub mod button;
@@ -64,6 +69,13 @@ export default function InstallationPage() {
   const theme = registry.find((item) => item.name === "theme")!;
   return (
     <DocsPage href="/docs/installation" title="Installation" description="Set up a GPUI app and add your first component.">
+      <P>
+        These steps make a desktop app. For an app on iPhone and Android, start with{" "}
+        <Link href="#iphone-and-android" className="font-medium underline underline-offset-4">
+          cargo hyuskui new
+        </Link>{" "}
+        instead: one command sets up the whole project.
+      </P>
       <Steps>
         <Step title="Create a project">
           <InlineCommand command="cargo new my-app && cd my-app" />
@@ -102,6 +114,64 @@ export default function InstallationPage() {
           <P>
             To see edits in the running window without restarting it, set up{" "}
             <Link href="/docs/hot-reload" className="font-medium underline underline-offset-4">hot reload</Link>.
+          </P>
+        </Step>
+      </Steps>
+
+      <H2>iPhone and Android</H2>
+      <P>
+        One Rust crate runs on both phones. <Code>cargo hyuskui new</Code> creates it with everything each platform
+        needs, so there is no Xcode project or Kotlin to write.
+      </P>
+      <Steps>
+        <Step title="Install the CLI">
+          <InlineCommand command="cargo install hyuskui" />
+          <P>
+            Running and shipping the app live in a second crate. Install it once:
+          </P>
+          <InlineCommand command="cargo install --git https://github.com/hyuskui/ui hyuskui-deploy" />
+        </Step>
+        <Step title="Create the app">
+          <InlineCommand command="cargo hyuskui new my-app --id com.yourcompany.myapp" />
+          <P>
+            <Code>src/app.rs</Code> is the app, shared by both platforms. <Code>ios/</Code> holds the Info.plist,
+            privacy manifest and app icon, <Code>android/</Code> a small Gradle project, and{" "}
+            <Code>Cargo.toml</Code> the settings deploy reads. <Code>--id</Code> is the bundle ID on iOS and the
+            application ID on Android; it defaults to <Code>com.example.&lt;name&gt;</Code>.{" "}
+            <Code>--display-name</Code> sets the name under the icon.
+          </P>
+        </Step>
+        <Step title="Run it">
+          <InlineCommand command="cd my-app && cargo hyuskui dev" />
+          <P>
+            Press <Code>i</Code> for the iOS Simulator, <Code>p</Code> for an iPhone on USB and <Code>a</Code> for
+            Android. Every save rebuilds the app on each device it runs on. iOS needs Xcode; Android needs the Android
+            SDK and NDK, a JDK 17 or newer and <Code>cargo install cargo-ndk</Code>.{" "}
+            <Link href="/docs/cli#dev" className="font-medium underline underline-offset-4">More on dev</Link>.
+          </P>
+        </Step>
+        <Step title="Add components">
+          <InlineCommand command="cargo hyuskui add ios/list android/list" />
+          <P>
+            They go in <Code>src/ios/</Code> and <Code>src/android/</Code>, with the theme and the shared kit they
+            build on, and are declared in <Code>src/lib.rs</Code> so <Code>src/app.rs</Code> can use them on both
+            platforms. Set up the theme in <Code>init</Code>:
+          </P>
+          <CodeBlock code={appInit} />
+          <P>
+            Browse the{" "}
+            <Link href="/docs/ios" className="font-medium underline underline-offset-4">iOS</Link> and{" "}
+            <Link href="/docs/android" className="font-medium underline underline-offset-4">Android</Link> sets, or
+            use the desktop components in <Code>src/ui/</Code>.
+          </P>
+        </Step>
+        <Step title="Ship it">
+          <InlineCommand command="cargo hyuskui deploy ios submit" />
+          <InlineCommand command="cargo hyuskui deploy android submit" />
+          <P>
+            Builds on your computer, signs and uploads to TestFlight and the Play Console.{" "}
+            <Code>cargo hyuskui deploy doctor</Code> checks your keys and settings first.{" "}
+            <Link href="/docs/cli#deploy" className="font-medium underline underline-offset-4">More on deploy</Link>.
           </P>
         </Step>
       </Steps>

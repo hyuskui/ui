@@ -71,13 +71,34 @@ pub fn names(name: &str, options: &Options) -> Result<Names> {
 /// The template file with the placeholders replaced; binary files pass through.
 pub fn fill(content: &[u8], names: &Names) -> Vec<u8> {
     match std::str::from_utf8(content) {
-        Ok(text) => text
-            .replace("com.example.myapp", &names.id)
-            .replace("My App", &names.display)
-            .replace("myapp", &names.krate)
-            .into_bytes(),
+        Ok(text) => fill_text(text, names).into_bytes(),
         Err(_) => content.to_vec(),
     }
+}
+
+/// One pass, longest placeholder first, so a value that itself contains `myapp` (the default ID
+/// of an app named my-app, say) is never rewritten again.
+fn fill_text(text: &str, names: &Names) -> String {
+    let placeholders = [
+        ("com.example.myapp", names.id.as_str()),
+        ("My App", names.display.as_str()),
+        ("myapp", names.krate.as_str()),
+    ];
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    'scan: while !rest.is_empty() {
+        for (placeholder, value) in placeholders {
+            if let Some(after) = rest.strip_prefix(placeholder) {
+                out.push_str(value);
+                rest = after;
+                continue 'scan;
+            }
+        }
+        let next = rest.chars().next().unwrap();
+        out.push(next);
+        rest = &rest[next.len_utf8()..];
+    }
+    out
 }
 
 pub fn run(name: &str, options: &Options) -> Result<()> {
@@ -155,6 +176,10 @@ mod tests {
             out,
             "name = \"field_notes\"\nbundle-id = \"io.acme.notes\"\n<string>Field Notes</string> libfield_notes.so"
         );
+        // An app named my-app gets the ID com.example.myapp, which holds the crate placeholder.
+        let n = names("my-app", &opts(None)).unwrap();
+        let out = String::from_utf8(fill(b"bundle-id = \"com.example.myapp\" bin = \"myapp\"", &n)).unwrap();
+        assert_eq!(out, "bundle-id = \"com.example.myapp\" bin = \"my_app\"");
         let png = [0x89u8, b'P', b'N', b'G', 0xff, 0xfe];
         assert_eq!(fill(&png, &n), png.to_vec());
     }

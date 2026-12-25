@@ -94,10 +94,17 @@ export default function AndroidPage() {
       </P>
 
       <H2>Installation</H2>
-      <P>Add one with the CLI. Every Android component also brings the shared kit it builds on.</P>
+      <P>
+        For a new app, start with <Code>cargo hyuskui new my-app</Code>: it creates a crate that runs on Android and
+        iPhone, with gpui-mobile, the entry point and the Gradle project below already set up.{" "}
+        <Link href="/docs/installation#iphone-and-android" className="font-medium underline underline-offset-4">
+          Start a phone app
+        </Link>
+        . Then add components with the CLI. Every Android component also brings the shared kit it builds on.
+      </P>
       <InlineCommand command="cargo hyuskui add android/top-app-bar android/list android/navigation-bar" />
       <P>
-        Then build your app as a <Code>cdylib</Code> with these dependencies. Pin gpui-mobile to a commit: it has no
+        In an existing project, build your app as a <Code>cdylib</Code> with these dependencies. Pin gpui-mobile to a commit: it has no
         releases yet, and this is the one hyuskui is tested against.
       </P>
       <CodeBlock
