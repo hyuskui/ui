@@ -87,10 +87,9 @@ pub fn run(name: &str, options: &Options) -> Result<()> {
         bail!("{} already exists", dir.display());
     }
     write(&dir, &names)?;
-    println!(
-        "Created {name}: {} for iPhone and Android ({}).",
-        names.display, names.id
-    );
+    // Short lines: the first fits an 80-column terminal whatever the name.
+    println!("Created {name} for iPhone and Android.");
+    println!("  {} · {}", names.display, names.id);
     println!();
     println!("  cd {name}");
     println!("  cargo hyuskui dev      # i: iOS Simulator, p: iPhone, a: Android");
