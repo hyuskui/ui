@@ -11,7 +11,7 @@ pub fn init(cx: &mut App) {
     load_fonts(cx);
 }
 
-/// The hyuskui components set their type in Geist and Geist Mono (SIL Open Font License,
+/// The hyuskui components set their type in Geist (SIL Open Font License,
 /// assets/fonts/Geist-OFL.txt). GPUI draws only the fonts it can find or is given, and on Android
 /// it finds no weights but regular, so the app brings its own.
 fn load_fonts(cx: &App) {
@@ -19,7 +19,6 @@ fn load_fonts(cx: &App) {
         Cow::Borrowed(include_bytes!("../assets/fonts/Geist-Regular.ttf")),
         Cow::Borrowed(include_bytes!("../assets/fonts/Geist-Medium.ttf")),
         Cow::Borrowed(include_bytes!("../assets/fonts/Geist-SemiBold.ttf")),
-        Cow::Borrowed(include_bytes!("../assets/fonts/GeistMono-Regular.ttf")),
     ];
     if let Err(error) = cx.text_system().add_fonts(fonts) {
         log::error!("couldn't load the fonts: {error:#}");
@@ -27,7 +26,6 @@ fn load_fonts(cx: &App) {
 }
 
 const FONT: &str = "Geist";
-const MONO: &str = "Geist Mono";
 
 /// The name under the icon; `cargo hyuskui new --display-name` sets it.
 const APP_NAME: &str = "My App";
@@ -209,8 +207,7 @@ fn step(title: &'static str, command: &'static str) -> impl IntoElement {
         .child(div().text_size(px(15.)).font_weight(FontWeight::MEDIUM).child(title))
         .child(
             div()
-                .font_family(MONO)
-                .text_size(px(13.))
+                .text_size(px(14.))
                 .text_color(rgb(MUTED))
                 .child(command),
         )

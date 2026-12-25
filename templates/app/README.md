@@ -19,7 +19,7 @@ Cargo.toml          the crate, plus [package.metadata.hyuskui] for deploying
 src/app.rs          the app's UI, shared by both platforms
 src/lib.rs          the library: app.rs and your components, plus the Android entry point
 src/main.rs         iOS entry point
-assets/fonts/       Geist and Geist Mono, the hyuskui components' type (SIL OFL)
+assets/fonts/       Geist, the hyuskui components' type (SIL OFL)
 ios/                Info.plist, PrivacyInfo.xcprivacy, Assets.xcassets (app icon)
 android/            gradle project: manifest, launcher icon, splash screen, host activity
 run-ios.sh          build, install and launch on the iOS Simulator
