@@ -98,6 +98,22 @@ fn walk(root: &std::path::Path, dir: &std::path::Path, files: &mut Vec<String>) 
         if name == "target" || name == ".DS_Store" || name == "build" || name == ".gradle" || name == "jniLibs" {
             continue;
         }
+        // Signing keys and credentials, the same list as the template's .gitignore: never embed one.
+        // Android Studio writes local.properties by itself, so skip rather than fail the build.
+        let secret = name.starts_with(".env")
+            || name == "local.properties"
+            || name == "google-services.json"
+            || name == "GoogleService-Info.plist"
+            || [".jks", ".keystore", ".p8", ".p12", ".mobileprovision", ".pem", ".key"]
+                .iter()
+                .any(|ext| name.ends_with(ext));
+        if secret {
+            println!(
+                "cargo:warning=left {} out of the app template: it looks like a key or credential",
+                path.display()
+            );
+            continue;
+        }
         if path.is_dir() {
             // Tool state such as .omc or .idea isn't part of the template.
             if !name.starts_with('.') {
