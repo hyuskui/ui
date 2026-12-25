@@ -22,6 +22,7 @@ path = "src/lib.rs"
 # and your components) without a window to run it in.
 [dependencies]
 gpui = { version = "=0.3.0", default-features = false }
+log = "0.4"
 
 [target.'cfg(target_os = "ios")'.dependencies]
 # runtime_shaders: compile the Metal shaders at launch, so building needs no Metal Toolchain.
@@ -35,7 +36,6 @@ gpui-mobile = { git = "https://github.com/itsbalamurali/gpui-mobile", rev = "a6d
 android-activity = { version = "0.6.1", features = ["native-activity"] }
 android_logger = "0.15"
 futures = "0.3"
-log = "0.4"
 
 # With debug assertions, wgpu names every Vulkan object, and the Android emulator's Vulkan driver
 # crashes doing it at startup. Building wgpu-types without them keeps debug builds running there.

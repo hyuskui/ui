@@ -55,7 +55,7 @@ export const changelog: ChangelogEntry[] = [
         <P>
           <Code>cargo hyuskui add ios/list android/list</Code> works inside it: components are declared in the
           app&apos;s library, which both the iPhone and the Android build use. Installation now has an iPhone and
-          Android path, and the iOS and Android pages start from <Code>new</Code>.
+          Android path, and the iOS and Android pages start from <Code>new</Code>. The starter screen shows the app&apos;s name, a counter and the next commands for its platform, set in Geist on both phones.
         </P>
         <P>
           Every change to the template or the CLI now creates an app in CI and builds it for the iOS Simulator, for
