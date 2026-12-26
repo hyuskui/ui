@@ -87,7 +87,7 @@ fn main() {
 - **One theme.** Every color and radius lives in a single `src/theme.rs`, with light and dark built in. [Create](https://ui.hyuskui.com/create) generates one from a base color, accent, radius and font.
 - **Icons included.** The Lucide set and brand marks in `src/icons.rs`, installed with any component that needs them.
 - **Works offline.** The whole registry is built into the binary.
-- **Runs everywhere GPUI does.** macOS (Metal), Linux (Vulkan, X11 or Wayland), Windows, iOS, and the web through WebAssembly. Every preview on [ui.hyuskui.com](https://ui.hyuskui.com) is the real component running in your browser.
+- **Runs everywhere GPUI does.** macOS (Metal), Linux (Vulkan, X11 or Wayland), Windows, iOS, Android through [gpui-mobile](https://github.com/itsbalamurali/gpui-mobile), and the web through WebAssembly. Every preview on [ui.hyuskui.com](https://ui.hyuskui.com) is the real component running in your browser.
 
 ## Commands
 
@@ -126,6 +126,10 @@ Run it anywhere inside your project; it finds the nearest `Cargo.toml`. Pass `--
 | [Theming](https://ui.hyuskui.com/docs/theming) | The `theme.rs` tokens, light and dark, and how components read them |
 | [Icons](https://ui.hyuskui.com/docs/icons) | The Lucide set and brand marks in `src/icons.rs` |
 | [Components](https://ui.hyuskui.com/docs/components/button) | A live preview, usage and source for every component |
+| [Forms](https://ui.hyuskui.com/docs/forms) | Form state, validation and async actions in one Rust file you own |
+| [Skills](https://ui.hyuskui.com/docs/skills) | Teach your AI assistant the components, the CLI and GPUI patterns |
+| [MCP Server](https://ui.hyuskui.com/docs/mcp) | Connect your AI assistant to the registry with the hosted MCP server |
+| [Changelog](https://ui.hyuskui.com/docs/changelog) | What each release added and changed |
 
 ### Components
 
