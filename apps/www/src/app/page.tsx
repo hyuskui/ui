@@ -5,7 +5,6 @@ import { registry } from "@/__registry__";
 import { CodeBlock, InlineCommand } from "@/components/code-block";
 import { StarOnGitHub } from "@/components/github-stars";
 import { Showcase } from "@/components/showcase";
-import { isComponentPage } from "@/lib/registry-types";
 
 const features = [
   {
@@ -35,7 +34,8 @@ const snippet = `Button::new("deploy", "Deploy")
     .on_click(|_, _, cx| deploy(cx))`;
 
 export default function Home() {
-  const count = registry.filter(isComponentPage).length;
+  // Every installable component, Onchain included, though its page sits under Crypto Elements.
+  const count = registry.filter((item) => item.type === "registry:ui").length;
 
   return (
     <main>
