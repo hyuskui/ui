@@ -1147,7 +1147,10 @@ fn remember_sources(session: &Session, platform: Platform, project: &Project, de
     match platform {
         Platform::Ios | Platform::Iphone => {
             if let Some(ios) = &project.ios {
-                for f in [&ios.info_plist, &ios.privacy_manifest].into_iter().flatten() {
+                for f in [&ios.info_plist, &ios.privacy_manifest, &ios.entitlements]
+                    .into_iter()
+                    .flatten()
+                {
                     files.insert(project.file(f));
                 }
                 if let Some(assets) = &ios.assets {

@@ -381,7 +381,11 @@ fn check_ios(r: &mut Report, project: &Project, options: &Options, online: bool)
             ),
         }
         if let (Some(identity), Some(bundle_id)) = (&identity, &bundle_id) {
-            let profiles = signing::installed_profiles();
+            let (profiles, why) =
+                match crate::ios::allowing_app_entitlements(signing::installed_profiles(), project, cfg) {
+                    Ok(found) => found,
+                    Err(e) => (Vec::new(), Some(e.to_string())),
+                };
             match signing::app_store_profile(&profiles, team, bundle_id, identity) {
                 Some(p) if p.days_left() < 30 => r.warn(format!("App Store profile \"{}\" expires in {} days", p.name, p.days_left()), "make a new one before it runs out"),
                 Some(p) => {
@@ -389,7 +393,10 @@ fn check_ios(r: &mut Report, project: &Project, options: &Options, online: bool)
                     r.ok(format!("App Store profile \"{}\"{push}", p.name));
                 }
                 None => r.fail(
-                    format!("no App Store profile for {bundle_id} with that certificate"),
+                    match why {
+                        Some(why) => format!("no App Store profile for {bundle_id} with that certificate allows the app's entitlements: {why}"),
+                        None => format!("no App Store profile for {bundle_id} with that certificate"),
+                    },
                     format!(
                         "developer.apple.com → Certificates, IDs & Profiles → Profiles → + → App Store Connect,\nApp ID {bundle_id}, the Apple Distribution certificate; download it and double-click it"
                     ),

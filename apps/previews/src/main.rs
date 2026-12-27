@@ -390,6 +390,8 @@ fn run(app: gpui::Application) {
         ui::secure_storage::init(ui::secure_storage::DemoVault::with(sensor), cx);
         // Notification demos answer from the demo backend: no APNs or FCM on the web.
         ui::push::init(ui::push::DemoPush::new(), cx);
+        // NFC demos find a pretend tag: a browser has no NFC.
+        ui::nfc::init(ui::nfc::DemoNfc::new(), cx);
         if name.starts_with("ios/") {
             // The docs site draws an iPhone 15 Pro's status bar and home indicator over the frame.
             cx.set_global(ios::kit::SafeAreaOverride(gpui::Edges {

@@ -180,10 +180,11 @@ fn build(plan: &Plan, options: &Options, build_number: &str) -> Result<PathBuf> 
             plan.team
         )
     })?;
-    let profiles = signing::installed_profiles();
+    let (profiles, why) = allowing_app_entitlements(signing::installed_profiles(), project, ios)?;
     let profile = signing::app_store_profile(&profiles, &plan.team, &plan.bundle_id, &identity).with_context(|| {
+        let why = why.map(|w| format!(" ({w})")).unwrap_or_default();
         format!(
-            "no App Store provisioning profile for {} that includes {}. Run `cargo hyuskui deploy doctor` for the steps.",
+            "no App Store provisioning profile for {} that includes {} and allows the app's entitlements{why}. Run `cargo hyuskui deploy doctor` for the steps.",
             plan.bundle_id, identity.name
         )
     })?;
@@ -253,7 +254,13 @@ fn build(plan: &Plan, options: &Options, build_number: &str) -> Result<PathBuf> 
     add_defaults(&mut info);
     plist::to_file_binary(app.join("Info.plist"), &info)?;
 
-    sign(&app, &stage, &identity, profile)?;
+    sign(
+        &app,
+        &stage,
+        &identity,
+        profile,
+        app_entitlements_file(project, ios)?.as_ref(),
+    )?;
     step(&format!("signed with {} and {}", identity.name, profile.name));
 
     let ipa =
@@ -452,10 +459,11 @@ pub fn dev_app(
         (Dest::Phone, Some((identity, profile, team))) => {
             std::fs::copy(&profile.path, app.join("embedded.mobileprovision"))?;
             let entitlements = stage.join("entitlements.plist");
-            plist::to_file_xml(
-                &entitlements,
-                &plist::Value::Dictionary(signing::app_entitlements(profile, team, &bundle_id)),
-            )?;
+            let mut signed = signing::app_entitlements(profile, team, &bundle_id);
+            if let Some(wanted) = app_entitlements_file(project, ios)? {
+                signed = signing::with_app_entitlements(signed, profile, &wanted)?;
+            }
+            plist::to_file_xml(&entitlements, &plist::Value::Dictionary(signed))?;
             codesign(&app, identity, &entitlements)?;
         }
         (Dest::Phone, None) => bail!("a phone build needs a development identity and profile"),
@@ -488,7 +496,8 @@ pub fn development_signing(
             "no Apple Development certificate in the keychain. Make one in Xcode: Settings → Accounts → your team → Manage Certificates → + → Apple Development"
         );
     }
-    let profiles = signing::installed_profiles();
+    // A profile made before a capability was turned on can't sign with it: make a new one instead.
+    let (profiles, _) = allowing_app_entitlements(signing::installed_profiles(), project, ios)?;
     if !fresh
         && let Some((identity, profile)) = signing::development_profile(&profiles, &identities, &team, &bundle, udid)
     {
@@ -563,6 +572,13 @@ pub fn development_signing(
     ));
     std::fs::write(&path, &bytes)?;
     let profile = Profile::decode(&path)?;
+    if let Some(wanted) = app_entitlements_file(project, ios)?
+        && let Err(e) = signing::with_app_entitlements(plist::Dictionary::new(), &profile, &wanted)
+    {
+        bail!(
+            "{e}. Apple made \"{name}\" without it, so the App ID is missing the capability: turn it on, then press p again (delete \"{name}\" at developer.apple.com → Profiles)"
+        );
+    }
     if !profile.devices.iter().any(|d| d.eq_ignore_ascii_case(udid)) {
         bail!(
             "Apple made the profile, but {phone} isn't in it yet. Apple can take 24 to 72 hours to add a new device to a new or renewed membership; press p again later"
@@ -655,11 +671,55 @@ fn parse_xcode_version(text: &str) -> Option<(String, String)> {
     ))
 }
 
-/// Embeds the profile and signs with its entitlements.
-fn sign(app: &Path, stage: &Path, identity: &Identity, profile: &Profile) -> Result<()> {
+/// The profiles that allow every entitlement in the app's `entitlements` file, and why the first
+/// one left out was, to show when none is left.
+pub(crate) fn allowing_app_entitlements(
+    profiles: Vec<Profile>,
+    project: &Project,
+    ios: &IosConfig,
+) -> Result<(Vec<Profile>, Option<String>)> {
+    let Some(wanted) = app_entitlements_file(project, ios)? else {
+        return Ok((profiles, None));
+    };
+    let mut why = None;
+    let kept = profiles
+        .into_iter()
+        .filter(
+            |p| match signing::with_app_entitlements(plist::Dictionary::new(), p, &wanted) {
+                Ok(_) => true,
+                Err(e) => {
+                    why.get_or_insert_with(|| e.to_string());
+                    false
+                }
+            },
+        )
+        .collect();
+    Ok((kept, why))
+}
+
+/// The app's `entitlements` file, if it names one.
+fn app_entitlements_file(project: &Project, ios: &IosConfig) -> Result<Option<plist::Dictionary>> {
+    ios.entitlements
+        .as_ref()
+        .map(|file| plist::from_file(project.file(file)).with_context(|| format!("couldn't read {file}")))
+        .transpose()
+}
+
+/// Embeds the profile and signs with its entitlements, and the app's own where it names them.
+fn sign(
+    app: &Path,
+    stage: &Path,
+    identity: &Identity,
+    profile: &Profile,
+    wanted: Option<&plist::Dictionary>,
+) -> Result<()> {
     std::fs::copy(&profile.path, app.join("embedded.mobileprovision"))?;
     let entitlements = stage.join("entitlements.plist");
-    plist::to_file_xml(&entitlements, &plist::Value::Dictionary(profile.entitlements.clone()))?;
+    let mut signed = profile.entitlements.clone();
+    if let Some(wanted) = wanted {
+        signed = signing::with_app_entitlements(signed, profile, wanted)?;
+    }
+    plist::to_file_xml(&entitlements, &plist::Value::Dictionary(signed))?;
     codesign(app, identity, &entitlements)
 }
 

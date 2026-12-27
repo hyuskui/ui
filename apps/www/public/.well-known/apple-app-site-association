@@ -1,0 +1,13 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appIDs": ["L6E4237NFP.com.hyuskui.gallery"],
+        "components": [{ "/": "/nfc/*", "comment": "Tags written by the gallery's NFC demo open the gallery" }],
+        "appID": "L6E4237NFP.com.hyuskui.gallery",
+        "paths": ["/nfc/*"]
+      }
+    ]
+  }
+}

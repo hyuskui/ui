@@ -50,6 +50,8 @@ fn links() -> Router<&'static str> {
         .route("/demo/:set/:name", move |p| {
             known(format!("{}/{}", p.get("set")?, p.get("name")?))
         })
+        // What the NFC demo writes on a tag: tapping it opens the demo.
+        .route("/nfc/:id", move |_| known("android/nfc".to_string()))
         .route("/demo/:name", move |p| known(p.get("name")?.to_string()))
 }
 
@@ -82,10 +84,12 @@ impl Render for Gallery {
             .id("gallery-root")
             .track_focus(&self.focus)
             // Back (Escape) from a demo goes back to the list; from the list it leaves the app.
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" && this.open.is_some() && !this.chromeless {
                     cx.stop_propagation();
                     this.close(cx);
+                    // The demo may have held focus; the next one's Back must still arrive here.
+                    window.focus(&this.focus, cx);
                 }
             }))
             .relative()
@@ -119,7 +123,10 @@ impl Render for Gallery {
                             .text_color(theme.background)
                             .text_size(px(13.))
                             .child("‹ Gallery")
-                            .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.close(cx);
+                                window.focus(&this.focus, cx);
+                            })),
                     )
                 })
                 .into_any_element();
@@ -282,6 +289,7 @@ fn open_gallery(cx: &mut App, start: Option<String>, dark: bool) {
         ui::haptics::init(android::haptics::Vibrator, cx);
         ui::share::init(android::share::Sharesheet, cx);
         ui::review::init(android::review::PlayReview, cx);
+        ui::nfc::init(android::nfc::NfcAdapter, cx);
     }
     set_system_bars(false);
     // hyuskui:// links and App Links, at launch and while running.

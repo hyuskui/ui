@@ -36,6 +36,9 @@
 	<!-- registry/ios/keychain.rs: iOS shows this the first time the app uses Face ID. -->
 	<key>NSFaceIDUsageDescription</key>
 	<string>Face ID unlocks the secrets this app keeps in your Keychain.</string>
+	<!-- registry/ios/nfc.rs: iOS needs this to scan. A device build also needs the NFC entitlement. -->
+	<key>NFCReaderUsageDescription</key>
+	<string>NFC reads and writes the tags you hold near your iPhone.</string>
 	<key>MinimumOSVersion</key>
 	<string>15.0</string>
 	<key>UIApplicationSceneManifest</key>

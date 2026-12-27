@@ -24,6 +24,18 @@ const nextConfig: NextConfig = {
       { source: "/docs/hot-reload", destination: "/docs/cli#hot-reload", permanent: true },
       // Onchain's docs moved to Crypto Elements.
       { source: "/docs/components/onchain", destination: "/docs/crypto-elements/onchain", permanent: true },
+      // Links on tags written by the NFC demo. The gallery opens them itself where it's installed
+      // (see public/.well-known/apple-app-site-association); anywhere else they land on the docs.
+      { source: "/nfc/:path*", destination: "/docs/components/nfc", permanent: false },
+    ];
+  },
+  async headers() {
+    return [
+      {
+        // Apple reads this file as JSON; it has no extension to say so.
+        source: "/.well-known/apple-app-site-association",
+        headers: [{ key: "Content-Type", value: "application/json" }],
+      },
     ];
   },
   partialPrefetching: true,

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 
 import { pageMetadata } from "@/lib/metadata";
 
@@ -218,6 +219,8 @@ bundle-id = "com.example.myapp"
 info-plist = "ios/Info.plist"
 assets = "ios/Assets.xcassets"
 privacy-manifest = "ios/PrivacyInfo.xcprivacy"
+# Optional: what to sign with beyond the profile, such as your associated domains.
+entitlements = "ios/App.entitlements"
 
 [package.metadata.hyuskui.android]
 application-id = "com.example.myapp"
@@ -226,6 +229,13 @@ gradle-dir = "android"
 [package.metadata.hyuskui.submit.production.android]
 track = "internal"`}
       />
+      <P>
+        A provisioning profile only says which entitlements a build may use, and lists associated domains as{" "}
+        <Code>*</Code>. Name the ones your app signs with in <Code>entitlements</Code>, such as{" "}
+        <Code>applinks:example.com</Code> for Universal Links or <Code>TAG</Code> for{" "}
+        <Link href="/docs/ios/nfc" className="font-medium underline underline-offset-4">NFC</Link>; dev and submit add them to the profile&apos;s, and stop with the step to
+        take when the profile doesn&apos;t allow one.
+      </P>
       <P>
         Keys never go in the repo. Deploy reads environment variables, or env files in <Code>~/.config/hyuskui/</Code>:{" "}
         <Code>asc.env</Code> for the App Store Connect API key and your Apple team, and <Code>android.env</Code> for the

@@ -40,6 +40,44 @@ function List({ items }: { items: React.ReactNode[] }) {
 
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-27",
+    title: "NFC",
+    summary:
+      "NFC reads and writes tags on iOS and Android through one API: links, text and an app record, so tapping a tag opens your app on a screen.",
+    body: (
+      <>
+        <P>
+          <A href="/docs/components/nfc">NFC</A> reads a tag and writes one: a link, some text, or a link that opens
+          your app. Core NFC backs it on iOS and <Code>NfcAdapter</Code> in reader mode on Android, and the NDEF
+          message itself is encoded and decoded in Rust, so both read and write the same bytes and a message says how
+          much of the tag it takes before you write.
+        </P>
+        <List
+          items={[
+            <>
+              <Code>Message::app_link</Code> writes a Universal Link and App Link with an Android app record. Tapping
+              the tag opens the app, and <A href="/docs/components/deep-links">deep links</A> hands it the link.
+            </>,
+            <>
+              <A href="/docs/ios/nfc">iOS</A> uses the system&apos;s scanning sheet.{" "}
+              <A href="/docs/android/nfc">Android</A> gets <Code>ScanSheet</Code>, since Android has none, and ignores
+              a tag for a moment after a write so it doesn&apos;t open straight away.
+            </>,
+            <>
+              <Code>cargo hyuskui dev</Code> and <Code>deploy</Code> sign iPhone builds with the app&apos;s own
+              entitlements file, set as <Code>entitlements</Code> in <Code>[package.metadata.hyuskui.ios]</Code>, where
+              the provisioning profile allows them. That is how associated domains and NFC get concrete values.
+            </>,
+            <>
+              <Code>DemoNfc</Code> is a pretend tag for previews and tests, and the docs preview writes and reads one in
+              the browser.
+            </>,
+          ]}
+        />
+      </>
+    ),
+  },
+  {
     date: "2026-12-25",
     title: "Hot reload in cargo hyuskui dev",
     summary:

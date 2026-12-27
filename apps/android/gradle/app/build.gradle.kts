@@ -62,7 +62,7 @@ android {
             jniLibs.srcDirs("src/main/jniLibs")
             java.srcDir(File(gpuiMobile, "src/android/java"))
             // The Java helpers of registry/android/play_billing.rs, qr_scanner.rs, deep_links.rs,
-            // keystore.rs, haptics.rs, share.rs, review.rs and push.rs.
+            // keystore.rs, haptics.rs, share.rs, review.rs, push.rs and nfc.rs.
             java.srcDir("../../../../registry/android/java")
         }
     }

@@ -9,6 +9,10 @@
     <!-- registry/android/haptics.rs: the vibrator plays the haptics Android has no feedback
          constant for, such as a warning. Granted at install, never asked. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- registry/android/nfc.rs reads and writes NFC tags. Phones without NFC can still install the
+         app; the demo says there's none. -->
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
     <!-- registry/android/push.rs: Android 13 and later ask before showing notifications, and
          scheduled notifications are set again after a reboot. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -60,6 +64,16 @@
                 <data android:scheme="https" />
                 <data android:host="ui.hyuskui.com" />
                 <data android:pathPrefix="/demo/" />
+                <!-- From Android 16, a tapped NFC tag with a web link arrives as VIEW. -->
+                <data android:pathPrefix="/nfc" />
+            </intent-filter>
+            <!-- A tag written by the android/nfc demo, tapped to the phone, before Android 16. -->
+            <intent-filter>
+                <action android:name="android.nfc.action.NDEF_DISCOVERED" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="https" />
+                <data android:host="ui.hyuskui.com" />
+                <data android:pathPrefix="/nfc" />
             </intent-filter>
         </activity>
         <!-- registry/android/keystore.rs: hosts BiometricPrompt over the app. -->

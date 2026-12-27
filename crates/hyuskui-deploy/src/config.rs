@@ -62,6 +62,9 @@ pub struct IosConfig {
     /// An asset catalog with an `AppIcon` set, compiled with actool.
     pub assets: Option<String>,
     pub privacy_manifest: Option<String>,
+    /// Entitlements to sign with, such as `com.apple.developer.associated-domains` with your
+    /// domains. The provisioning profile only says which are allowed, and lists some as `*`.
+    pub entitlements: Option<String>,
     pub deployment_target: Option<String>,
 }
 

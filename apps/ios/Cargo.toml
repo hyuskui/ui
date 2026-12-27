@@ -42,6 +42,8 @@ binary = "hyuskui_ios"
 info-plist = "app/Info.plist"
 assets = "app/Assets.xcassets"
 privacy-manifest = "app/PrivacyInfo.xcprivacy"
+# NFC tag reading, and ui.hyuskui.com links for tags that open the gallery.
+entitlements = "app/Gallery.entitlements"
 deployment-target = "15.0"
 
 [package.metadata.hyuskui.dev]

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::SystemTime;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 
 use crate::tools;
 
@@ -258,6 +258,45 @@ pub fn app_entitlements(profile: &Profile, team: &str, bundle_id: &str) -> plist
     out
 }
 
+/// `base` with the app's own entitlements on top, where the profile allows them: a key the profile
+/// lists, with a value it covers (its `*`, a subset of its array, or the same value). The profile
+/// only lists what a build may use, as `*` for associated domains, so an app that needs concrete
+/// values, such as `applinks:example.com`, names them in an entitlements file.
+pub fn with_app_entitlements(
+    mut base: plist::Dictionary,
+    profile: &Profile,
+    wanted: &plist::Dictionary,
+) -> Result<plist::Dictionary> {
+    let wild = |v: &plist::Value| v.as_string().is_some_and(|s| s.contains('*'));
+    for (key, value) in wanted.iter() {
+        // Push follows the profile: development for dev builds, production for the App Store.
+        if key == "aps-environment" {
+            continue;
+        }
+        let Some(allowed) = profile.entitlements.get(key) else {
+            bail!(
+                "the provisioning profile \"{}\" doesn't allow {key}. Turn on its capability for the App ID at developer.apple.com → Identifiers, then make a new profile",
+                profile.name
+            );
+        };
+        let covered = match (allowed, value) {
+            (a, _) if wild(a) => true,
+            (plist::Value::Array(a), _) if a.iter().any(wild) => true,
+            (plist::Value::Array(a), plist::Value::Array(v)) => v.iter().all(|x| a.contains(x)),
+            (plist::Value::Array(a), v) => a.contains(v),
+            (a, v) => a == v,
+        };
+        if !covered {
+            bail!(
+                "the provisioning profile \"{}\" doesn't allow {key} = {value:?}, only {allowed:?}",
+                profile.name
+            );
+        }
+        base.insert(key.clone(), value.clone());
+    }
+    Ok(base)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -395,5 +434,60 @@ mod tests {
             Some("development")
         );
         assert_eq!(e.get("get-task-allow").and_then(|v| v.as_boolean()), Some(true));
+    }
+
+    #[test]
+    fn app_entitlements_fill_in_what_the_profile_allows() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>
+<key>Entitlements</key><dict>
+<key>application-identifier</key><string>T.com.example.app</string>
+<key>com.apple.developer.associated-domains</key><string>*</string>
+<key>com.apple.developer.nfc.readersession.formats</key><array><string>NDEF</string><string>TAG</string></array>
+<key>aps-environment</key><string>development</string>
+</dict></dict></plist>"#;
+        let p = Profile::from_plist(Path::new("x"), xml.as_bytes()).unwrap();
+        let base = app_entitlements(&p, "T", "com.example.app");
+        let array =
+            |items: &[&str]| plist::Value::Array(items.iter().map(|s| plist::Value::String(s.to_string())).collect());
+        let mut wanted = plist::Dictionary::new();
+        wanted.insert(
+            "com.apple.developer.associated-domains".into(),
+            array(&["applinks:example.com"]),
+        );
+        wanted.insert("com.apple.developer.nfc.readersession.formats".into(), array(&["TAG"]));
+        let e = with_app_entitlements(base.clone(), &p, &wanted).unwrap();
+        assert_eq!(
+            e.get("com.apple.developer.associated-domains"),
+            Some(&array(&["applinks:example.com"]))
+        );
+        // The app's subset replaces the profile's NDEF and TAG, which App Store Connect rejects.
+        assert_eq!(
+            e.get("com.apple.developer.nfc.readersession.formats"),
+            Some(&array(&["TAG"]))
+        );
+        assert_eq!(
+            e.get("aps-environment").and_then(|v| v.as_string()),
+            Some("development")
+        );
+
+        // Push stays as the profile says, and one value of the profile's list is allowed.
+        let mut push = plist::Dictionary::new();
+        push.insert("aps-environment".into(), plist::Value::String("production".into()));
+        push.insert(
+            "com.apple.developer.nfc.readersession.formats".into(),
+            plist::Value::String("TAG".into()),
+        );
+        let e = with_app_entitlements(base.clone(), &p, &push).unwrap();
+        assert_eq!(
+            e.get("aps-environment").and_then(|v| v.as_string()),
+            Some("development")
+        );
+
+        let mut more = plist::Dictionary::new();
+        more.insert("com.apple.developer.nfc.readersession.formats".into(), array(&["PACE"]));
+        assert!(with_app_entitlements(base.clone(), &p, &more).is_err());
+        let mut missing = plist::Dictionary::new();
+        missing.insert("com.apple.developer.healthkit".into(), plist::Value::Boolean(true));
+        assert!(with_app_entitlements(base, &p, &missing).is_err());
     }
 }

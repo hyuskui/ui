@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- What `cargo hyuskui dev` and `deploy` sign iPhone builds with on top of the provisioning
+	     profile (entitlements in Cargo.toml), which only says these are allowed. -->
+	<!-- registry/ios/nfc.rs: Core NFC's reader session. -->
+	<key>com.apple.developer.nfc.readersession.formats</key>
+	<array>
+		<string>TAG</string>
+	</array>
+	<!-- The NFC demo's tag link, https://ui.hyuskui.com/nfc/42, opens the gallery. -->
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>applinks:ui.hyuskui.com</string>
+	</array>
+</dict>
+</plist>

@@ -92,6 +92,13 @@ fn main() {
             "hyuskui_review",
             &["StoreKit"],
         );
+        // registry/ios/nfc.rs: Core NFC's reader session.
+        build_swift(
+            &registry.join("ios/swift/HyuskuiNfc.swift"),
+            "HyuskuiNfc",
+            "hyuskui_nfc",
+            &["CoreNFC"],
+        );
     }
 
     let mut out = String::new();

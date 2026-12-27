@@ -1819,6 +1819,77 @@ haptics::notification(Notification::Success, cx); // the payment went through`}
     </>
   ),
 
+  nfc: (
+    <>
+      <H2>How it fits together</H2>
+      <P>
+        Code calls <Code>nfc::read</Code> or <Code>nfc::write</Code>, and the backend the app installed at startup shows
+        the scanning sheet and talks to the tag. Install one per platform:
+      </P>
+      <CodeBlock
+        code={`// iOS: Core NFC
+crate::ui::nfc::init(crate::ios::nfc::CoreNfc, cx);
+
+// Android: NfcAdapter in reader mode
+crate::ui::nfc::init(crate::android::nfc::NfcAdapter, cx);`}
+      />
+      <CodeBlock
+        code={`use crate::ui::nfc::{self, Availability, Message};
+
+// Read the next tag that comes near.
+if nfc::availability(cx) == Availability::Ready {
+    let read = nfc::read(cx);
+    cx.spawn(async move |cx| match read.await {
+        Ok(tag) => println!("{:?}", tag.message.link_value()),
+        Err(error) => println!("{error}"),
+    })
+    .detach();
+}`}
+      />
+      <CodeBlock
+        code={`// Or write a link that opens this app on /nfc/42 when someone taps the tag.
+let message = Message::app_link("https://example.com/nfc/42", Some("com.example.app"));
+nfc::write(message, cx).detach();`}
+      />
+      <P>
+        One read or write runs at a time: starting another cancels the first, which fails with{" "}
+        <Code>NfcError::Cancelled</Code>. A write cancelled at the last moment may still have reached the tag, so read
+        it back when that matters.
+      </P>
+      <P>
+        A tag holds an NDEF message: links, text, and on Android an app record. <Code>Message</Code> encodes and decodes
+        it in Rust, so both platforms read and write the same bytes, and <Code>message.size()</Code> says how much of
+        the tag it takes before you write. A write that doesn&apos;t fit a formatted tag fails with{" "}
+        <Code>NfcError::TooLarge</Code> before it touches the tag.
+      </P>
+      <H3>Open your app on tap</H3>
+      <P>
+        Write a link to a domain your app already owns as a Universal Link (iOS) and App Link (Android), with{" "}
+        <Code>Message::app_link</Code>. With the app closed, a tap opens it and{" "}
+        <Link href="/docs/components/deep-links" className={link}>deep links</Link> hands the link to your router, the
+        same as a tapped web link. On iPhone XS and later the system reads tags in the background and offers to open the
+        app; it needs an https Universal Link, so a custom scheme won&apos;t open it. Up to Android 15 the app record opens
+        your app even where the link isn&apos;t verified, and its Play Store page where the app isn&apos;t installed.
+        From Android 16 a tag&apos;s web link opens like any tapped link, so verify it as an App Link with{" "}
+        <Code>assetlinks.json</Code> or it may open in the browser; Android 17 first asks with a notification.
+        Without the app, an iPhone opens the link in the browser, so give the page something to show.
+      </P>
+      <P>
+        Tags are written by anyone who can reach them with a phone. Route what you read through a{" "}
+        <Code>deep_links::Router</Code> that takes only your domain and paths, and never let a tag do more than open a
+        screen.
+      </P>
+      <P>
+        The preview above keeps a pretend tag as bytes and runs the same encoder and decoder; previews of the iOS and
+        Android sets use <Code>DemoNfc</Code>, a pretend tag a moment away. Without a backend,{" "}
+        <Code>availability</Code> is <Code>Unsupported</Code> and every read or write fails with{" "}
+        <Code>NfcError::Unsupported</Code>, so desktop and web builds share the code. The backends:{" "}
+        <Link href="/docs/ios/nfc" className={link}>iOS</Link> and{" "}
+        <Link href="/docs/android/nfc" className={link}>Android</Link>.
+      </P>
+    </>
+  ),
+
   share: (
     <>
       <H2>How it fits together</H2>
@@ -1928,6 +1999,76 @@ crate::ui::review::request_review(cx).detach();`}
     </>
   ),
 
+  "ios/nfc": (
+    <>
+      <H2>Set up</H2>
+      <Steps>
+        <Step title="Compile the Swift file in build.rs">
+          <SwiftStep what="Core NFC's reader session runs in a small Swift file." />
+          <CodeBlock title="build.rs" code={swiftBuildRs("HyuskuiNfc.swift", "HyuskuiNfc", "hyuskui_nfc", ["CoreNFC"])} />
+        </Step>
+        <Step title="Turn on NFC for the App ID">
+          <P>
+            At developer.apple.com, under Identifiers, tick NFC Tag Reading for your App ID, then make a new
+            provisioning profile: an older one doesn&apos;t carry the capability. Sign with this entitlement, for example
+            by naming the file in <Code>entitlements</Code> under <Code>[package.metadata.hyuskui.ios]</Code> for{" "}
+            <Link href="/docs/cli" className={link}>cargo hyuskui dev and deploy</Link>. List <Code>TAG</Code> only: App
+            Store Connect rejects an upload that also lists <Code>NDEF</Code> (ITMS-90778).
+          </P>
+          <CodeBlock
+            lang="xml"
+            title="App.entitlements"
+            code={`<key>com.apple.developer.nfc.readersession.formats</key>
+<array>
+    <string>TAG</string>
+</array>`}
+          />
+        </Step>
+        <Step title="Say why in Info.plist">
+          <P>The scanning sheet shows this line. Without it the session fails as soon as it starts.</P>
+          <CodeBlock
+            lang="xml"
+            title="Info.plist"
+            code={`<key>NFCReaderUsageDescription</key>
+<string>Reads and writes NFC tags you hold near your iPhone.</string>`}
+          />
+        </Step>
+        <Step title="Open the app from a tag">
+          <P>
+            Tick Associated Domains for the App ID too, sign with your domain, and serve{" "}
+            <Code>/.well-known/apple-app-site-association</Code> listing the tag paths, as for any{" "}
+            <Link href="/docs/components/deep-links" className={link}>Universal Link</Link>. On iPhone XS and later the
+            system reads tags in the background, with the app closed, and shows a banner that opens the app on the link.
+          </P>
+          <CodeBlock
+            lang="xml"
+            title="App.entitlements"
+            code={`<key>com.apple.developer.associated-domains</key>
+<array>
+    <string>applinks:example.com</string>
+</array>`}
+          />
+        </Step>
+        <Step title="Install the backend">
+          <CodeBlock code={`crate::ui::nfc::init(crate::ios::nfc::CoreNfc, cx);`} />
+          <P>
+            Each read or write opens the system&apos;s scanning sheet, connects to the first tag that comes near, asks
+            for its NDEF status and reads it or writes your message. The result arrives once, before the sheet closes.
+            A new read or write cancels the one in progress, and iOS sometimes needs a second between sessions, so a
+            busy system is tried again once.
+          </P>
+        </Step>
+        <Step title="Test it">
+          <P>
+            Use an iPhone 7 or later and a tag such as an NTAG215 sticker. The Simulator and iPads have no NFC, so{" "}
+            <Code>availability</Code> says <Code>Unsupported</Code> and the example says so. Hold the tag to the top of
+            the iPhone, near the camera.
+          </P>
+        </Step>
+      </Steps>
+    </>
+  ),
+
   "ios/share": (
     <>
       <H2>Set up</H2>
@@ -2028,6 +2169,97 @@ crate::ui::review::request_review(cx).detach();`}
         </Step>
       </Steps>
       <HapticsTable />
+    </>
+  ),
+
+  "android/nfc": (
+    <>
+      <H2>Set up</H2>
+      <Steps>
+        <Step title="Add the helper to your Gradle app">
+          <P>
+            Tags are read and written from Java, in <Code>src/android/java</Code>, on the reader&apos;s own thread. Compile
+            it into the app.
+          </P>
+          <CodeBlock lang="kotlin" title="app/build.gradle.kts" code={JAVA_SOURCES} />
+        </Step>
+        <Step title="Declare NFC">
+          <P>
+            The permission is granted at install. <Code>required=&quot;false&quot;</Code> keeps the app installable on
+            phones without NFC, where <Code>availability</Code> says <Code>Unsupported</Code>.
+          </P>
+          <CodeBlock
+            lang="xml"
+            title="AndroidManifest.xml"
+            code={`<uses-permission android:name="android.permission.NFC" />
+<uses-feature android:name="android.hardware.nfc" android:required="false" />`}
+          />
+        </Step>
+        <Step title="Open the app from a tag">
+          <P>
+            Add your tag links to the <Link href="/docs/android/deep-links" className={link}>deep links</Link> activity.
+            Before Android 16 a tapped tag arrives as <Code>NDEF_DISCOVERED</Code>; from 16 a web link arrives as{" "}
+            <Code>VIEW</Code>, so list the path in your verified App Links filter too. Android 17 first shows a
+            notification to open the link, which the person taps.
+          </P>
+          <CodeBlock
+            lang="xml"
+            title="AndroidManifest.xml"
+            code={`<activity android:name="dev.hyuskui.links.HyuskuiLinkActivity" ...>
+    <intent-filter android:autoVerify="true">
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+        <data android:scheme="https" />
+        <data android:host="example.com" />
+        <data android:pathPrefix="/nfc" />
+    </intent-filter>
+    <intent-filter>
+        <action android:name="android.nfc.action.NDEF_DISCOVERED" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <data android:scheme="https" />
+        <data android:host="example.com" />
+        <data android:pathPrefix="/nfc" />
+    </intent-filter>
+</activity>`}
+          />
+          <P>
+            Write tags with <Code>Message::app_link(url, Some(&amp;package))</Code>, taking the package from{" "}
+            <Code>android::nfc::package_name()</Code> so debug and release builds each write their own. The app record
+            makes Android open your app for that tag even without a verified link, and its Play Store page where it
+            isn&apos;t installed.
+          </P>
+        </Step>
+        <Step title="Keep the helper in release builds">
+          <P>
+            Rust finds the helper by name through JNI, which R8 can&apos;t see. With <Code>isMinifyEnabled</Code> on, keep
+            it:
+          </P>
+          <CodeBlock
+            lang="txt"
+            title="app/proguard-rules.pro"
+            code={`-keep class dev.hyuskui.nfc.HyuskuiNfc { public static *; native <methods>; }`}
+          />
+        </Step>
+        <Step title="Install the backend">
+          <CodeBlock code={`crate::ui::nfc::init(crate::android::nfc::NfcAdapter, cx);`} />
+          <P>
+            A read or write turns on reader mode for the activity until a tag comes near, then reads it with{" "}
+            <Code>Ndef</Code>, or formats a blank tag with <Code>NdefFormatable</Code>. Android has no scanning sheet, so
+            show <Code>android::nfc::ScanSheet</Code> while one runs, as the example does. After a tag, Android is told to
+            ignore it for a moment, so lifting the phone away doesn&apos;t open the link you just wrote. Check{" "}
+            <Code>availability</Code> again when the app comes back to the front: for <Code>Off</Code>,{" "}
+            <Code>nfc::open_settings</Code> opens NFC settings.
+          </P>
+        </Step>
+        <Step title="Test it">
+          <P>
+            Use a phone and a tag such as an NTAG215 sticker: the emulator has no NFC, so the example says there&apos;s
+            none. Hold the tag to the back of the phone, near the camera on most, and keep it there until the sheet
+            says it&apos;s done.
+          </P>
+        </Step>
+      </Steps>
     </>
   ),
 

@@ -31,7 +31,7 @@ struct Gallery {
 }
 
 /// The gallery's links: `hyuskui://demo/ios/paywall` and `https://ui.hyuskui.com/demo/ios/paywall`
-/// open that demo. Only names in DEMOS get through.
+/// open that demo, and the NFC demo's tag link opens it. Only names in DEMOS get through.
 fn links() -> Router<&'static str> {
     let known = |name: String| DEMOS.iter().copied().find(|demo| *demo == name);
     Router::new()
@@ -41,6 +41,8 @@ fn links() -> Router<&'static str> {
             known(format!("{}/{}", p.get("set")?, p.get("name")?))
         })
         .route("/demo/:name", move |p| known(p.get("name")?.to_string()))
+        // What the NFC demo writes to a tag: https://ui.hyuskui.com/nfc/42.
+        .route("/nfc/:id", |_| Some("ios/nfc"))
 }
 
 impl Gallery {
@@ -261,10 +263,11 @@ fn main() {
         ui::secure_storage::init(ios::keychain::Keychain::new(), cx);
         #[cfg(not(target_os = "ios"))]
         ui::secure_storage::init(ui::secure_storage::DemoVault::new(), cx);
-        // Haptics, the share sheet and the review prompt, as a real app installs them.
+        // Haptics, the share sheet, the review prompt and NFC, as a real app installs them.
         #[cfg(target_os = "ios")]
         {
             ui::haptics::init(ios::haptics::Taptic, cx);
+            ui::nfc::init(ios::nfc::CoreNfc, cx);
             ui::share::init(ios::share::ActivitySheet, cx);
             ui::review::init(ios::review::StoreReview, cx);
         }

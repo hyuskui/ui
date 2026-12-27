@@ -1,5 +1,6 @@
-//! Android's deep links for `crate::ui::deep_links`: custom scheme links and verified App Links
-//! reach `on_open_url`, the one that launched the app included. Start it once at startup:
+//! Android's deep links for `crate::ui::deep_links`: custom scheme links, verified App Links and
+//! links on NFC tags tapped to the phone reach `on_open_url`, the one that launched the app
+//! included. Start it once at startup:
 //!
 //! ```ignore
 //! app.run(|cx| {
@@ -12,6 +13,11 @@
 //! manifest's link intent filters, keeps the link and brings the app forward. Rust takes the links
 //! through JNI on GPUI's thread when Java wakes it, so nothing polls and no Rust runs on a Java
 //! thread beyond the wake-up. See /docs/android/deep-links for the manifest and assetlinks.json.
+//!
+//! For NFC tags with a web link, the same activity needs two filters for that link: a VIEW one (the
+//! App Link filter, which Android 16 and later use for tags) and, in its own intent filter, an
+//! `android.nfc.action.NDEF_DISCOVERED` one with the DEFAULT category, for older versions. See
+//! `android::nfc` for writing such tags.
 #![cfg(target_os = "android")]
 
 use std::ffi::c_void;
