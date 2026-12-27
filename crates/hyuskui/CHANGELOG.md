@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.20](https://github.com/hyuskui/ui/compare/v0.0.19...v0.0.20) - 2026-12-27
+
+### Other
+
+- read and write tags, and open the app on tap, on iOS and Android
+- Android under platforms, and the Forms, Skills, MCP Server and Changelog guides
+
 ## [0.0.19](https://github.com/hyuskui/ui/compare/v0.0.18...v0.0.19) - 2026-12-25
 
 ### Other
